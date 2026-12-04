@@ -300,8 +300,6 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
         .any((p) => _location == p || _location.startsWith('$p/'));
     final title = _titleFor(role);
 
-    final screenWidth = MediaQuery.sizeOf(context).width;
-
     return Material(
       color: Theme.of(context).scaffoldBackgroundColor,
       child: Row(
@@ -619,7 +617,7 @@ class _WebTopBar extends ConsumerWidget {
       padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 28),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
-        border: Border(bottom: BorderSide(color: WebTokens.line)),
+        border: const Border(bottom: const BorderSide(color: WebTokens.line)),
       ),
       child: Row(
         children: [

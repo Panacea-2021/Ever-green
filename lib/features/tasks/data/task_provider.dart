@@ -483,6 +483,18 @@ class TaskActions {
     });
   }
 
+  /// Confirms completed work (without rating) and closes the ticket.
+  /// Used by Super Admin, Manager, or Client Admin to confirm that work
+  /// has been completed satisfactorily. This moves the task from
+  /// "completed" status to "closed" status with "confirmed" approval stage.
+  Future<void> confirmWork(TaskItem t, {String? note}) async {
+    await _post('user/updateTaskStatus', {
+      'task_user_link': _taskUserLink(t),
+      'status': ServiceStatus.closed.key,
+      if (note != null && note.trim().isNotEmpty) 'reason': note.trim(),
+    });
+  }
+
   /// The backend-generated service report PDF (admin only).
   Future<Uint8List> serviceReportPdf(TaskItem t) async {
     final body = unwrap(

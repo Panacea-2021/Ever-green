@@ -25,15 +25,6 @@ Map<String, dynamic> _dataMap(dynamic body) {
   return {};
 }
 
-List<dynamic> _dataList(dynamic body) {
-  if (body is Map) {
-    final d = body['data'];
-    if (d is List) return d;
-  }
-  if (body is List) return body;
-  return [];
-}
-
 /// Reports API service — follows same pattern as EvergreenRepository
 class ReportsApi {
   final ApiClient _api;

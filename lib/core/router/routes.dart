@@ -96,6 +96,9 @@ abstract class Routes {
   // Enquiries (customer repair bookings) - web only
   static const String enquiries = '/enquiries';
 
+  // Admin management (roles, permissions, user access)
+  static const String admin = '/admin';
+
   // Unauthorized / access-denied fallback
   static const String unauthorized = '/unauthorized';
 

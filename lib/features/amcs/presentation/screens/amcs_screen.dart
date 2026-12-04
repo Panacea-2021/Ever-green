@@ -690,23 +690,17 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
               Positioned(
                 right: 12,
                 top: 10,
-                child: Builder(
-                  builder: (_) {
-                    Offset tapPos = Offset.zero;
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: (d) => tapPos = d.globalPosition,
-                      onTap: () => _showCompanyMenu(company, tapPos),
-                      child: const Padding(
-                        padding: EdgeInsets.all(10),
-                        child: Icon(
-                          Icons.more_vert,
-                          color: Colors.black54,
-                          size: 18,
-                        ),
-                      ),
-                    );
-                  },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (details) => _showCompanyMenu(company, details.globalPosition),
+                  child: const Padding(
+                    padding: EdgeInsets.all(10),
+                    child: Icon(
+                      Icons.more_vert,
+                      color: Colors.black54,
+                      size: 18,
+                    ),
+                  ),
                 ),
               ),
 

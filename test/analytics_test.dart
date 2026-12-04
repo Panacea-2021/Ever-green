@@ -45,8 +45,9 @@ void main() {
       expect(a.totalEquipment, 12);
     });
 
-    test('completed tasks count as closed', () {
-      expect(a.tasksByStatus['Closed'], 2);
+    test('completed tasks are distinct from closed tasks', () {
+      expect(a.tasksByStatus['Completed'], 1);
+      expect(a.tasksByStatus['Closed'], 1);
     });
 
     test('CSV has header + one row per segment + totals', () {
@@ -54,7 +55,8 @@ void main() {
       final lines = csv.trim().split('\n');
       expect(lines.first, 'Category,Segment,Count');
       expect(csv, contains('Users,Super Admin,1'));
-      expect(csv, contains('Tasks,Closed,2'));
+      expect(csv, contains('Tasks,Completed,1'));
+      expect(csv, contains('Tasks,Closed,1'));
       expect(csv, contains('AMCs,Expired,1'));
       expect(csv, contains('Totals,Users,21'));
       expect(csv, contains('Totals,AMCs,6'));
@@ -90,23 +92,26 @@ void main() {
         now: now,
         users: [
           User(
-              id: '1',
-              email: 'a',
-              name: 'A',
-              role: UserRole.client,
-              createdAt: DateTime(2026, 8, 3),),
+            id: '1',
+            email: 'a',
+            name: 'A',
+            role: UserRole.client,
+            createdAt: DateTime(2026, 8, 3),
+          ),
           User(
-              id: '2',
-              email: 'b',
-              name: 'B',
-              role: UserRole.clientAdmin,
-              createdAt: DateTime(2026, 10, 1),),
+            id: '2',
+            email: 'b',
+            name: 'B',
+            role: UserRole.clientAdmin,
+            createdAt: DateTime(2026, 10, 1),
+          ),
           User(
-              id: '3',
-              email: 'c',
-              name: 'C',
-              role: UserRole.technician,
-              createdAt: DateTime(2026, 9, 20),),
+            id: '3',
+            email: 'c',
+            name: 'C',
+            role: UserRole.technician,
+            createdAt: DateTime(2026, 9, 20),
+          ),
         ],
       );
       final sep = h[h.length - 2];

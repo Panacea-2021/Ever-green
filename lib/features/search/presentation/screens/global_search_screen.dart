@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -14,6 +15,9 @@ import '../../../auth/domain/models/user_model.dart';
 import '../../domain/global_search.dart';
 
 const _green = Color(0xFF106220);
+
+/// Number of items to render per chunk for progressive loading.
+const _chunkSize = 20;
 
 /// One search box over companies, equipment, tasks and service engineers.
 /// Each tab lists the items matching the query (all items when it is blank)
@@ -64,6 +68,12 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   Timer? _timer;
   String _query = '';
   SearchTab? _selected;
+
+  // Track which tabs have been visited to enable lazy loading.
+  final Set<SearchTab> _visitedTabs = {};
+
+  // Track the number of items to display for progressive rendering.
+  final Map<SearchTab, int> _displayCount = {};
 
   // Memoized filtered hits per tab. Recompute only when the query or the
   // underlying source data changes; this avoids re-filtering large datasets on
@@ -204,9 +214,22 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   // Data
   // ---------------------------------------------------------------------------
 
-  _TabResult _results(SearchTab tab, List<SearchTab> tabs) {
+  /// Returns results for a tab. If [lazyLoad] is true and the tab hasn't been
+  /// visited, returns a placeholder loading state without triggering the fetch.
+  _TabResult _results(SearchTab tab, List<SearchTab> tabs, {bool lazyLoad = true}) {
+    // For lazy loading: only fetch data for visited tabs
+    final shouldFetch = !lazyLoad || _visitedTabs.contains(tab);
+    
     switch (tab) {
       case SearchTab.companies:
+        if (!shouldFetch) {
+          return _TabResult(
+            const AsyncLoading<List<Company>>(),
+            const [],
+            () {},
+            () async {},
+          );
+        }
         final src = ref.watch(companiesProvider);
         final srcKey = src;
         final cached = _searchCache[tab];
@@ -231,6 +254,14 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           () => ref.refresh(companiesProvider.future),
         );
       case SearchTab.equipments:
+        if (!shouldFetch) {
+          return _TabResult(
+            const AsyncLoading<List<Equipment>>(),
+            const [],
+            () {},
+            () async {},
+          );
+        }
         final src = ref.watch(equipmentsProvider(null));
         final companies = tabs.contains(SearchTab.companies)
             ? ref.watch(companiesProvider).valueOrNull ?? const <Company>[]
@@ -261,6 +292,14 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           () => ref.refresh(equipmentsProvider(null).future),
         );
       case SearchTab.tasks:
+        if (!shouldFetch) {
+          return _TabResult(
+            const AsyncLoading<List<ServiceTask>>(),
+            const [],
+            () {},
+            () async {},
+          );
+        }
         final src = ref.watch(tasksProvider);
         final srcKey = src;
         final cached = _searchCache[tab];
@@ -285,6 +324,14 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           () => ref.refresh(tasksProvider.future),
         );
       case SearchTab.serviceEngineers:
+        if (!shouldFetch) {
+          return _TabResult(
+            const AsyncLoading<List<User>>(),
+            const [],
+            () {},
+            () async {},
+          );
+        }
         final src = ref.watch(techniciansProvider);
         final srcKey = src;
         final cached = _searchCache[tab];
@@ -311,6 +358,16 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     }
   }
 
+  /// Loads more items for progressive rendering.
+  void _loadMore(SearchTab tab, int totalHits) {
+    final current = _displayCount[tab] ?? _chunkSize;
+    if (current < totalHits) {
+      setState(() {
+        _displayCount[tab] = math.min(current + _chunkSize, totalHits);
+      });
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------------
@@ -320,7 +377,18 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     final role = ref.watch(currentUserRoleProvider);
     final tabs = searchTabsFor(role);
     final selected = tabs.contains(_selected) ? _selected! : tabs.first;
-    final results = {for (final t in tabs) t: _results(t, tabs)};
+    
+    // Mark the selected tab as visited for lazy loading
+    _visitedTabs.add(selected);
+    
+    // Initialize display count for progressive rendering
+    _displayCount.putIfAbsent(selected, () => _chunkSize);
+    
+    // Only fetch data for visited tabs (lazy loading)
+    final results = <SearchTab, _TabResult>{};
+    for (final t in tabs) {
+      results[t] = _results(t, tabs, lazyLoad: true);
+    }
 
     if (kIsWeb) return _webLayout(tabs, selected, results);
 
@@ -484,7 +552,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 
   Widget _tabBody(SearchTab tab, _TabResult r) {
     if (r.loading) {
-      return const Center(child: CircularProgressIndicator(color: _green));
+      // Show skeleton loading instead of spinner
+      return _buildSkeletonList();
     }
     if (r.failed) {
       return _centerMsg(
@@ -495,6 +564,11 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       );
     }
     final noun = tab.label.toLowerCase();
+    final totalHits = r.hits.length;
+    final displayLimit = _displayCount[tab] ?? _chunkSize;
+    final displayHits = r.hits.take(displayLimit).toList();
+    final hasMore = displayLimit < totalHits;
+    
     return RefreshIndicator(
       color: _green,
       onRefresh: r.refresh,
@@ -518,13 +592,55 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                 ),
               ],
             )
-          : ListView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              itemCount: r.hits.length,
-              itemBuilder: (_, i) => _hitTile(r.hits[i]),
+          : NotificationListener<ScrollNotification>(
+              onNotification: (notification) {
+                // Load more when near the bottom
+                if (notification is ScrollUpdateNotification &&
+                    hasMore &&
+                    notification.metrics.pixels >
+                        notification.metrics.maxScrollExtent - 200) {
+                  _loadMore(tab, totalHits);
+                }
+                return false;
+              },
+              child: ListView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                itemCount: displayHits.length + (hasMore ? 1 : 0),
+                itemBuilder: (_, i) {
+                  if (i >= displayHits.length) {
+                    // Loading indicator at the bottom
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: _green,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  return RepaintBoundary(
+                    child: _hitTile(displayHits[i]),
+                  );
+                },
+              ),
             ),
+    );
+  }
+
+  /// Builds a skeleton loading list for better perceived performance.
+  Widget _buildSkeletonList() {
+    return ListView.builder(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      itemCount: 6,
+      itemBuilder: (_, i) => _SkeletonCard(index: i),
     );
   }
 
@@ -743,7 +859,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 
   Widget _webTabBody(SearchTab tab, _TabResult r) {
     if (r.loading) {
-      return const Center(child: CircularProgressIndicator(color: _green));
+      // Show skeleton loading grid instead of spinner
+      return _buildWebSkeletonGrid();
     }
     if (r.failed) {
       return _centerMsg(
@@ -763,51 +880,128 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
               'Try a different term.',
             );
     }
+    
+    final totalHits = r.hits.length;
+    final displayLimit = _displayCount[tab] ?? _chunkSize;
+    final displayHits = r.hits.take(displayLimit).toList();
+    final hasMore = displayLimit < totalHits;
+    
     return RefreshIndicator(
       color: _green,
       onRefresh: r.refresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          LayoutBuilder(
-            builder: (context, c) {
-              const gap = 16.0;
-              final cols = c.maxWidth >= 960
-                  ? 3
-                  : c.maxWidth >= 620
-                      ? 2
-                      : 1;
-              return Column(
-                children: [
-                  for (var i = 0; i < r.hits.length; i += cols)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: gap),
-                      child: IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var j = i; j < i + cols; j++) ...[
-                              if (j > i) const SizedBox(width: gap),
-                              Expanded(
-                                child: j < r.hits.length
-                                    ? _WebHitCard(
-                                        hit: r.hits[j],
-                                        accent: _webTabAccent(tab),
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          // Load more when near the bottom
+          if (notification is ScrollUpdateNotification &&
+              hasMore &&
+              notification.metrics.pixels >
+                  notification.metrics.maxScrollExtent - 300) {
+            _loadMore(tab, totalHits);
+          }
+          return false;
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            LayoutBuilder(
+              builder: (context, c) {
+                const gap = 16.0;
+                final cols = c.maxWidth >= 960
+                    ? 3
+                    : c.maxWidth >= 620
+                        ? 2
+                        : 1;
+                return Column(
+                  children: [
+                    for (var i = 0; i < displayHits.length; i += cols)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: gap),
+                        child: IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var j = i; j < i + cols; j++) ...[
+                                if (j > i) const SizedBox(width: gap),
+                                Expanded(
+                                  child: j < displayHits.length
+                                      ? RepaintBoundary(
+                                          child: _WebHitCard(
+                                            hit: displayHits[j],
+                                            accent: _webTabAccent(tab),
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ],
+                    if (hasMore)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Center(
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: _green,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
       ),
+    );
+  }
+
+  /// Builds a skeleton loading grid for web layout.
+  Widget _buildWebSkeletonGrid() {
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        LayoutBuilder(
+          builder: (context, c) {
+            const gap = 16.0;
+            final cols = c.maxWidth >= 960
+                ? 3
+                : c.maxWidth >= 620
+                    ? 2
+                    : 1;
+            return Column(
+              children: [
+                for (var i = 0; i < 6; i += cols)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: gap),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var j = i; j < i + cols; j++) ...[
+                            if (j > i) const SizedBox(width: gap),
+                            Expanded(
+                              child: j < 6
+                                  ? _WebSkeletonCard(index: j)
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -1290,6 +1484,273 @@ class _PressableScaleState extends State<_PressableScale> {
         curve: Curves.easeOut,
         child: widget.child,
       ),
+    );
+  }
+}
+
+/// Skeleton loading card for mobile list view.
+class _SkeletonCard extends StatefulWidget {
+  final int index;
+  const _SkeletonCard({required this.index});
+
+  @override
+  State<_SkeletonCard> createState() => _SkeletonCardState();
+}
+
+class _SkeletonCardState extends State<_SkeletonCard>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1200),
+      vsync: this,
+    )..repeat(reverse: true);
+    _animation = Tween<double>(begin: 0.3, end: 0.7).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, child) {
+        final opacity = _animation.value;
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Color.lerp(
+                    const Color(0xFFE8EBE8),
+                    const Color(0xFFD0D5D0),
+                    opacity,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      height: 14,
+                      width: 120 + (widget.index % 3) * 30.0,
+                      decoration: BoxDecoration(
+                        color: Color.lerp(
+                          const Color(0xFFE8EBE8),
+                          const Color(0xFFD0D5D0),
+                          opacity,
+                        ),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      height: 12,
+                      width: 180 + (widget.index % 2) * 40.0,
+                      decoration: BoxDecoration(
+                        color: Color.lerp(
+                          const Color(0xFFF0F2F0),
+                          const Color(0xFFE0E3E0),
+                          opacity,
+                        ),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                width: 60,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: Color.lerp(
+                    const Color(0xFFF0F2F0),
+                    const Color(0xFFE0E3E0),
+                    opacity,
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Skeleton loading card for web grid view.
+class _WebSkeletonCard extends StatefulWidget {
+  final int index;
+  const _WebSkeletonCard({required this.index});
+
+  @override
+  State<_WebSkeletonCard> createState() => _WebSkeletonCardState();
+}
+
+class _WebSkeletonCardState extends State<_WebSkeletonCard>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1200),
+      vsync: this,
+    )..repeat(reverse: true);
+    _animation = Tween<double>(begin: 0.3, end: 0.7).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, child) {
+        final opacity = _animation.value;
+        return Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFE2E8E3)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    height: 64,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color.lerp(
+                            const Color(0xFFE8EBE8),
+                            const Color(0xFFD8DBD8),
+                            opacity,
+                          )!,
+                          const Color(0xFFF5F7F5),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 18,
+                    bottom: -24,
+                    child: Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: Color.lerp(
+                          const Color(0xFFE8EBE8),
+                          const Color(0xFFD0D5D0),
+                          opacity,
+                        ),
+                        borderRadius: BorderRadius.circular(15),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 34, 18, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      height: 16,
+                      width: 140 + (widget.index % 3) * 20.0,
+                      decoration: BoxDecoration(
+                        color: Color.lerp(
+                          const Color(0xFFE8EBE8),
+                          const Color(0xFFD0D5D0),
+                          opacity,
+                        ),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (var i = 0; i < 2 + (widget.index % 2); i++)
+                          Container(
+                            height: 24,
+                            width: 60 + (i * 20).toDouble(),
+                            decoration: BoxDecoration(
+                              color: Color.lerp(
+                                const Color(0xFFF0F2F0),
+                                const Color(0xFFE0E3E0),
+                                opacity,
+                              ),
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

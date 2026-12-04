@@ -420,64 +420,6 @@ class _CompanyTasksScreenState extends ConsumerState<CompanyTasksScreen> {
     );
   }
 
-  /// Underline-style status tabs; the active tab is green with a green
-  /// underline as wide as its label.
-  Widget _buildTabBar() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        mainAxisAlignment: kIsWeb
-            ? MainAxisAlignment.start
-            : MainAxisAlignment.spaceBetween,
-        children: [
-          for (var i = 0; i < _Tab.values.length; i++) ...[
-            if (kIsWeb && i > 0) const SizedBox(width: 36),
-            _tabButton(_Tab.values[i]),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _tabButton(_Tab tab) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _selectedTab = tab),
-      child: IntrinsicWidth(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 6),
-            Text(
-              tab.label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 15,
-                fontWeight:
-                    _selectedTab == tab ? FontWeight.w600 : FontWeight.w500,
-                color:
-                    _selectedTab == tab ? _green : const Color(0xFF8A8A8A),
-              ),
-            ),
-            const SizedBox(height: 6),
-            AnimatedOpacity(
-              duration: const Duration(milliseconds: 200),
-              opacity: _selectedTab == tab ? 1 : 0,
-              child: Container(
-                height: 2,
-                decoration: BoxDecoration(
-                  color: _green,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildTaskList(List<ServiceTask> tasks) {
     return RefreshIndicator(
       color: _green,

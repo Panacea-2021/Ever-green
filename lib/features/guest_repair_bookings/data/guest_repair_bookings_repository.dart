@@ -25,7 +25,7 @@ class GuestRepairBookingsRepository {
             'Content-Type': 'application/json',
             'Accept': 'application/json',
           },
-        ));
+        ),);
 
   Future<List<Map<String, dynamic>>> fetchEquipment() async {
     final now = DateTime.now();

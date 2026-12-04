@@ -358,6 +358,18 @@ class AppDrawer extends ConsumerWidget {
                               context.push(Routes.auditLog);
                             },
                           ),
+                        // Admin management (Super Admin and Admin only)
+                        if (role == UserRole.superAdmin || role == UserRole.manager)
+                          _buildMenuItem(
+                            context,
+                            icon: Icons.admin_panel_settings,
+                            title: 'Admin Management',
+                            isSelected: location == Routes.admin,
+                            onTap: () {
+                              Navigator.pop(context);
+                              context.push(Routes.admin);
+                            },
+                          ),
                         if (Permissions.showChangePasswordInDrawer(role))
                           _buildMenuItem(
                             context,

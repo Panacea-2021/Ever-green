@@ -224,7 +224,7 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
                   .map((e) => DropdownMenuItem<String>(
                         value: '${e['id']}',
                         child: Text('${e['name'] ?? e['equipment'] ?? e['id']}'),
-                      ))
+                      ),)
                   .toList(),
               onChanged: (value) => setState(() => _selectedEquipmentId = value),
               validator: (value) => value == null ? 'Equipment is required' : null,
@@ -240,7 +240,7 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
                   .map((s) => DropdownMenuItem<dynamic>(
                         value: s,
                         child: Text(_serviceLabel(s)),
-                      ))
+                      ),)
                   .toList(),
               onChanged: (value) => setState(() => _selectedService = value),
               validator: (value) => value == null ? 'Service is required' : null,

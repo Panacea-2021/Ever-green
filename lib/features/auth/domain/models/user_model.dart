@@ -228,7 +228,8 @@ class User {
       profilePictureUrl: json['avatar_url']?.toString(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
-      createdBy: json['created_by']?.toString() ?? json['createdBy']?.toString(),
+      // Prefer created_by_name (the resolved name from getAllUser) over created_by (the ID/phone)
+      createdBy: json['created_by_name']?.toString() ?? json['created_by']?.toString() ?? json['createdBy']?.toString(),
     );
   }
 

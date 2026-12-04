@@ -86,11 +86,7 @@ mixin WebHeaderActionsMixin<T extends ConsumerStatefulWidget>
     // `ref` cannot be read after the widget is disposed.
     final notifier = _cachedNotifier;
     final key = _pageKey;
-    if (notifier != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        notifier.clearActions(pageKey: key);
-      });
-    }
+    notifier?.clearActions(pageKey: key);
     super.dispose();
   }
 }
@@ -159,7 +155,8 @@ class _PrimaryActionButtonState extends State<_PrimaryActionButton> {
             borderRadius: BorderRadius.circular(10),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF106220).withValues(alpha: _hover ? 0.25 : 0.18),
+                color: const Color(0xFF106220)
+                    .withValues(alpha: _hover ? 0.25 : 0.18),
                 blurRadius: _hover ? 14 : 10,
                 offset: const Offset(0, 4),
               ),

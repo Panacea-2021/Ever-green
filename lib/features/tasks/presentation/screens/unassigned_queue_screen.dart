@@ -516,8 +516,8 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
       behavior: HitTestBehavior.opaque,
       onTap: () => context.push('${Routes.taskDetails}/${t.id}'),
       child: Container(
-        margin: EdgeInsets.only(bottom: kIsWeb ? 8 : 12),
-        padding: EdgeInsets.all(kIsWeb ? 10 : 14),
+        margin: const EdgeInsets.only(bottom: kIsWeb ? 8 : 12),
+        padding: const EdgeInsets.all(kIsWeb ? 10 : 14),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
@@ -571,7 +571,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                 color: Color(0xFF6B6B6B),
               ),
             ),
-            SizedBox(height: kIsWeb ? 4 : 8),
+            const SizedBox(height: kIsWeb ? 4 : 8),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -604,10 +604,10 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                   ),
               ],
             ),
-            SizedBox(height: kIsWeb ? 4 : 8),
+            const SizedBox(height: kIsWeb ? 4 : 8),
             _timeRow(t),
             if (canAct) ...[
-              SizedBox(height: kIsWeb ? 6 : 12),
+              const SizedBox(height: kIsWeb ? 6 : 12),
               if (!t.hasAssignee)
                 _primaryButton(
                   'Assign to Service Engineer',
@@ -1484,9 +1484,11 @@ class _TicketActionsMenu extends ConsumerWidget {
     final menuActions =
         actions.where((b) => b.action != TaskAction.serviceReport).toList();
 
-    // Add delete action if user can delete (Super Admin / Manager)
+    // Delete is only allowed for Super Admin / Manager AND only for Open tasks
+    // Tasks in Hold, In Progress, Completed, or Closed cannot be deleted
     final role = user?.role ?? UserRole.client;
-    final canDelete = role == UserRole.superAdmin || role == UserRole.manager;
+    final isManagerial = role == UserRole.superAdmin || role == UserRole.manager;
+    final canDelete = isManagerial && canDeleteTask(task);
 
     return PopupMenuButton<TaskAction>(
       icon: const Icon(
@@ -1535,7 +1537,7 @@ class _TicketActionsMenu extends ConsumerWidget {
         const PopupMenuItem<TaskAction>(
           value: TaskAction.serviceReport,
           height: 44,
-          child: const _ActionMenuItem(
+          child: _ActionMenuItem(
             icon: Icons.description_outlined,
             label: 'Service Report',
           ),
@@ -1558,7 +1560,7 @@ class _TicketActionsMenu extends ConsumerWidget {
           const PopupMenuItem<TaskAction>(
             value: TaskAction.delete,
             height: 44,
-            child: const _ActionMenuItem(
+            child: _ActionMenuItem(
               icon: Icons.delete_outline,
               label: 'Delete Task',
               color: _danger,
