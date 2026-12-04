@@ -15,7 +15,7 @@ enum Environment { dev, staging, prod }
 /// flutter run --dart-define-from-file=.env
 /// ```
 class EnvironmentConfig {
-  static late Environment _environment;
+  static Environment _environment = Environment.dev;
   static late EnvironmentConfig _instance;
 
   // ============================================

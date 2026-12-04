@@ -3,6 +3,13 @@ import 'package:evergreen/core/config/environment_config.dart';
 
 void main() {
   group('EnvironmentConfig backend URL', () {
+    test('keeps the production URL available before initialization', () {
+      expect(
+        EnvironmentConfig.backendUrl,
+        'https://evergreen-backend-lgmy.onrender.com/',
+      );
+    });
+
     test('uses the staging backend for the staging environment', () {
       EnvironmentConfig.initialize(Environment.staging);
 
