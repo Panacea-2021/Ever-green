@@ -38,6 +38,27 @@ String _phoneOf(Map<String, dynamic> json) {
   return '';
 }
 
+/// Assigned technician details
+class AssignedTechnician {
+  const AssignedTechnician({
+    required this.id,
+    required this.name,
+    this.phone,
+  });
+
+  final int id;
+  final String name;
+  final String? phone;
+
+  factory AssignedTechnician.fromJson(Map<String, dynamic> json) {
+    return AssignedTechnician(
+      id: json['id'] as int,
+      name: '${json['name'] ?? ''}',
+      phone: json['phone']?.toString(),
+    );
+  }
+}
+
 class Enquiry {
   const Enquiry({
     required this.tokenId,
@@ -51,6 +72,9 @@ class Enquiry {
     this.photos = const [],
     this.submissionDate,
     this.status = EnquiryStatus.pending,
+    this.assignedTechnicianId,
+    this.assignedTechnician,
+    this.convertedTaskId,
   });
 
   final String tokenId;
@@ -64,16 +88,33 @@ class Enquiry {
   final List<String> photos;
   final DateTime? submissionDate;
   final EnquiryStatus status;
+  final int? assignedTechnicianId;
+  final AssignedTechnician? assignedTechnician;
+  final int? convertedTaskId;
+
+  /// Whether this enquiry has been converted to a task
+  bool get isConverted => convertedTaskId != null;
+
+  /// Whether a technician is assigned
+  bool get hasTechnician => assignedTechnicianId != null || assignedTechnician != null;
 
   factory Enquiry.fromJson(Map<String, dynamic> json) {
     DateTime? parseDate(dynamic v) =>
         v == null ? null : DateTime.tryParse('$v')?.toLocal();
-    final photosRaw = json['photos'] ?? json['images'] ?? json['uploaded_photos'];
+    final photosRaw = json['photos'] ?? json['images'] ?? json['uploaded_photos'] ?? json['free_estimate_photos'];
     final photos = photosRaw is List ? photosRaw.map((e) => '$e').toList() : const <String>[];
+    
+    // Parse assigned technician
+    AssignedTechnician? assignedTechnician;
+    final techJson = json['assigned_technician'] ?? json['assignedTechnician'];
+    if (techJson is Map<String, dynamic> && techJson['id'] != null) {
+      assignedTechnician = AssignedTechnician.fromJson(techJson);
+    }
+    
     return Enquiry(
       tokenId: '${json['token_id'] ?? json['tokenId'] ?? json['id'] ?? ''}',
       customerName: '${json['customer_name'] ?? json['customerName'] ?? json['name'] ?? json['customer'] ?? json['full_name'] ?? json['userName'] ?? json['user_name'] ?? json['guest_name'] ?? ''}',
-      phone: '${_phoneOf(json)}',
+      phone: _phoneOf(json),
       email: (json['email'] as String?)?.trim().isEmpty == true ? null : json['email']?.toString(),
       equipment: (json['equipment'] ?? json['equipment_name'] ?? json['equipmentName'] ?? json['equipment_id'] ?? json['equipmentId'])?.toString(),
       service: (json['service'] ?? json['service_name'] ?? json['serviceName'] ?? json['service_id'] ?? json['serviceId'])?.toString(),
@@ -82,6 +123,44 @@ class Enquiry {
       photos: photos,
       submissionDate: parseDate(json['submission_date'] ?? json['submissionDate'] ?? json['created_at']),
       status: EnquiryStatus.fromKey(json['status']),
+      assignedTechnicianId: json['assigned_technician_id'] ?? json['assignedTechnicianId'],
+      assignedTechnician: assignedTechnician,
+      convertedTaskId: json['converted_task_id'] ?? json['convertedTaskId'],
+    );
+  }
+
+  /// Create a copy with updated fields
+  Enquiry copyWith({
+    String? tokenId,
+    String? customerName,
+    String? phone,
+    String? email,
+    String? equipment,
+    String? service,
+    String? requestType,
+    String? problemDescription,
+    List<String>? photos,
+    DateTime? submissionDate,
+    EnquiryStatus? status,
+    int? assignedTechnicianId,
+    AssignedTechnician? assignedTechnician,
+    int? convertedTaskId,
+  }) {
+    return Enquiry(
+      tokenId: tokenId ?? this.tokenId,
+      customerName: customerName ?? this.customerName,
+      phone: phone ?? this.phone,
+      email: email ?? this.email,
+      equipment: equipment ?? this.equipment,
+      service: service ?? this.service,
+      requestType: requestType ?? this.requestType,
+      problemDescription: problemDescription ?? this.problemDescription,
+      photos: photos ?? this.photos,
+      submissionDate: submissionDate ?? this.submissionDate,
+      status: status ?? this.status,
+      assignedTechnicianId: assignedTechnicianId ?? this.assignedTechnicianId,
+      assignedTechnician: assignedTechnician ?? this.assignedTechnician,
+      convertedTaskId: convertedTaskId ?? this.convertedTaskId,
     );
   }
 }

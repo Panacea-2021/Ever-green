@@ -27,13 +27,14 @@ enum AmcHealth {
   }
 }
 
-/// Task status buckets shown on the dashboard and analytics screen. The
-/// backend's `completed` (awaiting client confirmation) counts as closed.
+/// Task status buckets shown on the dashboard and analytics screen.
+/// Shows all 5 statuses: Open, Hold, In Progress, Completed, and Closed.
 Map<String, int> tasksByStatusOf(TaskCounts c) => {
       'Open': c.of(TaskStatus.open),
       'Hold': c.of(TaskStatus.hold),
       'In Progress': c.of(TaskStatus.inProgress),
-      'Closed': c.done,
+      'Completed': c.of(TaskStatus.completed),
+      'Closed': c.of(TaskStatus.closed),
     };
 
 /// User counts per role. A full user list gives the exact split (senior vs

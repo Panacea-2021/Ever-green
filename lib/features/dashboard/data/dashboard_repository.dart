@@ -47,8 +47,8 @@ class TaskCounts {
         'in-progress',
         'InProgress',
       ]),
-      TaskStatus.closed: read(['closed', 'Closed']) +
-          read(['completed', 'Completed']),
+      TaskStatus.completed: read(['completed', 'Completed']),
+      TaskStatus.closed: read(['closed', 'Closed']),
     });
   }
 }

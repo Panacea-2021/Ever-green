@@ -53,6 +53,8 @@ dependencies:
 dependency_overrides:
   # Override to avoid objective_c native build issues on Windows with spaces in path
   path_provider_foundation: 2.4.0
+  # Downgrade objective_c to avoid native asset build hooks issue with paths containing spaces
+  objective_c: 4.0.0
 
 dev_dependencies:
   flutter_test:

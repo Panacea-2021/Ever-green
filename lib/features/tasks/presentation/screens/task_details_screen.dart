@@ -131,6 +131,10 @@ class TaskDetailsScreen extends ConsumerWidget {
     final resolvedTech = techUser?.name ?? tech;
     final techMob = technicianMobile ?? task?.technicianPhone ?? '';
     final resolvedTechMob = techUser?.phone ?? techMob;
+    // Show "Accepted by" only when technician has actually accepted the task,
+    // otherwise show "Assigned to"
+    final isActuallyAccepted = task?.isAccepted ?? false;
+    final technicianLabel = isActuallyAccepted ? 'Accepted By' : 'Assigned To';
     final acceptedBy = task != null && task.hasAssignee ? resolvedTech : null;
     final created = createdOn ?? _fmt(task?.createdAt);
     final sNo = serialNumber ?? serial;
@@ -191,9 +195,9 @@ class TaskDetailsScreen extends ConsumerWidget {
             ],
           ),
         ),
-        SizedBox(height: kIsWeb ? 14 : 20),
+        const SizedBox(height: kIsWeb ? 14 : 20),
         if (individual)
-          _buildContactCard(context, task!, resolvedTechMob, acceptedBy)
+          _buildContactCard(context, task!, resolvedTechMob, acceptedBy, technicianLabel: technicianLabel)
         else
           _buildCompanyCard(
             company,
@@ -201,11 +205,10 @@ class TaskDetailsScreen extends ConsumerWidget {
             mob,
             techMobile: resolvedTechMob,
             acceptedBy: acceptedBy,
-            imageUrl: task?.source?.company?.raw['image_url']?.toString() ??
-                task?.source?.company?.raw['logo_url']?.toString() ??
-                task?.source?.company?.raw['logo']?.toString(),
+            technicianLabel: technicianLabel,
+            imageUrl: mediaUrl(task?.source?.company?.imageUrl),
           ),
-        SizedBox(height: kIsWeb ? 14 : 20),
+        const SizedBox(height: kIsWeb ? 14 : 20),
         _buildTaskDetailsCard(
           task?.ticketNo ?? '',
           task?.source?.issueTypeLabel ?? '',
@@ -218,11 +221,11 @@ class TaskDetailsScreen extends ConsumerWidget {
           equipmentImageUrl: task?.source?.equipment?.imageUrl,
         ),
         if (task != null && actions.isNotEmpty) ...[
-          SizedBox(height: kIsWeb ? 14 : 20),
+          const SizedBox(height: kIsWeb ? 14 : 20),
           _buildActionsCard(context, ref, task, actions),
         ],
         if (task != null && task.taskId > 0) ...[
-          SizedBox(height: kIsWeb ? 14 : 20),
+          const SizedBox(height: kIsWeb ? 14 : 20),
           TaskTimelineCard(taskId: task.taskId),
         ],
         const SizedBox(height: 24),
@@ -330,12 +333,12 @@ class TaskDetailsScreen extends ConsumerWidget {
           // Title only (back icon removed per design); web shows the heading
           // in the header row instead of over the banner.
           if (!kIsWeb)
-            SafeArea(
+            const SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
-                  const Text(
+                  Text(
                     'Task Details',
                     style: TextStyle(
                       fontFamily: 'Montserrat',
@@ -412,7 +415,7 @@ class TaskDetailsScreen extends ConsumerWidget {
   }
 
   Widget _buildCompanyCard(String company, String client, String mobile,
-      {String? imageUrl, String techMobile = '', String? acceptedBy}) {
+      {String? imageUrl, String techMobile = '', String? acceptedBy, String technicianLabel = 'Accepted By',}) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
       padding: const EdgeInsets.fromLTRB(15, 18, 15, 20),
@@ -462,7 +465,7 @@ class TaskDetailsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
 
-          // Name / Raised By / Mobile on the left, Accepted By + Mobile on the
+          // Name / Raised By / Mobile on the left, Assigned To/Accepted By + Mobile on the
           // right.
           _buildContactRow(
             left: [
@@ -472,6 +475,7 @@ class TaskDetailsScreen extends ConsumerWidget {
             ],
             acceptedBy: acceptedBy,
             techMobile: techMobile,
+            technicianLabel: technicianLabel,
           ),
         ],
       ),
@@ -481,7 +485,7 @@ class TaskDetailsScreen extends ConsumerWidget {
   /// Individual tickets: the person, a tap-to-copy mobile number and the
   /// address, in place of the company / equipment details.
   Widget _buildContactCard(
-      BuildContext context, TaskItem task, String techMobile, String? acceptedBy) {
+      BuildContext context, TaskItem task, String techMobile, String? acceptedBy, {String technicianLabel = 'Accepted By',}) {
     final phone = task.contactPhone;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
@@ -563,6 +567,7 @@ class TaskDetailsScreen extends ConsumerWidget {
             ],
             acceptedBy: acceptedBy,
             techMobile: techMobile,
+            technicianLabel: technicianLabel,
           ),
         ],
       ),
@@ -576,6 +581,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     required List<Widget> left,
     required String techMobile,
     String? acceptedBy,
+    String technicianLabel = 'Accepted By',
   }) {
     final leftColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -590,7 +596,7 @@ class TaskDetailsScreen extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _infoField(
-          'Accepted By',
+          technicianLabel,
           (acceptedBy == null || acceptedBy.isEmpty) ? '-' : acceptedBy,
         ),
         const SizedBox(height: 14),
@@ -668,10 +674,10 @@ class TaskDetailsScreen extends ConsumerWidget {
                           errorBuilder: (_, __, ___) => const Icon(
                               Icons.build_outlined,
                               color: _blueTitle,
-                              size: 24),
+                              size: 24,),
                         )
                       : const Icon(Icons.build_outlined,
-                          color: _blueTitle, size: 24),
+                          color: _blueTitle, size: 24,),
                 ),
                 const SizedBox(height: 12),
                 const SizedBox(height: 24),
@@ -731,7 +737,7 @@ class TaskDetailsScreen extends ConsumerWidget {
                   child: _infoField(
                       'Description', description.isEmpty ? '-' : description,),
                 ),
-                SizedBox(height: kIsWeb ? 14 : 20),
+                const SizedBox(height: kIsWeb ? 14 : 20),
               ],
             ),
           ),

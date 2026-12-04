@@ -234,7 +234,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         (widget.isEdit && admin[3].isNotEmpty);
     final hasLinkedAdmin = _company?.poc != null;
     if (anyAdmin && !hasLinkedAdmin && admin.any((v) => v.isEmpty)) {
-      return 'Please provide all company manager details or leave them all empty';
+      return 'Company Manager details are optional, but if provided, all fields (Name, Mobile, Email, Password) must be filled';
     }
     if (admin[1].isNotEmpty && !_mobilePattern.hasMatch(admin[1])) {
       return 'Please enter valid mobile number';
@@ -269,7 +269,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
     setState(() => _saving = true);
     final repo = ref.read(amcRepositoryProvider);
-    final messenger = ScaffoldMessenger.of(context);
     final company = _companyController.text.trim();
     final branch = _branchNameController.text.trim();
     final original = _company;
@@ -398,7 +397,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 12),
+                          horizontal: 16, vertical: 12,),
                       decoration: BoxDecoration(
                         color: const Color(0xFFF5F8F4),
                         borderRadius: BorderRadius.circular(12),
@@ -412,7 +411,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: const Icon(Icons.photo_library,
-                                color: AppColors.primary),
+                                color: AppColors.primary,),
                           ),
                           const SizedBox(width: 12),
                           const Text(
@@ -573,12 +572,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           onPressed: () => context.push(Routes.uploadAmc),
           isPrimary: false,
         ),
-      WebHeaderAction(
-        label: widget.isEdit ? 'Update' : 'Save',
-        icon: Icons.check_rounded,
-        onPressed: _saving ? () {} : _handleSave,
-        isPrimary: true,
-      ),
+      // Save/Update button removed from header - only "Create Company" button at bottom
     ]);
 
     return GestureDetector(
@@ -645,7 +639,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                                   onTap: _saving ? null : _handleSave,
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 24),
+                                        horizontal: 24,),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
@@ -888,12 +882,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       _webPair(
         _webField(
           controller: _nameController,
-          hint: 'Name',
+          hint: 'Name (Optional)',
           icon: Icons.person_outline,
         ),
         _webField(
           controller: _mobileController,
-          hint: 'Mobile Number',
+          hint: 'Mobile Number (Optional)',
           icon: Icons.phone_outlined,
           keyboardType: TextInputType.phone,
         ),
@@ -902,13 +896,13 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       _webPair(
         _webField(
           controller: _emailController,
-          hint: 'Email',
+          hint: 'Email (Optional)',
           icon: Icons.alternate_email,
           keyboardType: TextInputType.emailAddress,
         ),
         _webField(
           controller: _passwordController,
-          hint: 'Password',
+          hint: 'Password (Auto-generated)',
           icon: Icons.lock_outline,
           isPassword: true,
         ),
@@ -1189,110 +1183,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               const Icon(
                 Icons.chevron_right_rounded,
                 color: Color(0xFF278245),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _webBottomBar() {
-    final showBulkUpload = !widget.isEdit &&
-        Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: const Border(top: BorderSide(color: _webLine)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: _webMaxWidth),
-          child: Row(
-            children: [
-              const Spacer(),
-              if (showBulkUpload) ...[
-                SizedBox(
-                  width: 170,
-                  child: OutlinedButton.icon(
-                    onPressed: () => context.push(Routes.uploadAmc),
-                    icon: const Icon(Icons.cloud_upload_outlined, size: 17),
-                    label: const Text('Bulk Upload'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 42),
-                      foregroundColor: const Color(0xFF0E501B),
-                      side: const BorderSide(color: Color(0x80155622)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      textStyle: const TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-              ],
-              SizedBox(
-                width: 170,
-                child: MouseRegion(
-                  cursor: _saving
-                      ? SystemMouseCursors.basic
-                      : SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: _saving ? null : _handleSave,
-                    child: Container(
-                      height: 42,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF138A2A), Color(0xFF106220)],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                const Color(0xFF138A2A).withValues(alpha: 0.25),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: _saving
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(
-                                widget.isEdit ? 'Update' : 'Save',
-                                style: const TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                      ),
-                    ),
-                  ),
-                ),
               ),
             ],
           ),

@@ -16,6 +16,7 @@ import '../../features/tasks/presentation/widgets/task_workflow.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
+import '../widgets/web_header_actions.dart';
 import '../widgets/web_table.dart';
 
 /// Web layout of the Task Board: same scoping, filters, sorting, texts and
@@ -34,16 +35,89 @@ class WebTaskBoardScreen extends ConsumerStatefulWidget {
   ConsumerState<WebTaskBoardScreen> createState() => _WebTaskBoardScreenState();
 }
 
-class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
+/// Extended filter options for the Task Board that split "Closed" into
+/// "Completed" (work done, awaiting confirmation) and "Confirmed" (fully closed).
+enum _BoardFilter {
+  all,
+  open,
+  hold,
+  inProgress,
+  completed,  // Work done, awaiting confirmation (serviceStatus = completed)
+  confirmed,  // Fully closed and confirmed (serviceStatus = closed, approval = confirmed)
+  deleted,
+}
+
+class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
+    with WebHeaderActionsMixin {
   static const Color _green = Color(0xFF106220);
   static const Color _red = Color(0xFFD32F2F);
   static const Color _orange = Color(0xFFE08600);
+  static const Color _blue = Color(0xFF1565C0);
 
-  late TaskStatus? _statusFilter = widget.initialStatus;
-  bool _showDeleted = false;
+  late _BoardFilter _filter = _initialFilter();
   final ScrollController _filterScrollController = ScrollController();
 
+  _BoardFilter _initialFilter() {
+    if (widget.initialStatus == null) return _BoardFilter.all;
+    switch (widget.initialStatus!) {
+      case TaskStatus.open:
+        return _BoardFilter.open;
+      case TaskStatus.hold:
+        return _BoardFilter.hold;
+      case TaskStatus.inProgress:
+        return _BoardFilter.inProgress;
+      case TaskStatus.closed:
+        return _BoardFilter.confirmed;
+    }
+  }
+
   TaskActionHandler get _handler => TaskActionHandler(context, ref);
+
+  /// Count tasks matching a filter.
+  int _countFor(_BoardFilter filter, List<TaskItem> scoped) {
+    switch (filter) {
+      case _BoardFilter.all:
+        return scoped.length;
+      case _BoardFilter.open:
+        return scoped.where((t) => t.status == TaskStatus.open).length;
+      case _BoardFilter.hold:
+        return scoped.where((t) => t.status == TaskStatus.hold).length;
+      case _BoardFilter.inProgress:
+        return scoped.where((t) => t.status == TaskStatus.inProgress).length;
+      case _BoardFilter.completed:
+        // Work completed but awaiting confirmation (serviceStatus = completed)
+        return scoped.where((t) => t.isCompleted).length;
+      case _BoardFilter.confirmed:
+        // Fully closed and confirmed (serviceStatus = closed)
+        return scoped.where((t) => 
+            t.serviceStatus == ServiceStatus.closed,).length;
+      case _BoardFilter.deleted:
+        return 0; // Deleted count is passed separately
+    }
+  }
+
+  /// Filter tasks based on selected filter.
+  List<TaskItem> _filterTasks(List<TaskItem> scoped) {
+    switch (_filter) {
+      case _BoardFilter.all:
+        return scoped;
+      case _BoardFilter.open:
+        return scoped.where((t) => t.status == TaskStatus.open).toList();
+      case _BoardFilter.hold:
+        return scoped.where((t) => t.status == TaskStatus.hold).toList();
+      case _BoardFilter.inProgress:
+        return scoped.where((t) => t.status == TaskStatus.inProgress).toList();
+      case _BoardFilter.completed:
+        // Work completed but awaiting confirmation
+        return scoped.where((t) => t.isCompleted).toList();
+      case _BoardFilter.confirmed:
+        // Fully closed and confirmed
+        return scoped.where((t) => 
+            t.serviceStatus == ServiceStatus.closed,).toList();
+      case _BoardFilter.deleted:
+        return []; // Handled separately
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +128,20 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
     final deletedAsync = ref.watch(deletedTasksProvider);
     final deletedItems =
         (deletedAsync.valueOrNull ?? const <ServiceTask>[]).map(TaskItem.fromService).toList();
+
+    // Set header action for Add button (appears in top bar next to title)
+    if (Permissions.canRaiseTasks(role)) {
+      setHeaderActions([
+        WebHeaderAction(
+          label: 'Add',
+          icon: Icons.add,
+          isPrimary: true,
+          onPressed: () => context.push('${Routes.addTask}/new'),
+        ),
+      ]);
+    } else {
+      setHeaderActions([]);
+    }
 
     Iterable<TaskItem> scoped = all;
     if (widget.scope == TaskBoardScope.assignedToMe) {
@@ -74,10 +162,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
       );
     }
 
-    final visible = scoped
-        .where((t) => _statusFilter == null || t.status == _statusFilter)
-        .toList()
-      ..sort((a, b) {
+    final scopedList = scoped.toList();
+    final visible = _filter == _BoardFilter.deleted 
+        ? deletedItems 
+        : _filterTasks(scopedList);
+    visible.sort((a, b) {
         // Newest first by actual creation timestamp.
         final cmp = b.createdAt.compareTo(a.createdAt);
         if (cmp != 0) return cmp;
@@ -88,7 +177,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
       });
 
     Widget body;
-    if (_showDeleted) {
+    if (_filter == _BoardFilter.deleted) {
       if (deletedItems.isEmpty) {
         body = _empty();
       } else {
@@ -124,13 +213,8 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(child: _filters(scoped.toList(), deletedItems.length)),
-                      const SizedBox(width: 12),
-                      _addButton(role),
-                    ],
-                  ),
+                  // Filter row only (Add button moved to header bar)
+                  _filters(scopedList, deletedItems.length),
                   const SizedBox(height: 22),
                   body,
                 ],
@@ -142,75 +226,40 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
     );
   }
 
-  Widget _addButton(UserRole role) {
-    if (!Permissions.canRaiseTasks(role)) return const SizedBox.shrink();
-    return SizedBox(
-      height: 46,
-      child: ElevatedButton.icon(
-        onPressed: () => context.push('${Routes.addTask}/new'),
-        icon: const Icon(Icons.add, size: 18),
-        label: const Text('Add'),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: _green,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          minimumSize: const Size(0, 46),
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          textStyle: const TextStyle(
-            fontFamily: WebTokens.fontFamily,
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _filters(List<TaskItem> scoped, int deletedCount) {
-    const chips = <(String, TaskStatus?, bool, IconData, Color)>[
-      ('All', null, false, Icons.dashboard_outlined, Color(0xFF106220)),
-      ('Open', TaskStatus.open, false, Icons.radio_button_unchecked, Color(0xFF106220)),
-      ('Hold', TaskStatus.hold, false, Icons.pause_circle_outline, Color(0xFF106220)),
-      ('In Progress', TaskStatus.inProgress, false, Icons.timelapse, Color(0xFF106220)),
-      ('Closed', TaskStatus.closed, false, Icons.check_circle_outline, Color(0xFF106220)),
-      ('Deleted', null, true, Icons.delete_outline, Color(0xFF106220)),
+    // Filter chips with icons and colors
+    const chips = <(_BoardFilter, String, IconData, Color)>[
+      (_BoardFilter.all, 'All', Icons.dashboard_outlined, Color(0xFF106220)),
+      (_BoardFilter.open, 'Open', Icons.radio_button_unchecked, Color(0xFF106220)),
+      (_BoardFilter.hold, 'Hold', Icons.pause_circle_outline, Color(0xFF106220)),
+      (_BoardFilter.inProgress, 'In Progress', Icons.timelapse, Color(0xFF106220)),
+      (_BoardFilter.completed, 'Completed', Icons.done_rounded, Color(0xFF106220)),
+      (_BoardFilter.confirmed, 'Confirmed', Icons.check_circle_outline, Color(0xFF106220)),
+      (_BoardFilter.deleted, 'Deleted', Icons.delete_outline, Color(0xFF106220)),
     ];
     return WebFilterTiles(
       unselectedColor: const Color(0xFFE8F5E9),
       compact: true,
-      minTileWidth: 130,
+      minTileWidth: 120,
       scrollController: _filterScrollController,
       options: [
         for (final chip in chips)
           WebFilterOption(
-            label: chip.$1,
-            icon: chip.$4,
-            color: chip.$5,
-            count: chip.$3
-                ? deletedCount
-                : (chip.$2 == null
-                    ? scoped.length
-                    : scoped.where((t) => t.status == chip.$2).length),
-            selected: chip.$3 ? _showDeleted : (!_showDeleted && _statusFilter == chip.$2),
-            onTap: () => setState(() {
-              if (chip.$3) {
-                _showDeleted = true;
-                _statusFilter = null;
-              } else {
-                _showDeleted = false;
-                _statusFilter = chip.$2;
-              }
-            }),
+            label: chip.$2,
+            icon: chip.$3,
+            color: chip.$4,
+            count: chip.$1 == _BoardFilter.deleted 
+                ? deletedCount 
+                : _countFor(chip.$1, scoped),
+            selected: _filter == chip.$1,
+            onTap: () => setState(() => _filter = chip.$1),
           ),
       ],
     );
   }
 
   Widget _grid(List<TaskItem> visible, UserRole role) {
-    if (_statusFilter != TaskStatus.open) {
+    if (_filter != _BoardFilter.open) {
       return _cardGrid(visible, role);
     }
     final notAssigned = visible.where((t) => !t.hasAssignee).toList();
@@ -232,7 +281,9 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
   }
 
   Color _statusColor(TaskItem t) {
-    if (t.isClosed) return _green;
+    // Show different colors for completed vs confirmed
+    if (t.isCompleted) return _blue; // Work completed, awaiting confirmation
+    if (t.isClosed) return _green; // Fully confirmed
     switch (t.status) {
       case TaskStatus.hold:
         return _orange;
@@ -280,13 +331,16 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
                 ],
               ),
               _CreatedCell(task: t),
-              _StarButton(
-                filled: t.priority == TaskPriority.high ||
-                    t.priority == TaskPriority.critical,
-                onTap: canToggleTaskPriority(t, role)
-                    ? () => _handler.togglePriority(t)
-                    : null,
-              ),
+              // Hide priority star for completed/closed tasks
+              if (!t.isCompleted && !t.isClosed)
+                _PriorityButton(
+                  priority: t.priority,
+                  onTap: canToggleTaskPriority(t, role)
+                      ? () => _handler.showPriorityPicker(context, t)
+                      : null,
+                )
+              else
+                const SizedBox(width: 21), // Placeholder for alignment
               Row(
                 children: [
                   SizedBox(
@@ -350,7 +404,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
                       ? () => _assign(t, reassign: t.hasAssignee)
                       : null,
                   onToggleStar: canToggleTaskPriority(t, role)
-                      ? () => _handler.togglePriority(t)
+                      ? () => _handler.showPriorityPicker(context, t)
                       : null,
                 ),
               ),
@@ -640,19 +694,58 @@ class _CreatedCell extends StatelessWidget {
   }
 }
 
-class _StarButton extends StatelessWidget {
-  const _StarButton({required this.filled, this.onTap});
-  final bool filled;
+/// Priority button showing colored flag icon for all 4 priority levels.
+/// Clicking opens a popup menu to select priority.
+class _PriorityButton extends StatelessWidget {
+  const _PriorityButton({required this.priority, this.onTap});
+  final TaskPriority priority;
   final VoidCallback? onTap;
+
+  Color _priorityColor(TaskPriority p) {
+    switch (p) {
+      case TaskPriority.low:
+        return const Color(0xFF9E9E9E); // Grey
+      case TaskPriority.medium:
+        return const Color(0xFFFFB300); // Amber/Yellow
+      case TaskPriority.high:
+        return const Color(0xFFFF9800); // Orange
+      case TaskPriority.critical:
+        return const Color(0xFFD32F2F); // Red
+    }
+  }
+
+  IconData _priorityIcon(TaskPriority p) {
+    switch (p) {
+      case TaskPriority.low:
+        return Icons.flag_outlined;
+      case TaskPriority.medium:
+        return Icons.flag;
+      case TaskPriority.high:
+        return Icons.flag;
+      case TaskPriority.critical:
+        return Icons.priority_high;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final icon = Icon(
-      filled ? Icons.star : Icons.star_border,
-      color: filled ? Colors.amber : Colors.grey,
-      size: 21,
+    final color = _priorityColor(priority);
+    final icon = priority == TaskPriority.critical
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.flag, color: color, size: 18),
+              Icon(Icons.priority_high, color: color, size: 14),
+            ],
+          )
+        : Icon(_priorityIcon(priority), color: color, size: 21);
+    
+    final widget = Tooltip(
+      message: '${priority.label} Priority',
+      child: icon,
     );
-    if (onTap == null) return Align(alignment: Alignment.centerLeft, child: icon);
+    
+    if (onTap == null) return Align(alignment: Alignment.centerLeft, child: widget);
     return Align(
       alignment: Alignment.centerLeft,
       child: MouseRegion(
@@ -660,7 +753,7 @@ class _StarButton extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: icon,
+          child: widget,
         ),
       ),
     );
@@ -776,9 +869,9 @@ class _WebTaskCardState extends State<_WebTaskCard> {
   @override
   Widget build(BuildContext context) {
     final t = widget.task;
-    final isHighPriority =
-        t.priority == TaskPriority.high || t.priority == TaskPriority.critical;
     final party = t.isIndividual ? t.contactName : t.companyName;
+    // Hide priority for completed/closed tasks
+    final showPriority = !t.isCompleted && !t.isClosed;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -827,7 +920,7 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                                 ),
                               ),
                             ),
-                            _star(isHighPriority),
+                            if (showPriority) _priorityIcon(t.priority),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -990,19 +1083,47 @@ class _WebTaskCardState extends State<_WebTaskCard> {
     );
   }
 
-  Widget _star(bool filled) {
-    final icon = Icon(
-      filled ? Icons.star : Icons.star_border,
-      color: filled ? Colors.amber : Colors.grey,
-      size: 22,
+  Widget _priorityIcon(TaskPriority priority) {
+    Color priorityColor(TaskPriority p) {
+      switch (p) {
+        case TaskPriority.low:
+          return const Color(0xFF9E9E9E); // Grey
+        case TaskPriority.medium:
+          return const Color(0xFFFFB300); // Amber/Yellow
+        case TaskPriority.high:
+          return const Color(0xFFFF9800); // Orange
+        case TaskPriority.critical:
+          return const Color(0xFFD32F2F); // Red
+      }
+    }
+    
+    final color = priorityColor(priority);
+    final icon = priority == TaskPriority.critical
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.flag, color: color, size: 18),
+              Icon(Icons.priority_high, color: color, size: 14),
+            ],
+          )
+        : Icon(
+            priority == TaskPriority.low ? Icons.flag_outlined : Icons.flag,
+            color: color,
+            size: 22,
+          );
+    
+    final widget = Tooltip(
+      message: '${priority.label} Priority',
+      child: icon,
     );
-    if (widget.onToggleStar == null) {
-      return Padding(padding: const EdgeInsets.only(left: 6), child: icon);
+    
+    if (this.widget.onToggleStar == null) {
+      return Padding(padding: const EdgeInsets.only(left: 6), child: widget);
     }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: widget.onToggleStar,
-      child: Padding(padding: const EdgeInsets.only(left: 6), child: icon),
+      onTap: this.widget.onToggleStar,
+      child: Padding(padding: const EdgeInsets.only(left: 6), child: widget),
     );
   }
 
@@ -1138,9 +1259,11 @@ class _TaskActionsMenu extends StatelessWidget {
         .where((b) => b.action != TaskAction.serviceReport)
         .toList();
 
-    // Add delete action if user can delete (Super Admin / Manager)
+    // Delete is only allowed for Super Admin / Manager AND only for Open tasks
+    // Tasks in Hold, In Progress, Completed, or Closed cannot be deleted
     final role = user?.role ?? UserRole.client;
-    final canDelete = role == UserRole.superAdmin || role == UserRole.manager;
+    final isManagerial = role == UserRole.superAdmin || role == UserRole.manager;
+    final canDelete = isManagerial && canDeleteTask(task);
 
     return PopupMenuButton<TaskAction>(
       icon: const Icon(
@@ -1203,7 +1326,7 @@ class _TaskActionsMenu extends StatelessWidget {
           const PopupMenuItem<TaskAction>(
             value: TaskAction.delete,
             height: 44,
-            child: const _ActionMenuItem(
+            child: _ActionMenuItem(
               icon: Icons.delete_outline,
               label: 'Delete Task',
               color: _danger,

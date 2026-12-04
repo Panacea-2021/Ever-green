@@ -424,16 +424,16 @@ class _CompanyContactsSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final users = ref.watch(usersListProvider).valueOrNull ?? const [];
     User? manager;
-    User? poc;
+    final List<User> pocs = [];
     if (companyId != null) {
       for (final u in users) {
         if (!u.companies.any((c) => c.id == companyId)) continue;
         if (manager == null && u.role == UserRole.clientAdmin) manager = u;
-        if (poc == null && u.role == UserRole.client) poc = u;
+        if (u.role == UserRole.client) pocs.add(u);
       }
     }
 
-    Widget card(String title, User? u, IconData icon) {
+    Widget managerCard(User? u) {
       final name = u?.name ?? 'Not Assigned';
       final email = (u?.email ?? '').isEmpty ? 'Not Available' : u!.email;
       final mobile = (u?.phone ?? '').isEmpty ? 'Not Available' : u!.phone;
@@ -457,11 +457,11 @@ class _CompanyContactsSection extends ConsumerWidget {
                     color: WebTokens.green.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(icon, color: WebTokens.green, size: 22),
+                  child: const Icon(Icons.manage_accounts_outlined, color: WebTokens.green, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(title, style: WebTokens.heading(17, color: WebTokens.body)),
+                  child: Text('Company Manager', style: WebTokens.heading(17, color: WebTokens.body)),
                 ),
               ],
             ),
@@ -471,6 +471,84 @@ class _CompanyContactsSection extends ConsumerWidget {
             _contactRow(Icons.email_outlined, 'Email', email),
             const SizedBox(height: 8),
             _contactRow(Icons.phone_outlined, 'Mobile', mobile),
+          ],
+        ),
+      );
+    }
+
+    Widget pocsCard(List<User> pocList) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: WebTokens.line),
+          boxShadow: WebTokens.softShadow,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: WebTokens.green.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.people_outline, color: WebTokens.green, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Text('Points of Contact', style: WebTokens.heading(17, color: WebTokens.body)),
+                      if (pocList.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: WebTokens.green.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${pocList.length}',
+                            style: WebTokens.bodyText(12, color: WebTokens.green, weight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (pocList.isEmpty)
+              _contactRow(Icons.person_outline, 'POC', 'Not Assigned')
+            else
+              ...pocList.asMap().entries.map((entry) {
+                final index = entry.key;
+                final u = entry.value;
+                final name = u.name.isNotEmpty ? u.name : 'Unknown';
+                final email = u.email.isEmpty ? 'Not Available' : u.email;
+                final mobile = u.phone.isEmpty ? 'Not Available' : u.phone;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (index > 0) ...[
+                      const SizedBox(height: 12),
+                      const Divider(color: WebTokens.line, height: 1),
+                      const SizedBox(height: 12),
+                    ],
+                    _contactRow(Icons.person_outline, 'Name', name),
+                    const SizedBox(height: 6),
+                    _contactRow(Icons.email_outlined, 'Email', email),
+                    const SizedBox(height: 6),
+                    _contactRow(Icons.phone_outlined, 'Mobile', mobile),
+                  ],
+                );
+              }),
           ],
         ),
       );
@@ -486,17 +564,18 @@ class _CompanyContactsSection extends ConsumerWidget {
             if (c.maxWidth < 720) {
               return Column(
                 children: [
-                  card('Company Manager', manager, Icons.manage_accounts_outlined),
+                  managerCard(manager),
                   const SizedBox(height: 18),
-                  card('Point of Contact (POC)', poc, Icons.person_outline),
+                  pocsCard(pocs),
                 ],
               );
             }
             return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: card('Company Manager', manager, Icons.manage_accounts_outlined)),
+                Expanded(child: managerCard(manager)),
                 const SizedBox(width: 18),
-                Expanded(child: card('Point of Contact (POC)', poc, Icons.person_outline)),
+                Expanded(child: pocsCard(pocs)),
               ],
             );
           },

@@ -416,7 +416,7 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
               to: to,
               today: now,
               includeOverdue: w.includesOverdue,
-            ).length);
+            ).length,);
           }
         }
         _cachedTileCounts = counts;
@@ -700,7 +700,7 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
           Expanded(
             child: async.hasError
                 ? _empty('Could not load equipment', '${async.error}',
-                    onRetry: () => ref.invalidate(equipmentsProvider(null)))
+                    onRetry: () => ref.invalidate(equipmentsProvider(null)),)
                 : const Center(child: CircularProgressIndicator(color: _green)),
           ),
         ],
@@ -732,21 +732,11 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
         _rangeRow(items.length, sources != null),
         const SizedBox(height: 8),
         Expanded(
-          child: sources != null
-              ? RefreshIndicator(
+          child: RefreshIndicator(
                   color: _green,
                   onRefresh: _refreshUpcoming,
                   child: _upcomingList(items, now),
-                )
-              : async.hasError
-                  ? _empty(
-                      'Could not load equipment',
-                      '${async.error}',
-                      onRetry: () => ref.invalidate(equipmentsProvider(null)),
-                    )
-                  : const Center(
-                      child: CircularProgressIndicator(color: _green),
-                    ),
+                ),
         ),
       ],
     );

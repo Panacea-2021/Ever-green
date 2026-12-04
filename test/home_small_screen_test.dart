@@ -46,7 +46,7 @@ void main() {
                   name: 'Tech User',
                   role: UserRole.technician,
                 ),
-              ]),
+              ],),
         ],
         child: const MaterialApp(home: UsersListScreen()),
       ),

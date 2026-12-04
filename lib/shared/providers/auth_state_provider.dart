@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/data/evergreen_repository.dart';
 import '../../core/push/push_service.dart';
 import '../../core/storage/token_storage.dart';
+import '../../features/admin/data/admin_provider.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/auth/data/repositories/auth_repository_impl.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
@@ -134,6 +137,7 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
     _ref.invalidate(equipmentsProvider);
     _ref.invalidate(techniciansProvider);
     _ref.invalidate(taskCountsProvider);
+    _ref.invalidate(myPermissionsProvider); // Clear permission cache
   }
 
   void setAuthenticated(User user) {
@@ -149,6 +153,21 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
       user: user,
     );
     unawaited(_ref.read(pushServiceProvider).registerForUser());
+    // Auto-enable push notifications preference for technicians (Junior/Cold Room)
+    // so they receive task assignments without needing to manually enable notifications.
+    if (!kIsWeb && user.role.isTechnicianLevel && user.role != UserRole.seniorTechnician) {
+      unawaited(_autoEnablePushForTechnician());
+    }
+  }
+
+  /// Sets the push_notifications_enabled preference to true for technicians.
+  Future<void> _autoEnablePushForTechnician() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('push_notifications_enabled', true);
+    } catch (_) {
+      // Non-critical; the token registration already happened.
+    }
   }
 
   void setUnauthenticated([String? errorMessage]) {

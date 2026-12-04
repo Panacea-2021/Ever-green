@@ -518,7 +518,7 @@ class _TechnicianPerformanceScreenState
         children: [
           const Row(
             children: [
-              const Icon(Icons.insert_chart_outlined, size: 20, color: _green),
+              Icon(Icons.insert_chart_outlined, size: 20, color: _green),
               SizedBox(width: 8),
               Text(
                 'Performance Overview',
@@ -713,7 +713,7 @@ class _TechnicianPerformanceScreenState
         children: [
           const Row(
             children: [
-              const Icon(Icons.pie_chart_outline, size: 20, color: _green),
+              Icon(Icons.pie_chart_outline, size: 20, color: _green),
               SizedBox(width: 8),
               Text(
                 'Job Status Distribution',
@@ -942,7 +942,7 @@ class _TechnicianPerformanceScreenState
             padding: EdgeInsets.all(20),
             child: Row(
               children: [
-                const Icon(Icons.engineering_outlined, size: 20, color: _green),
+                Icon(Icons.engineering_outlined, size: 20, color: _green),
                 SizedBox(width: 8),
                 Text(
                   'Engineer Performance',

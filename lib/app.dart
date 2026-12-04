@@ -105,11 +105,11 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         // Fire-and-forget: primes the backend and caches the first page.
-        ref.read(notificationsControllerProvider.future).catchError((_) {});
-        ref.read(unreadNotificationsCountProvider.future).catchError((_) {});
+        ref.read(notificationsControllerProvider.future).ignore();
+        ref.read(unreadNotificationsCountProvider.future).ignore();
         // Prime dashboard data for all roles.
-        ref.read(dashboardAnalyticsProvider.future).catchError((_) {});
-        ref.read(analyticsHistoryProvider.future).catchError((_) {});
+        ref.read(dashboardAnalyticsProvider.future).ignore();
+        ref.read(analyticsHistoryProvider.future).ignore();
       });
     }
     if (!isAuth) {

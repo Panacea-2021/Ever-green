@@ -372,7 +372,6 @@ class _AmcRenewalsScreenState extends ConsumerState<AmcRenewalsScreen>
     final companyId = c.company?.id;
     String managerName = 'Not Assigned';
     String managerPhone = 'Not Available';
-    String managerEmail = 'Not Available';
     final users = ref.watch(usersListProvider).valueOrNull;
     if (users != null && companyId != null) {
       for (final u in users) {
@@ -380,7 +379,6 @@ class _AmcRenewalsScreenState extends ConsumerState<AmcRenewalsScreen>
             u.companies.any((comp) => comp.id == companyId)) {
           managerName = u.name.isEmpty ? 'Not Assigned' : u.name;
           managerPhone = u.phone.isEmpty ? 'Not Available' : u.phone;
-          managerEmail = u.email.isEmpty ? 'Not Available' : u.email;
           break;
         }
       }

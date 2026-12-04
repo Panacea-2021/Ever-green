@@ -472,8 +472,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
             // Button content
-            Center(
-              child: const Text(
+            const Center(
+              child: Text(
                 'Sign In',
                 style: TextStyle(
                   fontFamily: 'Montserrat',

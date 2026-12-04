@@ -42,7 +42,8 @@ void main() {
         find.byType(TextFormField).at(2),
         'jordan@example.com',
       );
-      await tester.tap(find.text('Get Token'));
+      await tester.ensureVisible(find.text('Submit Request'));
+      await tester.tap(find.text('Submit Request'));
       await tester.pumpAndSettle();
 
       expect(repository.submittedEquipmentId, 42);
@@ -53,7 +54,7 @@ void main() {
         matches(RegExp(r'^[A-Za-z0-9_-]{16,128}$')),
       );
       expect(find.text('EG-0123456789ABCDEF'), findsOneWidget);
-      expect(find.text('Enquiry submitted!'), findsOneWidget);
+      expect(find.text('Request Submitted!'), findsOneWidget);
     },
   );
 
