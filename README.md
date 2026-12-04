@@ -140,7 +140,8 @@ The app uses compile-time environment variables via `--dart-define-from-file` fo
 #### API Configuration
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `API_BASE_URL` | Backend API URL | `https://evergreen-backend-lgmy.onrender.com/` |
+| `API_BASE_URL` | Backend API URL override for development and production, or staging when no staging URL is set | `https://evergreen-backend-lgmy.onrender.com/` |
+| `STAGING_API_BASE_URL` | Backend API URL used by the staging entrypoint | `https://staging-2i9i.onrender.com/` |
 | `API_KEY` | API key for auth endpoints | `evergreen_api_key` |
 
 #### Network Timeouts

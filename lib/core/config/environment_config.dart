@@ -15,19 +15,31 @@ enum Environment { dev, staging, prod }
 /// flutter run --dart-define-from-file=.env
 /// ```
 class EnvironmentConfig {
-  static late Environment _environment;
+  static Environment _environment = Environment.dev;
   static late EnvironmentConfig _instance;
 
   // ============================================
   // API Configuration
   // ============================================
 
-  /// Backend API base URL.
-  /// Default: Production Render deployment.
-  static const String backendUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'https://evergreen-backend-lgmy.onrender.com/',
-  );
+  /// General backend URL override for environments without a staging override.
+  static const String _apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+
+  /// Staging backend URL override.
+  static const String _stagingApiBaseUrl =
+      String.fromEnvironment('STAGING_API_BASE_URL');
+
+  /// Backend API base URL for the active environment.
+  static String get backendUrl {
+    if (_environment == Environment.staging) {
+      if (_stagingApiBaseUrl.isNotEmpty) return _stagingApiBaseUrl;
+      if (_apiBaseUrl.isNotEmpty) return _apiBaseUrl;
+      return 'https://staging-2i9i.onrender.com/';
+    }
+
+    if (_apiBaseUrl.isNotEmpty) return _apiBaseUrl;
+    return 'https://evergreen-backend-lgmy.onrender.com/';
+  }
 
   /// API key for pre-authentication endpoints (signIn, forgetPassword).
   /// Must match NODE_API_KEY in backend .env.
