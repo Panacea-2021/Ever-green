@@ -55,108 +55,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Widget _webSectionLabel(String text) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontFamily: 'Montserrat',
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: Colors.black.withValues(alpha: 0.4),
-        letterSpacing: 0.8,
-      ),
-    );
-  }
-
-  Widget _webSideItem({
-    required String label,
-    required IconData icon,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          gradient: selected
-              ? const LinearGradient(
-                  colors: [Color(0xFF106220), Color(0xFF1A801A)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                )
-              : null,
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: _green.withValues(alpha: 0.25),
-                    blurRadius: 14,
-                    offset: const Offset(0, 5),
-                  ),
-                ]
-              : null,
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            hoverColor: _green.withValues(alpha: 0.06),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      color: selected
-                          ? Colors.white.withValues(alpha: 0.18)
-                          : const Color(0xFFF2F7F3),
-                    ),
-                    child: Icon(
-                      icon,
-                      size: 18,
-                      color: selected ? Colors.white : _green,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: selected
-                            ? Colors.white
-                            : Colors.black.withValues(alpha: 0.75),
-                      ),
-                    ),
-                  ),
-                  if (selected)
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _webReportTabBar() {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -322,66 +220,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Widget _webDateRangeSelector() {
-    final range = ref.watch(reportDateRangeProvider);
-    final ranges = [
-      ('This Month', ReportDateRange.thisMonth),
-      ('Last Month', ReportDateRange.lastMonth),
-      ('Last 30 Days', ReportDateRange.last30Days),
-      ('Last 90 Days', ReportDateRange.last90Days),
-      ('This Year', ReportDateRange.thisYear),
-    ];
-
-    return Column(
-      children: [
-        for (final r in ranges)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () {
-                ref.read(reportDateRangeProvider.notifier).state = r.$2();
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  color: _isSameRange(range, r.$2())
-                      ? _green.withValues(alpha: 0.1)
-                      : null,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.calendar_today,
-                      size: 14,
-                      color: _isSameRange(range, r.$2())
-                          ? _green
-                          : Colors.black.withValues(alpha: 0.4),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      r.$1,
-                      style: TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 13,
-                        fontWeight: _isSameRange(range, r.$2())
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: _isSameRange(range, r.$2())
-                            ? _green
-                            : Colors.black.withValues(alpha: 0.6),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
   Future<void> _pickCustomRange() async {
     final now = DateTime.now();
     final picked = await showDateRangePicker(
@@ -449,15 +287,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     for (final card in [
                       _kpiCard('Total Tasks', '${data.tasksSummary.total}',
                           Icons.assignment_outlined, const Color(0xFF1565C0),
-                          '${data.tasksSummary.open} open'),
+                          '${data.tasksSummary.open} open',),
                       _kpiCard('Technicians', '${data.techniciansSummary.total}',
                           Icons.engineering_outlined, const Color(0xFF6A4BC4),
-                          '${data.techniciansSummary.active} active'),
+                          '${data.techniciansSummary.active} active',),
                       _kpiCard('Active AMCs', '${data.amcsSummary.active}',
                           Icons.handshake_outlined, const Color(0xFFE08600),
-                          '${data.amcsSummary.expiringSoon} expiring soon'),
+                          '${data.amcsSummary.expiringSoon} expiring soon',),
                       _kpiCard('SLA Compliance', '${data.slaCompliance}%',
-                          Icons.verified_outlined, _green, 'Last 30 days'),
+                          Icons.verified_outlined, _green, 'Last 30 days',),
                     ])
                       SizedBox(width: (constraints.maxWidth - 16) / 2, child: card),
                   ],
@@ -1273,7 +1111,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           ),
         ),
       );
-    });
+    },);
   }
 
   Widget _techKpiCard(String label, dynamic value, IconData icon, Color color) {
@@ -1339,7 +1177,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           ),
         ),
       );
-    });
+    },);
   }
 
   Widget _taskKpiCard(String label, dynamic value, IconData icon, Color color) {
@@ -1405,7 +1243,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           ),
         ),
       );
-    });
+    },);
   }
 
   Widget _taskReportCard(String title, IconData icon, Color color, {required Widget child}) {

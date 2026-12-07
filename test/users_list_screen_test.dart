@@ -147,13 +147,6 @@ void main() {
         role: role,
       ),
   ];
-  const tabs = [
-    'All Users',
-    'Company Managers',
-    'POCs',
-    'Service Engineers',
-    'Managers',
-  ];
 
   testWidgets('tabs filter the correct roles and retain selected highlight',
       (tester) async {

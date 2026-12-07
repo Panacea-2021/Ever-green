@@ -87,7 +87,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
           Expanded(
             child: async.when(
               loading: () => const Center(
-                  child: CircularProgressIndicator(color: _green)),
+                  child: CircularProgressIndicator(color: _green),),
               error: (e, _) => Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -154,7 +154,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
             borderRadius: BorderRadius.circular(12),
           ),
           child: const Icon(Icons.precision_manufacturing,
-              color: _green, size: 22),
+              color: _green, size: 22,),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -163,21 +163,21 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
             children: [
               Text(
                 AppLocalizations.of(context)?.equipmentListTitle ?? 'Equipment List',
-                style: TextStyle(
+                style: const TextStyle(
                   fontFamily: 'Montserrat',
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF14201A),
+                  color: const Color(0xFF14201A),
                 ),
               ),
-              SizedBox(height: 2),
+              const SizedBox(height: 2),
               Text(
                 AppLocalizations.of(context)?.equipmentListSubtitle ?? 'All equipment assigned to your companies',
-                style: TextStyle(
+                style: const TextStyle(
                   fontFamily: 'Montserrat',
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
-                  color: Color(0xFF6B6B6B),
+                  color: const Color(0xFF6B6B6B),
                 ),
               ),
             ],
@@ -210,19 +210,19 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15),
           decoration: InputDecoration(
             hintText: AppLocalizations.of(context)?.searchEquipment ?? 'Search by name, serial number, location...',
-            hintStyle: TextStyle(
+            hintStyle: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 15,
-              color: Color(0xFF9B9B9B),
+              color: const Color(0xFF9B9B9B),
             ),
-            prefixIcon: Padding(
-              padding: EdgeInsets.only(left: 16, right: 12),
-              child: Icon(Icons.search, color: Color(0xFF6B6B6B), size: 22),
+            prefixIcon: const Padding(
+              padding: const EdgeInsets.only(left: 16, right: 12),
+              child: const Icon(Icons.search, color: const Color(0xFF6B6B6B), size: 22),
             ),
-            prefixIconConstraints: BoxConstraints(minWidth: 50),
+            prefixIconConstraints: const BoxConstraints(minWidth: 50),
             border: InputBorder.none,
             contentPadding:
-                EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
           ),
         ),
       ),
@@ -271,7 +271,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Icon(Icons.precision_manufacturing,
-                          color: _green, size: 22),
+                          color: _green, size: 22,),
                     ),
                     const SizedBox(width: 14),
                     IntrinsicWidth(
@@ -296,7 +296,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
                             children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 3),
+                                    horizontal: 8, vertical: 3,),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFFE8F5E9),
                                   borderRadius: BorderRadius.circular(8),
@@ -314,7 +314,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
                               if (e.status != EquipmentCondition.operational)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
+                                      horizontal: 8, vertical: 3,),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFFDECEA),
                                     borderRadius: BorderRadius.circular(8),
@@ -334,7 +334,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
                           const SizedBox(height: 8),
                           if ((e.make ?? '').isNotEmpty || (e.model ?? '').isNotEmpty)
                             _detailLine('Model / Mfr',
-                                [if ((e.make ?? '').isNotEmpty) e.make!, if ((e.model ?? '').isNotEmpty) e.model!].join(' - ')),
+                                [if ((e.make ?? '').isNotEmpty) e.make!, if ((e.model ?? '').isNotEmpty) e.model!].join(' - '),),
                           _detailLine('Serial No.', serial.isEmpty ? '—' : serial),
                           if (company.isNotEmpty) _detailLine('Company', company),
                           if (branch.isNotEmpty) _detailLine('Branch', branch),

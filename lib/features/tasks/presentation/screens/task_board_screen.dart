@@ -248,7 +248,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
           ),
         ],
       ),
-    ));
+    ),);
   }
 
   static const _webFilters = <(String, TaskStatus?, IconData, Color)>[

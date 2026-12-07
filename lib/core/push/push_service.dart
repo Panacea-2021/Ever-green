@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/firebase_config.dart';
 import '../network/api_client.dart';
 import '../storage/token_storage.dart';
 
@@ -66,7 +67,14 @@ class PushService {
     if (kIsWeb) return;
 
     try {
-      await Firebase.initializeApp();
+      // Use FirebaseConfig for platform-specific options if configured
+      final firebaseOptions = FirebaseConfig.currentPlatform;
+      if (firebaseOptions != null) {
+        await Firebase.initializeApp(options: firebaseOptions);
+      } else {
+        // Fall back to google-services.json / GoogleService-Info.plist
+        await Firebase.initializeApp();
+      }
       FirebaseMessaging.onBackgroundMessage(_onBackgroundMessage);
 
       await _local.initialize(
@@ -155,5 +163,11 @@ class PushService {
 
 @pragma('vm:entry-point')
 Future<void> _onBackgroundMessage(RemoteMessage message) async {
-  await Firebase.initializeApp();
+  // Use FirebaseConfig for platform-specific options if configured
+  final firebaseOptions = FirebaseConfig.currentPlatform;
+  if (firebaseOptions != null) {
+    await Firebase.initializeApp(options: firebaseOptions);
+  } else {
+    await Firebase.initializeApp();
+  }
 }

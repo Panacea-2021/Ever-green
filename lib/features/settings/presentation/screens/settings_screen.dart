@@ -202,11 +202,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             child: Text(
               AppLocalizations.of(context)?.settings ?? 'Settings',
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF1C2B20),
+                color: const Color(0xFF1C2B20),
               ),
             ),
           ),

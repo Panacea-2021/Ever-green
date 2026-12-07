@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
@@ -21,11 +22,169 @@ Future<void> showBookRepairDialog(
     context: context,
     barrierDismissible: true,
     barrierLabel: 'Book a Repair',
-    transitionDuration: const Duration(milliseconds: 120),
+    barrierColor: Colors.black54,
+    transitionDuration: const Duration(milliseconds: 200),
     pageBuilder: (_, __, ___) => const _BookRepairDialog(),
-    transitionBuilder: (_, animation, __, child) =>
-        FadeTransition(opacity: animation, child: child),
+    transitionBuilder: (_, animation, __, child) {
+      return FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.95, end: 1.0).animate(
+            CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+          ),
+          child: child,
+        ),
+      );
+    },
   );
+}
+
+// Design constants
+abstract class _Styles {
+  static const green = Color(0xFF0B5D1E);
+  static const accentGreen = Color(0xFF6BD35A);
+  static const brandTint = Color(0xFF04230C);
+  static const titleText = Color(0xFF111827);
+  static const subtitleText = Color(0xFF6B7280);
+  static const hintText = Color(0xFF9CA3AF);
+  static const fieldBorder = Color(0xFFE5E7EB);
+  static const closeButton = Color(0xFFF1F2F4);
+  static const errorRed = Color(0xFFDC2626);
+
+  static const wideBreakpoint = 780.0;
+  static const maxWideWidth = 900.0;
+  static const maxNarrowWidth = 420.0;
+  static const maxWideHeight = 540.0;
+  static const maxNarrowHeight = 620.0;
+  static const cardRadius = 24.0;
+  static const fieldRadius = 14.0;
+  static const buttonHeight = 52.0;
+
+  static const brandImage = 'assets/images/login_bg.png';
+  static const logoImage = 'assets/images/logo.png';
+
+  static List<BoxShadow> get cardShadow => [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.25),
+          blurRadius: 40,
+          offset: const Offset(0, 16),
+        ),
+      ];
+
+  static LinearGradient get brandOverlay => LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          brandTint.withValues(alpha: 0.92),
+          brandTint.withValues(alpha: 0.70),
+          brandTint.withValues(alpha: 0.35),
+        ],
+      );
+
+  static const _font = 'Montserrat';
+
+  static const brandName = TextStyle(
+    fontFamily: _font,
+    fontSize: 22,
+    fontWeight: FontWeight.w700,
+    color: Colors.white,
+  );
+
+  static const headline = TextStyle(
+    fontFamily: _font,
+    fontSize: 28,
+    height: 1.2,
+    fontWeight: FontWeight.w700,
+    color: Colors.white,
+  );
+
+  static const tagline = TextStyle(
+    fontFamily: _font,
+    fontSize: 14,
+    height: 1.5,
+    fontWeight: FontWeight.w500,
+    color: Colors.white70,
+  );
+
+  static const title = TextStyle(
+    fontFamily: _font,
+    fontSize: 26,
+    fontWeight: FontWeight.w700,
+    color: titleText,
+    letterSpacing: -0.5,
+  );
+
+  static const subtitle = TextStyle(
+    fontFamily: _font,
+    fontSize: 14,
+    height: 1.5,
+    fontWeight: FontWeight.w500,
+    color: subtitleText,
+  );
+
+  static const fieldText = TextStyle(
+    fontFamily: _font,
+    fontSize: 15,
+    fontWeight: FontWeight.w500,
+    color: titleText,
+  );
+
+  static const fieldHint = TextStyle(
+    fontFamily: _font,
+    fontSize: 15,
+    fontWeight: FontWeight.w500,
+    color: hintText,
+  );
+
+  static const fieldLabel = TextStyle(
+    fontFamily: _font,
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+    color: titleText,
+  );
+
+  static const button = TextStyle(
+    fontFamily: _font,
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+  );
+
+  static OutlineInputBorder fieldBorderOf(Color color, [double width = 1]) =>
+      OutlineInputBorder(
+        borderRadius: BorderRadius.circular(fieldRadius),
+        borderSide: BorderSide(color: color, width: width),
+      );
+
+  static InputDecoration fieldDecoration({
+    required String hintText,
+    required IconData icon,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: fieldHint,
+      prefixIcon: Icon(icon, color: titleText, size: 20),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+      border: fieldBorderOf(fieldBorder),
+      enabledBorder: fieldBorderOf(fieldBorder),
+      focusedBorder: fieldBorderOf(green, 1.5),
+      errorBorder: fieldBorderOf(errorRed),
+      focusedErrorBorder: fieldBorderOf(errorRed, 1.5),
+    );
+  }
+
+  static ButtonStyle get primaryButton => ElevatedButton.styleFrom(
+        backgroundColor: green,
+        foregroundColor: Colors.white,
+        disabledBackgroundColor: green.withValues(alpha: 0.6),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(fieldRadius),
+        ),
+      );
 }
 
 class _BookRepairDialog extends ConsumerStatefulWidget {
@@ -40,6 +199,9 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
+  final _nameFocusNode = FocusNode();
+  final _phoneFocusNode = FocusNode();
+  final _emailFocusNode = FocusNode();
 
   List<GuestRepairEquipment> _equipment = const [];
   List<String> _services = const [];
@@ -65,6 +227,9 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
     _nameController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
+    _nameFocusNode.dispose();
+    _phoneFocusNode.dispose();
+    _emailFocusNode.dispose();
     super.dispose();
   }
 
@@ -154,13 +319,21 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedEquipment == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select equipment first')),
+        const SnackBar(
+          content: Text('Please select equipment first'),
+          backgroundColor: _Styles.errorRed,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
       return;
     }
     if (_selectedService == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a service first')),
+        const SnackBar(
+          content: Text('Please select a service first'),
+          backgroundColor: _Styles.errorRed,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
       return;
     }
@@ -187,7 +360,11 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
       _reportUnexpectedError(error, stackTrace);
       final message = _errorMessage(error, 'Unable to submit your enquiry.');
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
+        SnackBar(
+          content: Text(message),
+          backgroundColor: _Styles.errorRed,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
     } finally {
       if (mounted) setState(() => _issuing = false);
@@ -196,389 +373,560 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
-    final dialogWidth = width < 420 ? width - 32 : 400.0;
+    final size = MediaQuery.sizeOf(context);
+    final isWide = size.width >= _Styles.wideBreakpoint;
+    final width = isWide
+        ? (size.width - 48).clamp(0.0, _Styles.maxWideWidth)
+        : (size.width - 32).clamp(0.0, _Styles.maxNarrowWidth);
+    final height = (size.height - 48).clamp(
+      0.0,
+      isWide ? _Styles.maxWideHeight : _Styles.maxNarrowHeight,
+    );
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.all(16),
       child: SizedBox(
-        width: dialogWidth,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: _reference == null ? _buildForm() : _buildSuccess(),
+        width: width,
+        height: height,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(_Styles.cardRadius),
+            boxShadow: _Styles.cardShadow,
+          ),
+          child: Stack(
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (isWide) Expanded(flex: 45, child: _buildBrandPanel()),
+                  Expanded(
+                    flex: 55,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      child: _reference == null
+                          ? _buildFormPanel(isWide)
+                          : _buildSuccessPanel(isWide),
+                    ),
+                  ),
+                ],
+              ),
+              Positioned(
+                top: 12,
+                right: 12,
+                child: Material(
+                  color: _Styles.closeButton,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => Navigator.of(context).pop(),
+                    child: const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Icon(Icons.close, color: Colors.black87, size: 20),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildForm() {
+  Widget _buildBrandPanel() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(
+          _Styles.brandImage,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.high,
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(gradient: _Styles.brandOverlay),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Image.asset(
+                    _Styles.logoImage,
+                    height: 36,
+                    filterQuality: FilterQuality.high,
+                  ),
+                  const SizedBox(width: 10),
+                  const Text('Evergreen', style: _Styles.brandName),
+                ],
+              ),
+              const Spacer(),
+              const Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: 'Expert Repairs\nfor Your '),
+                    TextSpan(
+                      text: 'Home',
+                      style: TextStyle(color: _Styles.accentGreen),
+                    ),
+                  ],
+                ),
+                style: _Styles.headline,
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Fast, reliable service from\ncertified technicians.',
+                style: _Styles.tagline,
+              ),
+              const SizedBox(height: 24),
+              _buildFeature(Icons.schedule_rounded, 'Quick Response'),
+              const SizedBox(height: 12),
+              _buildFeature(Icons.verified_user_rounded, 'Certified Experts'),
+              const SizedBox(height: 12),
+              _buildFeature(Icons.thumb_up_rounded, 'Satisfaction Guaranteed'),
+              const Spacer(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFeature(IconData icon, String label) {
+    return Row(
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withValues(alpha: 0.15),
+          ),
+          child: Icon(icon, color: Colors.white, size: 18),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFormPanel(bool isWide) {
     return Form(
       key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Book a Repair',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF1A1A1A),
-            ),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.symmetric(
+            horizontal: isWide ? 36 : 24,
+            vertical: 24,
           ),
-          const SizedBox(height: 16),
-          // User details
-          TextFormField(
-            controller: _nameController,
-            onChanged: (_) => _idempotencyKey = null,
-            decoration: InputDecoration(
-              labelText: 'Name *',
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Book a Repair', style: _Styles.title),
+              const SizedBox(height: 6),
+              const Text(
+                'Fill in your details and we\'ll get back to you shortly.',
+                style: _Styles.subtitle,
               ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
+              const SizedBox(height: 24),
+
+              // Name field
+              TextFormField(
+                controller: _nameController,
+                focusNode: _nameFocusNode,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) => _idempotencyKey = null,
+                onFieldSubmitted: (_) => _phoneFocusNode.requestFocus(),
+                cursorColor: _Styles.green,
+                style: _Styles.fieldText,
+                decoration: _Styles.fieldDecoration(
+                  hintText: 'Full Name',
+                  icon: Icons.person_outline_rounded,
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Name is required' : null,
               ),
-            ),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'Name is required' : null,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _phoneController,
-            onChanged: (_) => _idempotencyKey = null,
-            keyboardType: TextInputType.phone,
-            decoration: InputDecoration(
-              labelText: 'Phone Number *',
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
+              const SizedBox(height: 14),
+
+              // Phone field
+              TextFormField(
+                controller: _phoneController,
+                focusNode: _phoneFocusNode,
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) => _idempotencyKey = null,
+                onFieldSubmitted: (_) => _emailFocusNode.requestFocus(),
+                cursorColor: _Styles.green,
+                style: _Styles.fieldText,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(10),
+                ],
+                decoration: _Styles.fieldDecoration(
+                  hintText: 'Phone Number',
+                  icon: Icons.phone_outlined,
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) {
+                    return 'Phone number is required';
+                  }
+                  if (v.trim().length < 10) {
+                    return 'Enter a valid 10-digit number';
+                  }
+                  return null;
+                },
               ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
-              ),
-            ),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'Phone number is required' : null,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _emailController,
-            onChanged: (_) => _idempotencyKey = null,
-            keyboardType: TextInputType.emailAddress,
-            decoration: InputDecoration(
-              labelText: 'Email (optional)',
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Select equipment',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1A1A1A),
-            ),
-          ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<int>(
-            isExpanded: true,
-            initialValue: _selectedEquipment?.id,
-            decoration: InputDecoration(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
-              ),
-              suffixIcon: _loadingEquipment
-                  ? const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : _equipmentError != null
-                      ? IconButton(
-                          tooltip:
-                              '$_equipmentError Retry equipment loading',
-                          onPressed: () => unawaited(_loadEquipment()),
-                          icon: const Icon(Icons.refresh),
-                        )
-                      : null,
-            ),
-            hint: Text(
-              _loadingEquipment
-                  ? 'Loading equipment...'
-                  : _equipmentError != null
-                      ? 'Equipment unavailable'
-                      : _equipment.isEmpty
-                          ? 'No equipment available'
-                          : 'Choose equipment',
-            ),
-            items: _equipment
-                .map(
-                  (equipment) => DropdownMenuItem<int>(
-                    value: equipment.id,
-                    child: Text(equipment.name),
-                  ),
-                )
-                .toList(),
-            onChanged: _loadingEquipment ||
-                    _equipmentError != null ||
-                    _equipment.isEmpty
-                ? null
-                : (id) {
-                    final selected =
-                        _equipment.where((equipment) => equipment.id == id);
-                    setState(() {
-                      _selectedEquipment =
-                          selected.isEmpty ? null : selected.first;
-                      _idempotencyKey = null;
-                    });
-                  },
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Select a service',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1A1A1A),
-            ),
-          ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _selectedService,
-            decoration: InputDecoration(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFD7E6DA)),
-              ),
-              suffixIcon: _loadingServices
-                  ? const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : _servicesError != null
-                      ? IconButton(
-                          tooltip: '$_servicesError Retry services loading',
-                          onPressed: () => unawaited(_loadServices()),
-                          icon: const Icon(Icons.refresh),
-                        )
-                      : null,
-            ),
-            hint: Text(
-              _loadingServices
-                  ? 'Loading services...'
-                  : _servicesError != null
-                      ? 'Services unavailable'
-                      : _services.isEmpty
-                          ? 'No services available'
-                          : 'Choose a service',
-            ),
-            items: _services
-                .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                .toList(),
-            onChanged: _loadingServices ||
-                    _servicesError != null ||
-                    _services.isEmpty
-                ? null
-                : (v) => setState(() {
-                      _selectedService = v;
-                      _idempotencyKey = null;
-                    }),
-          ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton(
-              onPressed: _issuing ? null : _submitEnquiry,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF106220),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+              const SizedBox(height: 14),
+
+              // Email field
+              TextFormField(
+                controller: _emailController,
+                focusNode: _emailFocusNode,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.done,
+                onChanged: (_) => _idempotencyKey = null,
+                cursorColor: _Styles.green,
+                style: _Styles.fieldText,
+                decoration: _Styles.fieldDecoration(
+                  hintText: 'Email (optional)',
+                  icon: Icons.email_outlined,
                 ),
               ),
-              child: _issuing
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Text(
-                      'Get Token',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
+              const SizedBox(height: 18),
+
+              // Equipment dropdown
+              _buildDropdownSection(
+                label: 'Select Equipment',
+                isLoading: _loadingEquipment,
+                error: _equipmentError,
+                retryTooltip: 'Retry equipment loading',
+                onRetry: _loadEquipment,
+                isEmpty: _equipment.isEmpty,
+                child: DropdownButtonFormField<int>(
+                  isExpanded: true,
+                  initialValue: _selectedEquipment?.id,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                  decoration: InputDecoration(
+                    hintText: _loadingEquipment
+                        ? 'Loading equipment...'
+                        : _equipmentError != null
+                            ? 'Equipment unavailable'
+                            : _equipment.isEmpty
+                                ? 'No equipment available'
+                                : 'Choose equipment',
+                    hintStyle: _Styles.fieldHint,
+                    prefixIcon: const Icon(Icons.kitchen_outlined, size: 20),
+                    filled: true,
+                    fillColor: Colors.white,
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: 16,
+                      horizontal: 16,
                     ),
-            ),
+                    border: _Styles.fieldBorderOf(_Styles.fieldBorder),
+                    enabledBorder: _Styles.fieldBorderOf(_Styles.fieldBorder),
+                    focusedBorder: _Styles.fieldBorderOf(_Styles.green, 1.5),
+                  ),
+                  items: _equipment
+                      .map(
+                        (e) => DropdownMenuItem<int>(
+                          value: e.id,
+                          child: Text(e.name, style: _Styles.fieldText),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _loadingEquipment ||
+                          _equipmentError != null ||
+                          _equipment.isEmpty
+                      ? null
+                      : (id) {
+                          final selected = _equipment.where((e) => e.id == id);
+                          setState(() {
+                            _selectedEquipment =
+                                selected.isEmpty ? null : selected.first;
+                            _idempotencyKey = null;
+                          });
+                        },
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // Service dropdown
+              _buildDropdownSection(
+                label: 'Select Service',
+                isLoading: _loadingServices,
+                error: _servicesError,
+                retryTooltip: 'Retry services loading',
+                onRetry: _loadServices,
+                isEmpty: _services.isEmpty,
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: _selectedService,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                  decoration: InputDecoration(
+                    hintText: _loadingServices
+                        ? 'Loading services...'
+                        : _servicesError != null
+                            ? 'Services unavailable'
+                            : _services.isEmpty
+                                ? 'No services available'
+                                : 'Choose a service',
+                    hintStyle: _Styles.fieldHint,
+                    prefixIcon: const Icon(Icons.build_outlined, size: 20),
+                    filled: true,
+                    fillColor: Colors.white,
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: 16,
+                      horizontal: 16,
+                    ),
+                    border: _Styles.fieldBorderOf(_Styles.fieldBorder),
+                    enabledBorder: _Styles.fieldBorderOf(_Styles.fieldBorder),
+                    focusedBorder: _Styles.fieldBorderOf(_Styles.green, 1.5),
+                  ),
+                  items: _services
+                      .map(
+                        (s) => DropdownMenuItem<String>(
+                          value: s,
+                          child: Text(s, style: _Styles.fieldText),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _loadingServices ||
+                          _servicesError != null ||
+                          _services.isEmpty
+                      ? null
+                      : (v) => setState(() {
+                            _selectedService = v;
+                            _idempotencyKey = null;
+                          }),
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // Submit button
+              SizedBox(
+                height: _Styles.buttonHeight,
+                child: ElevatedButton(
+                  onPressed: _issuing ? null : _submitEnquiry,
+                  style: _Styles.primaryButton,
+                  child: _issuing
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text('Submit Request', style: _Styles.button),
+                            SizedBox(width: 8),
+                            Icon(Icons.arrow_forward_rounded, size: 20),
+                          ],
+                        ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildSuccess() {
+  Widget _buildDropdownSection({
+    required String label,
+    required bool isLoading,
+    required String? error,
+    required String retryTooltip,
+    required VoidCallback onRetry,
+    required bool isEmpty,
+    required Widget child,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(label, style: _Styles.fieldLabel),
+            const Spacer(),
+            if (isLoading)
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: _Styles.green,
+                ),
+              )
+            else if (error != null)
+              IconButton(
+                tooltip: '$error $retryTooltip',
+                onPressed: onRetry,
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 32,
+                ),
+                icon: const Icon(
+                  Icons.refresh_rounded,
+                  size: 16,
+                  color: _Styles.errorRed,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        child,
+      ],
+    );
+  }
+
+  Widget _buildSuccessPanel(bool isWide) {
     final name = _nameController.text.trim();
     final phone = _phoneController.text.trim();
     final email = _emailController.text.trim();
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(
-          Icons.check_circle,
-          color: Color(0xFF106220),
-          size: 56,
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(
+          horizontal: isWide ? 36 : 24,
+          vertical: 24,
         ),
-        const SizedBox(height: 12),
-        const Text(
-          'Enquiry submitted!',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF1A1A1A),
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Your booking reference is',
-          style: TextStyle(
-            fontSize: 13,
-            color: Color(0xFF5C6B60),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE5F6EA),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF106220)),
-          ),
-          child: Text(
-            _reference!,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 2,
-              color: Color(0xFF106220),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          '$name · ${_selectedEquipment?.name ?? ''} · $_selectedService',
-          style: const TextStyle(
-            fontSize: 13,
-            color: Color(0xFF5C6B60),
-          ),
-          textAlign: TextAlign.center,
-        ),
-        if (email.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(
-            email,
-            style: const TextStyle(
-              fontSize: 12,
-              color: Color(0xFF5C6B60),
-            ),
-          ),
-        ],
-        const SizedBox(height: 4),
-        Text(
-          phone,
-          style: const TextStyle(
-            fontSize: 12,
-            color: Color(0xFF5C6B60),
-          ),
-        ),
-        const SizedBox(height: 20),
-        SizedBox(
-          width: double.infinity,
-          height: 44,
-          child: ElevatedButton(
-            onPressed: () {
-              final overlay = Overlay.of(context);
-              final entry = OverlayEntry(
-                builder: (ctx) => Positioned(
-                  top: 80,
-                  left: 16,
-                  right: 16,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8,),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF106220),
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x33000000),
-                              blurRadius: 8,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: const Text(
-                          'Enquiry submitted successfully!',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-              overlay.insert(entry);
-              Future.delayed(const Duration(seconds: 2), entry.remove);
-              Navigator.of(context).pop();
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF106220),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _Styles.green.withValues(alpha: 0.1),
+              ),
+              child: const Icon(
+                Icons.check_circle_rounded,
+                color: _Styles.green,
+                size: 48,
               ),
             ),
-            child: const Text('Done'),
+            const SizedBox(height: 20),
+            const Text(
+              'Request Submitted!',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                color: _Styles.titleText,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Your booking reference is',
+              style: _Styles.subtitle,
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+              decoration: BoxDecoration(
+                color: _Styles.green.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: _Styles.green.withValues(alpha: 0.3)),
+              ),
+              child: Text(
+                _reference!,
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 2,
+                  color: _Styles.green,
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF9FAFB),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                children: [
+                  _buildInfoRow(Icons.person_outline, name),
+                  const SizedBox(height: 8),
+                  _buildInfoRow(Icons.phone_outlined, phone),
+                  if (email.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _buildInfoRow(Icons.email_outlined, email),
+                  ],
+                  const SizedBox(height: 8),
+                  _buildInfoRow(
+                    Icons.kitchen_outlined,
+                    _selectedEquipment?.name ?? '',
+                  ),
+                  const SizedBox(height: 8),
+                  _buildInfoRow(Icons.build_outlined, _selectedService ?? ''),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              height: _Styles.buttonHeight,
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Booking submitted successfully!'),
+                      backgroundColor: _Styles.green,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+                style: _Styles.primaryButton,
+                child: const Text('Done', style: _Styles.button),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInfoRow(IconData icon, String text) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: _Styles.subtitleText),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: _Styles.titleText,
+            ),
           ),
         ),
       ],

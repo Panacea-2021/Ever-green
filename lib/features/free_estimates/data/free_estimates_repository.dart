@@ -27,7 +27,7 @@ class FreeEstimatesRepository {
             'Content-Type': 'application/json',
             'Accept': 'application/json',
           },
-        ));
+        ),);
 
   Future<List<Map<String, dynamic>>> fetchEquipment() async {
     final now = DateTime.now();
@@ -107,7 +107,7 @@ class FreeEstimatesRepository {
             photo.bytes!,
             filename: photo.name.isEmpty ? 'photo.jpg' : photo.name,
           ),
-        ));
+        ),);
       } else if (photo.path != null && photo.path!.isNotEmpty) {
         form.files.add(MapEntry('photos', await MultipartFile.fromFile(photo.path!, filename: photo.name)));
       }

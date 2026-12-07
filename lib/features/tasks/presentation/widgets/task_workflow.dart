@@ -36,6 +36,7 @@ enum TaskAction {
   hold('Hold', Icons.pause_rounded),
   startWork('Start Work', Icons.play_arrow_rounded),
   rate('Confirm & Rate', Icons.star_rounded),
+  confirmWork('Confirm Work', Icons.verified_outlined),
   markCompleted('Mark Completed', Icons.done_rounded),
   closeTask('Close Task', Icons.lock_outline_rounded),
   delete('Delete', Icons.delete_outline);
@@ -133,15 +134,34 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
       t.rating == null;
   if (rates) add(TaskAction.rate, TaskButtonKind.filled);
 
+  // "Confirm Work" action for Super Admin, Manager, or Client Admin
+  // when task is in "completed" state (work done, awaiting confirmation)
+  if (canConfirmWork(t, role)) {
+    add(TaskAction.confirmWork, TaskButtonKind.filled);
+  }
+
   if (canFinishTask(t, role)) {
     if (t.serviceStatus != ServiceStatus.completed) {
       add(TaskAction.markCompleted);
     }
     // Confirm & Rate already closes the ticket for client-side roles.
-    if (!rates) add(TaskAction.closeTask, TaskButtonKind.filled);
+    // Also skip closeTask if confirmWork is available (they serve same purpose)
+    if (!rates && !canConfirmWork(t, role)) add(TaskAction.closeTask, TaskButtonKind.filled);
   }
 
   return buttons;
+}
+
+/// Super Admin, Manager, or Client Admin can confirm work when a task is
+/// in the "completed" state (work done by technician, awaiting confirmation).
+/// This moves the task from completed -> closed/confirmed.
+bool canConfirmWork(TaskItem t, UserRole role) {
+  // Only available when task is in "completed" state (work done, awaiting confirmation)
+  if (t.serviceStatus != ServiceStatus.completed) return false;
+  // Only Super Admin, Manager, or Client Admin can confirm
+  return role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin;
 }
 
 /// Super Admin, Manager, POC and Client Admin may mark a ticket completed or

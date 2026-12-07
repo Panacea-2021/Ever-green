@@ -56,6 +56,19 @@ class AuthRepositoryImpl implements AuthRepository {
         final user = User.fromBackend(data);
         await _tokenStorage.saveAccessToken(token);
         await _tokenStorage.saveSessionUser(user.toJson());
+        
+        // Save permissions if returned by backend
+        final permissions = body['permissions'] as List<dynamic>?;
+        final roles = body['roles'] as List<dynamic>?;
+        if (permissions != null) {
+          await _tokenStorage.savePermissions(
+            permissions.map((p) => p.toString()).toList(),
+          );
+        }
+        if (roles != null) {
+          await _tokenStorage.saveRoles(roles);
+        }
+        
         return Right(
           AuthResponse(
             user: user,

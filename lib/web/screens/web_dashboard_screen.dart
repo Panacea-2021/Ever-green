@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/permissions.dart';
 import '../../core/data/evergreen_repository.dart';
-import '../../core/models/backend_models.dart' as backend;
 import '../../l10n/app_localizations.dart';
 import '../../core/router/routes.dart';
 import '../../features/amcs/data/amc_provider.dart';
@@ -31,38 +30,22 @@ class WebDashboardScreen extends ConsumerWidget {
   static const _orange = Color(0xFFE08600);
   static const _blue = Color(0xFF1565C0);
   static const _purple = Color(0xFF6A1B9A);
-  static const _teal = Color(0xFF00897B);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final renewals = ref.watch(amcRenewalsProvider);
     final role = ref.watch(currentUserRoleProvider);
+    // Only load renewals data for roles that can view them (EG Super Admin, Manager)
+    final renewals = Permissions.canViewRenewals(role) 
+        ? ref.watch(amcRenewalsProvider) 
+        : const <AmcContract>[];
     final user = ref.watch(currentUserProvider);
     final taskCountsAsync = ref.watch(taskCountsProvider);
     final taskCounts = taskCountsAsync.valueOrNull;
-    // For technician-level users, derive the Task Status Overview from the
-    // engineer's own permitted tasks instead of the company-wide aggregate.
-    final Map<String, int> statusCounts;
-    if (role.isTechnicianLevel) {
-      final tasksAsync = ref.watch(tasksProvider);
-      final tasks = tasksAsync.valueOrNull ?? const <backend.ServiceTask>[];
-      final counts = <backend.TaskStatus, int>{for (final s in backend.TaskStatus.values) s: 0};
-      for (final t in tasks) {
-        final item = TaskItem.fromService(t);
-        if (!item.visibleToTechnician(user?.backendId ?? 0)) continue;
-        if (t.deletedAt != null) continue;
-        counts[t.status] = (counts[t.status] ?? 0) + 1;
-      }
-      statusCounts = tasksByStatusOf(TaskCounts(counts));
-    } else {
-      statusCounts = tasksByStatusOf(taskCounts ?? const TaskCounts({}));
-    }
+    final statusCounts = tasksByStatusOf(taskCounts ?? const TaskCounts({}));
 
     bool pending(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
-    final taskCountsLoading = role.isTechnicianLevel
-        ? pending(ref.watch(tasksProvider))
-        : pending(taskCountsAsync);
+    final taskCountsLoading = pending(taskCountsAsync);
     final companiesAsync = ref.watch(companiesProvider);
     final companiesLoading = pending(companiesAsync);
     final amcCount = companiesAsync.valueOrNull?.length;
@@ -77,7 +60,8 @@ class WebDashboardScreen extends ConsumerWidget {
     }
 
     final openStatusCount = statusCounts['Open'] ?? 0;
-    final closedCount = statusCounts['Closed'] ?? 0;
+    // Completed tasks are displayed as Closed for simplicity
+    final closedCount = (statusCounts['Closed'] ?? 0) + (statusCounts['Completed'] ?? 0);
     final inProgressCount = statusCounts['In Progress'] ?? 0;
     final holdCount = statusCounts['Hold'] ?? 0;
 
@@ -142,6 +126,7 @@ class WebDashboardScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 20),
 
+                    // AMC Renewals section - only visible to EG Super Admin and Manager
                     if (Permissions.canViewRenewals(role))
                       _RenewalsPanel(
                         renewals: renewals,
@@ -330,8 +315,7 @@ class _WebOrganizationSections extends ConsumerWidget {
 class _WebDashboardSectionHeading extends StatelessWidget {
   const _WebDashboardSectionHeading({
     required this.title,
-    this.subtitle,
-  });
+  }) : subtitle = null;
 
   final String title;
   final String? subtitle;
@@ -409,13 +393,12 @@ class _WebDashboardMetricCard extends StatefulWidget {
     required this.color,
     this.subtitle,
     this.trend,
-    this.invertTrend = false,
     this.onTap,
     this.valueKey,
     this.compact = false,
     this.highlight = false,
     this.coloredBorder = true,
-  });
+  }) : invertTrend = false;
 
   final String title;
   final int value;
@@ -731,11 +714,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final role = ref.watch(currentUserRoleProvider);
-    final rawYearOptions = ref.watch(reportYearsProvider).valueOrNull ?? const [];
-    final yearOptions = (role == UserRole.superAdmin)
-        ? rawYearOptions.where((y) => y == DateTime.now().year).toList()
-        : rawYearOptions;
+    final yearOptions = ref.watch(reportYearsProvider).valueOrNull ?? const [];
     final years = yearOptions.isEmpty ? [DateTime.now().year] : yearOptions;
     final selectedYear =
         years.contains(_selectedYear) ? _selectedYear : years.last;
@@ -764,10 +743,6 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
     final tasks = ref.watch(taskProvider);
     final openCount = tasks.where((t) => t.status == TaskStatus.open).length;
     final closedCount = tasks.where((t) => t.status == TaskStatus.closed).length;
-    final openTasks = (widget.analytics.tasksByStatus['Open'] ?? 0) +
-        (widget.analytics.tasksByStatus['Hold'] ?? 0) +
-        (widget.analytics.tasksByStatus['In Progress'] ?? 0);
-    final closedTrend = ref.watch(trendProvider(TrendMetric.closedTasks));
     return _DashboardPanelCard(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -1163,20 +1138,137 @@ class _DashboardPanelCard extends StatelessWidget {
   }
 }
 
-class _DashboardAnalyticsLoading extends StatelessWidget {
+class _DashboardAnalyticsLoading extends StatefulWidget {
   const _DashboardAnalyticsLoading();
 
   @override
+  State<_DashboardAnalyticsLoading> createState() =>
+      _DashboardAnalyticsLoadingState();
+}
+
+class _DashboardAnalyticsLoadingState extends State<_DashboardAnalyticsLoading>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1200),
+      vsync: this,
+    )..repeat(reverse: true);
+    _animation = Tween<double>(begin: 0.3, end: 0.7).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, child) {
+        final opacity = _animation.value;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 900 ? 3 : constraints.maxWidth >= 620 ? 2 : 1;
+            const gap = 14.0;
+            final cardWidth = (constraints.maxWidth - gap * (columns - 1)) / columns;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (var i = 0; i < 3; i++)
+                  SizedBox(
+                    width: cardWidth,
+                    child: _buildSkeletonCard(opacity, i),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildSkeletonCard(double opacity, int index) {
     return Container(
-      height: 150,
+      constraints: const BoxConstraints(minHeight: 136),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: Color.lerp(
+          const Color(0xFFF8F9FA),
+          const Color(0xFFEEF0F2),
+          opacity,
+        ),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFE8E8E8)),
       ),
-      child: const Center(
-        child: CircularProgressIndicator(color: WebTokens.green),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: Color.lerp(
+                    const Color(0xFFE8EBE8),
+                    const Color(0xFFD0D5D0),
+                    opacity,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                height: 14,
+                width: 60 + (index * 15.0),
+                decoration: BoxDecoration(
+                  color: Color.lerp(
+                    const Color(0xFFE8EBE8),
+                    const Color(0xFFD8DBD8),
+                    opacity,
+                  ),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            height: 28,
+            width: 50,
+            decoration: BoxDecoration(
+              color: Color.lerp(
+                const Color(0xFFE0E3E0),
+                const Color(0xFFD0D3D0),
+                opacity,
+              ),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            height: 12,
+            width: 100,
+            decoration: BoxDecoration(
+              color: Color.lerp(
+                const Color(0xFFF0F2F0),
+                const Color(0xFFE0E3E0),
+                opacity,
+              ),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1351,7 +1443,7 @@ class _TaskStatusChart extends StatelessWidget {
         ? 0.0
         : data.map((e) => e.value.toDouble()).reduce((a, b) => a > b ? a : b);
     // Nice tick interval so labels are evenly spaced and never overlap.
-    final targetTicks = 5.0;
+    const targetTicks = 5.0;
     final roughInterval = rawMax <= 0 ? 1.0 : rawMax / targetTicks;
     final magnitude = math.pow(10.0, (math.log(roughInterval) / math.ln10).floor()).toDouble();
     final residual = roughInterval / magnitude;
@@ -1379,16 +1471,16 @@ class _TaskStatusChart extends StatelessWidget {
                 children: [
                   Text(
                     l10n?.taskStatusOverview ?? 'Task Status Overview',
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF1A1A1A),
+                      color: const Color(0xFF1A1A1A),
                     ),
                   ),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(
                     l10n?.taskStatusDistribution ?? 'Distribution of tasks by status',
-                    style: TextStyle(fontSize: 13, color: Color(0xFF666666)),
+                    style: const TextStyle(fontSize: 13, color: const Color(0xFF666666)),
                   ),
                 ],
               ),
@@ -1421,7 +1513,7 @@ class _TaskStatusChart extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(Icons.inbox_outlined,
-                        size: 48, color: Colors.grey.shade400),
+                        size: 48, color: Colors.grey.shade400,),
                     const SizedBox(height: 12),
                     Text(
                       l10n?.noTasksYet ?? 'No tasks yet',
@@ -1470,7 +1562,7 @@ class _TaskStatusChart extends StatelessWidget {
                                   l10n?.openLabel ?? 'Open',
                                   l10n?.taskStatusInProgress ?? 'In Progress',
                                   l10n?.taskStatusHold ?? 'Hold',
-                                  l10n?.taskStatusClosed ?? 'Closed'
+                                  l10n?.taskStatusClosed ?? 'Closed',
                                 ];
                                 return Padding(
                                   padding: const EdgeInsets.only(top: 8),
@@ -1677,10 +1769,10 @@ class _RenewalsPanel extends StatelessWidget {
                 children: [
                   Text(
                     l10n?.amcRenewalsDue ?? 'AMC Renewals Due',
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF1A1A1A),
+                      color: const Color(0xFF1A1A1A),
                     ),
                   ),
                   if (renewals.isNotEmpty) ...[
@@ -1711,7 +1803,7 @@ class _RenewalsPanel extends StatelessWidget {
                   onPressed: onViewAll,
                   child: Text(
                     l10n?.viewAll ?? 'View all',
-                    style: TextStyle(color: WebDashboardScreen._green),
+                    style: const TextStyle(color: WebDashboardScreen._green),
                   ),
                 ),
             ],
@@ -1910,13 +2002,13 @@ class _BackgroundPainter extends CustomPainter {
     const gradient = LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: const [
+      colors: [
         Color(0xFFF0F7F4), // Light mint
         Color(0xFFF8FAF9), // Off-white
         Color(0xFFFAFBFC), // Very light
         Color(0xFFF5F9F7), // Light green tint
       ],
-      stops: const [0.0, 0.3, 0.7, 1.0],
+      stops: [0.0, 0.3, 0.7, 1.0],
     );
 
     final paint = Paint()..shader = gradient.createShader(rect);
@@ -1983,7 +2075,7 @@ class _BackgroundPainter extends CustomPainter {
       ..shader = topGradient
           .createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.4));
     canvas.drawRect(
-        Rect.fromLTWH(0, 0, size.width, size.height * 0.4), topOverlayPaint);
+        Rect.fromLTWH(0, 0, size.width, size.height * 0.4), topOverlayPaint,);
   }
 
   @override

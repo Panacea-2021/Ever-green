@@ -45,6 +45,9 @@ class EnquiriesRepository {
           photos: e.photos,
           submissionDate: e.submissionDate,
           status: e.status,
+          assignedTechnicianId: e.assignedTechnicianId,
+          assignedTechnician: e.assignedTechnician,
+          convertedTaskId: e.convertedTaskId,
         );
       }).toList();
     }
@@ -93,6 +96,9 @@ class EnquiriesRepository {
           photos: e.photos,
           submissionDate: e.submissionDate,
           status: e.status,
+          assignedTechnicianId: e.assignedTechnicianId,
+          assignedTechnician: e.assignedTechnician,
+          convertedTaskId: e.convertedTaskId,
         );
       }).toList();
     }
@@ -116,6 +122,9 @@ class EnquiriesRepository {
         photos: e.photos,
         submissionDate: e.submissionDate,
         status: e.status,
+        assignedTechnicianId: e.assignedTechnicianId,
+        assignedTechnician: e.assignedTechnician,
+        convertedTaskId: e.convertedTaskId,
       );
     }
     throw const RepositoryException('Enquiry not found');
@@ -125,8 +134,62 @@ class EnquiriesRepository {
     unwrap(await api.patch<dynamic>('free-estimates/$id', data: data));
   }
 
+  Future<void> updateFreeEstimateStatus(String id, EnquiryStatus status) async {
+    unwrap(await api.patch<dynamic>('free-estimates/$id/status', data: {'status': status.key}));
+  }
+
   Future<void> deleteFreeEstimate(String id) async {
     unwrap(await api.delete<dynamic>('free-estimates/$id'));
+  }
+
+  // Assign Technician APIs
+  Future<void> assignTechnicianToGuestRepairBooking(String id, int? technicianId) async {
+    unwrap(await api.patch<dynamic>(
+      'guest-repair-bookings/$id/assign-technician',
+      data: {'technician_id': technicianId},
+    ),);
+  }
+
+  Future<void> assignTechnicianToFreeEstimate(String id, int? technicianId) async {
+    unwrap(await api.patch<dynamic>(
+      'free-estimates/$id/assign-technician',
+      data: {'technician_id': technicianId},
+    ),);
+  }
+
+  // Convert to Task APIs
+  Future<Map<String, dynamic>> convertGuestRepairBookingToTask(String id) async {
+    final body = unwrap(await api.post<dynamic>('guest-repair-bookings/$id/convert-to-task'));
+    final data = body is Map ? (body['data'] ?? body) : body;
+    if (data is Map<String, dynamic>) return data;
+    return {};
+  }
+
+  Future<Map<String, dynamic>> convertFreeEstimateToTask(String id) async {
+    final body = unwrap(await api.post<dynamic>('free-estimates/$id/convert-to-task'));
+    final data = body is Map ? (body['data'] ?? body) : body;
+    if (data is Map<String, dynamic>) return data;
+    return {};
+  }
+
+  // Fetch technicians for assignment dropdown
+  Future<List<Map<String, dynamic>>> fetchTechnicians() async {
+    final body = unwrap(await api.post<dynamic>('user/getAllUser'));
+    dynamic data = body;
+    if (data is Map) {
+      data = data['data'] ?? data['users'] ?? data['items'] ?? data;
+    }
+    if (data is List) {
+      // Filter only technicians and admins who are active
+      return data.whereType<Map<String, dynamic>>().where((user) {
+        final accessLevel = '${user['access_level'] ?? ''}'.toLowerCase();
+        final isActive = user['is_active'] == true;
+        return isActive && (accessLevel == 'technician' || 
+               accessLevel == 'eg_admin' || 
+               accessLevel == 'eg_super_admin');
+      }).toList();
+    }
+    return const [];
   }
 }
 

@@ -195,7 +195,7 @@ void main() {
       );
     });
 
-    test('completed tasks only offer closing', () {
+    test('completed tasks offer confirmation instead of closing', () {
       final done = _task(
         status: TaskStatus.closed,
         approval: ApprovalState.completed,
@@ -203,7 +203,8 @@ void main() {
       final actions =
           taskButtonsFor(done, _user(UserRole.manager)).map((b) => b.action);
       expect(actions, isNot(contains(TaskAction.markCompleted)));
-      expect(actions, contains(TaskAction.closeTask));
+      expect(actions, contains(TaskAction.confirmWork));
+      expect(actions, isNot(contains(TaskAction.closeTask)));
     });
   });
 

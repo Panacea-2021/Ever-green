@@ -73,7 +73,7 @@ class Permissions {
       Routes.technicianTasks,
     ],
     // Client Admin: a client-side administrator — same read scope as a client
-    // plus renewals and managing their own company's POCs/users.
+    // plus managing their own company's POCs/users.
     UserRole.clientAdmin: [
       // Company List (amcs) intentionally hidden for Company Manager.
       Routes.equipmentList,
@@ -151,10 +151,8 @@ class Permissions {
   /// entries with search and date filters.
   static bool canFilterAuditByEntity(UserRole role) => _isAdmin(role);
 
-  /// Renewals are readable by admins, client admins and field technicians —
-  /// each technician only ever sees the companies (and therefore renewals)
-  /// linked to them by the backend. Renewing stays admin-only
-  /// ([canManageAmcs]).
+  /// Renewals are only visible to EG Super Admin and Manager (EG Admin).
+  /// POC, Company Manager, and Technicians do not see renewals.
   static bool canViewRenewals(UserRole role) =>
       role == UserRole.superAdmin ||
       role == UserRole.manager ||

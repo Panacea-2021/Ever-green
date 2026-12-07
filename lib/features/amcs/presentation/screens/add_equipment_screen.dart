@@ -468,60 +468,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     );
   }
 
-  static const _noServiceType = 'No service type';
-
-  /// Active service types; the equipment's current one stays listed even if
-  /// it was deactivated.
-  Widget _buildServiceTypeField() {
-    final serviceTypes = ref.watch(serviceTypesProvider);
-    final types = serviceTypes.valueOrNull ?? const <ServiceType>[];
-    final names = [
-      for (final t in types) t.name,
-      if (_serviceTypeName != null && !types.any((t) => t.id == _serviceTypeId))
-        _serviceTypeName!,
-    ];
-    final isLoading = !serviceTypes.hasValue && serviceTypes.isLoading;
-    final hasError = !serviceTypes.hasValue && serviceTypes.hasError;
-
-    // Hide the field entirely when no service types are available (field is optional)
-    if (!isLoading && !hasError && names.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final hint = !kIsWeb
-        ? 'Service Type'
-        : isLoading
-            ? 'Loading service types...'
-            : hasError
-                ? 'Service Type (tap to retry)'
-                : 'Service Type';
-    return _dropdownField(
-      hint,
-      _serviceTypeName,
-      [if (_serviceTypeName != null) _noServiceType, ...names],
-      (v) => setState(() {
-        if (v == null || v == _noServiceType) {
-          _serviceTypeId = null;
-          _serviceTypeName = null;
-          return;
-        }
-        for (final t in types) {
-          if (t.name == v) {
-            _serviceTypeId = t.id;
-            _serviceTypeName = t.name;
-          }
-        }
-      }),
-      onTapOverride: !kIsWeb
-          ? null
-          : hasError
-              ? () => ref.invalidate(serviceTypesProvider)
-              : isLoading
-                  ? () => _snack('Service types are still loading.')
-                  : null,
-    );
-  }
-
   Widget _buildCompanyPicker() {
     final async = ref.watch(companiesProvider);
     final companies = async.valueOrNull ?? const <Company>[];
@@ -1217,7 +1163,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                   ),
                 ),
               );
-            }).toList(),
+            }),
             ],
           ),
         ),
@@ -1264,7 +1210,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
             TextButton(
               onPressed: () => Navigator.pop(context, -1),
               child: const Text('Clear',
-                  style: TextStyle(color: Color(0xFFD32F2F))),
+                  style: TextStyle(color: Color(0xFFD32F2F)),),
             ),
           TextButton(
             onPressed: () => Navigator.pop(context),

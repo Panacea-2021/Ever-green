@@ -22,7 +22,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
   String _webFilter = 'all';
   String _webSearch = '';
-  bool _loadingAllPages = false;
+  final bool _loadingAllPages = false;
   bool _markingAllRead = false;
 
   @override
@@ -45,35 +45,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         builder: (context) => NotificationDetailScreen(entry: entry),
       ),
     );
-  }
-
-  Future<void> _loadAllNotifications() async {
-    if (!mounted || _loadingAllPages) return;
-    var feed = ref.read(notificationsControllerProvider).valueOrNull;
-    if (feed == null ||
-        !feed.hasMore ||
-        feed.loadingMore ||
-        feed.loadMoreError != null) {
-      return;
-    }
-
-    _loadingAllPages = true;
-    var pages = 0;
-    try {
-      while (mounted && pages < 100) {
-        feed = ref.read(notificationsControllerProvider).valueOrNull;
-        if (feed == null ||
-            !feed.hasMore ||
-            feed.loadingMore ||
-            feed.loadMoreError != null) {
-          break;
-        }
-        await ref.read(notificationsControllerProvider.notifier).loadMore();
-        pages++;
-      }
-    } finally {
-      if (mounted) _loadingAllPages = false;
-    }
   }
 
   Future<void> _openWebNotification(NotificationEntry entry) async {

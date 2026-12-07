@@ -10,6 +10,7 @@ import '../../features/landing/presentation/screens/contact_page.dart';
 import '../../features/landing/presentation/screens/services_page.dart';
 import '../../features/landing/presentation/screens/technicians_page.dart';
 import '../../features/landing/presentation/screens/website_info_page.dart';
+import '../../features/admin/admin.dart';
 import '../../web/screens/web_dashboard_screen.dart';
 import '../../web/screens/web_enquiries_screen.dart';
 import '../../web/screens/web_companies_screen.dart';
@@ -301,9 +302,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: Routes.createAmc,
         name: 'createAmc',
         builder: (context, state) {
-          final _e = state.extra;
+          final e = state.extra;
           return CreateAmcScreen(
-            editCompany: _e is Map ? Map<String, dynamic>.from(_e) : null,
+            editCompany: e is Map ? Map<String, dynamic>.from(e) : null,
           );
         },
       ),
@@ -350,11 +351,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: Routes.technicianTasks,
         name: 'technicianTasks',
         builder: (context, state) {
-          final _extra = state.extra;
-          final extra = _extra is Map ? Map<String, dynamic>.from(_extra) : null;
+          final extra = state.extra;
+          final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
           return TechnicianTasksScreen(
-            technicianId: extra?['technicianId'],
-            technicianName: extra?['technicianName'],
+            technicianId: extraMap?['technicianId'],
+            technicianName: extraMap?['technicianName'],
           );
         },
       ),
@@ -424,6 +425,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const WebEnquiriesScreen(),
       ),
       GoRoute(
+        path: Routes.admin,
+        name: 'admin',
+        builder: (context, state) => const AdminScreen(),
+      ),
+      GoRoute(
         path: Routes.editProfile,
         name: 'editProfile',
         builder: (context, state) => const EditProfileScreen(),
@@ -483,20 +489,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'companyDetails',
         builder: (context, state) {
           final companyId = state.pathParameters['companyId'] ?? '';
-          final _extra = state.extra;
-          final extra = _extra is Map ? Map<String, dynamic>.from(_extra) : null;
+          final extra = state.extra;
+          final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
           if (kIsWeb) {
             return WebCompanyDetailsScreen(
               companyId: companyId,
-              companyName: extra?['companyName'],
-              location: extra?['location'],
+              companyName: extraMap?['companyName'],
+              location: extraMap?['location'],
             );
           }
           return CompanyDetailsScreen(
             companyId: companyId,
-            companyName: extra?['companyName'],
-            location: extra?['location'],
-            imageUrl: extra?['imageUrl'],
+            companyName: extraMap?['companyName'],
+            location: extraMap?['location'],
+            imageUrl: extraMap?['imageUrl'],
           );
         },
       ),
@@ -505,11 +511,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'companyTasks',
         builder: (context, state) {
           final companyId = state.pathParameters['companyId'] ?? '';
-          final _extra = state.extra;
-          final extra = _extra is Map ? Map<String, dynamic>.from(_extra) : null;
+          final extra = state.extra;
+          final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
           return CompanyTasksScreen(
             companyId: companyId,
-            companyName: extra?['companyName'],
+            companyName: extraMap?['companyName'],
           );
         },
       ),
@@ -518,11 +524,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'companyEquipments',
         builder: (context, state) {
           final companyId = state.pathParameters['companyId'] ?? '';
-          final _extra = state.extra;
-          final extra = _extra is Map ? Map<String, dynamic>.from(_extra) : null;
+          final extra = state.extra;
+          final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
           return CompanyEquipmentsScreen(
             companyId: companyId,
-            companyName: extra?['companyName'],
+            companyName: extraMap?['companyName'],
           );
         },
       ),
@@ -531,18 +537,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'equipmentDetails',
         builder: (context, state) {
           final equipmentId = state.pathParameters['equipmentId'] ?? '';
-          final _extra = state.extra;
-          final extra = _extra is Map ? Map<String, dynamic>.from(_extra) : null;
+          final extra = state.extra;
+          final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
           return EquipmentDetailsScreen(
             equipmentId: equipmentId,
-            equipmentName: extra?['equipmentName'],
-            location: extra?['location'],
-            imageUrl: extra?['imageUrl'],
-            make: extra?['make'],
-            model: extra?['model'],
-            serialNumber: extra?['serialNumber'],
-            companyId: extra?['companyId'] as String?,
-            companyName: extra?['companyName'] as String?,
+            equipmentName: extraMap?['equipmentName'],
+            location: extraMap?['location'],
+            imageUrl: extraMap?['imageUrl'],
+            make: extraMap?['make'],
+            model: extraMap?['model'],
+            serialNumber: extraMap?['serialNumber'],
+            companyId: extraMap?['companyId'] as String?,
+            companyName: extraMap?['companyName'] as String?,
           );
         },
       ),
@@ -551,12 +557,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'equipmentQr',
         builder: (context, state) {
           final equipmentId = state.pathParameters['equipmentId'] ?? '';
-          final _extra = state.extra;
-          final extra = _extra is Map ? Map<String, dynamic>.from(_extra) : null;
+          final extra = state.extra;
+          final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
           return EquipmentQrScreen(
             equipmentId: equipmentId,
-            equipmentName: extra?['equipmentName'],
-            serialNumber: extra?['serialNumber'],
+            equipmentName: extraMap?['equipmentName'],
+            serialNumber: extraMap?['serialNumber'],
           );
         },
       ),
@@ -565,12 +571,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'addEquipment',
         builder: (context, state) {
           final companyId = state.pathParameters['companyId'] ?? '';
-          final _extra = state.extra;
-          final extra = _extra is Map ? Map<String, dynamic>.from(_extra) : null;
+          final extra = state.extra;
+          final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
           return AddEquipmentScreen(
             companyId: companyId,
-            companyName: extra?['companyName'],
-            editEquipment: extra?['editEquipment'] as Map<String, dynamic>?,
+            companyName: extraMap?['companyName'],
+            editEquipment: extraMap?['editEquipment'] as Map<String, dynamic>?,
           );
         },
       ),
@@ -579,16 +585,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'addTask',
         builder: (context, state) {
           final companyId = state.pathParameters['companyId'] ?? '';
-          final _extra = state.extra;
-          final extra = _extra is Map ? Map<String, dynamic>.from(_extra) : null;
+          final extra = state.extra;
+          final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
           return AddTaskScreen(
             companyId: companyId,
-            companyName: extra?['companyName'] as String?,
-            preselectEquipment: extra?['preselectEquipment'] as String?,
-            preselectEquipmentSpecs: (extra?['preselectEquipmentSpecs'] as Map?)
+            companyName: extraMap?['companyName'] as String?,
+            preselectEquipment: extraMap?['preselectEquipment'] as String?,
+            preselectEquipmentSpecs: (extraMap?['preselectEquipmentSpecs'] as Map?)
                 ?.map((k, v) => MapEntry(k.toString(), v.toString())),
-            isEdit: extra?['isEdit'] == true,
-            editTask: extra?['editTask'] as Map<String, dynamic>?,
+            isEdit: extraMap?['isEdit'] == true,
+            editTask: extraMap?['editTask'] as Map<String, dynamic>?,
           );
         },
       ),
@@ -597,23 +603,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'taskDetails',
         builder: (context, state) {
           final taskId = state.pathParameters['taskId'] ?? '';
-          final _extra = state.extra;
-          final extra = _extra is Map ? Map<String, dynamic>.from(_extra) : null;
+          final extra = state.extra;
+          final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
           return TaskDetailsScreen(
             taskId: taskId,
-            taskTitle: extra?['taskTitle'],
-            location: extra?['location'],
-            status: extra?['status'],
-            imageUrl: extra?['imageUrl'],
-            companyName: extra?['companyName'],
-            clientName: extra?['clientName'],
-            mobile: extra?['mobile'],
-            technician: extra?['technician'],
-            technicianMobile: extra?['technicianMobile'],
-            createdOn: extra?['createdOn'],
-            serialNumber: extra?['serialNumber'],
-            description: extra?['description'],
-            lastUpdatedOn: extra?['lastUpdatedOn'],
+            taskTitle: extraMap?['taskTitle'],
+            location: extraMap?['location'],
+            status: extraMap?['status'],
+            imageUrl: extraMap?['imageUrl'],
+            companyName: extraMap?['companyName'],
+            clientName: extraMap?['clientName'],
+            mobile: extraMap?['mobile'],
+            technician: extraMap?['technician'],
+            technicianMobile: extraMap?['technicianMobile'],
+            createdOn: extraMap?['createdOn'],
+            serialNumber: extraMap?['serialNumber'],
+            description: extraMap?['description'],
+            lastUpdatedOn: extraMap?['lastUpdatedOn'],
           );
         },
       ),
@@ -636,7 +642,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 // Completely different design on web vs mobile; same providers.
                 child: kIsWeb
                     ? LandingPage(openSearch: openSearch)
-                    : HomeScreen(),
+                    : const HomeScreen(),
               );
             },
           ),

@@ -405,7 +405,7 @@ class Company {
           json['logo'] ??
           json['avatar_url'] ??
           json['photo'] ??
-          json['image']),
+          json['image'],),
       serviceType: CompanyServiceType.fromKey(json['service_type']),
       amcType: AmcType.fromKey(json['amc_type']),
       startDate: _date(json['start_date']),
@@ -850,15 +850,15 @@ class AppNotification {
             json['message'] ??
             json['body'] ??
             json['content'] ??
-            json['text']),
+            json['text'],),
         imageUrl: _strOrNull(json['image_url'] ??
             json['imageUrl'] ??
             json['image'] ??
-            json['avatar_url']),
+            json['avatar_url'],),
         taskId: _intOrNull(json['task_link'] ??
             json['task_id'] ??
             json['taskId'] ??
-            json['task']),
+            json['task'],),
         isRead: json['is_read'] == true ||
             json['isRead'] == true ||
             json['read'] == true ||
@@ -868,7 +868,7 @@ class AppNotification {
             json['createdAt'] ??
             json['timestamp'] ??
             json['time'] ??
-            json['date']),
+            json['date'],),
       );
 }
 
