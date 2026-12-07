@@ -76,6 +76,12 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
 
   add(TaskAction.serviceReport, TaskButtonKind.filled);
 
+  // Deleted tasks are read-only: no assignment, priority, escalation,
+  // completion, status change or close actions.
+  if (t.isDeleted) {
+    return buttons;
+  }
+
   if ((isManagerial || role == UserRole.seniorTechnician) &&
       !t.isClosed &&
       t.approval == ApprovalState.requested) {
@@ -285,7 +291,9 @@ List<TaskButton> taskDetailButtonsFor(TaskItem t, User? user) {
   final role = user?.role ?? UserRole.client;
   return [
     ...taskButtonsFor(t, user),
-    if (taskMenuFor(role).contains(TaskMenuItem.delete) && canDeleteTask(t))
+    if (taskMenuFor(role).contains(TaskMenuItem.delete) &&
+        canDeleteTask(t) &&
+        !t.isDeleted)
       const TaskButton(TaskAction.delete, TaskButtonKind.danger),
   ];
 }
@@ -301,6 +309,7 @@ List<TaskAction> taskDetailActionsFor(TaskItem t, User? user) =>
 /// The backend lets admins and senior service engineers triage priority;
 /// only Super Admin keeps that on closed tickets.
 bool canToggleTaskPriority(TaskItem t, UserRole role) {
+  if (t.isDeleted) return false;
   if (role == UserRole.superAdmin) return true;
   if (t.isClosed) return false;
   return role == UserRole.manager || role == UserRole.seniorTechnician;
@@ -308,6 +317,7 @@ bool canToggleTaskPriority(TaskItem t, UserRole role) {
 
 /// Whether the board card shows Assign / Reassign for [role].
 bool canAssignFromCard(TaskItem t, UserRole role) {
+  if (t.isDeleted) return false;
   if (t.isClosed) return false;
   if (role == UserRole.superAdmin) return true;
   return role == UserRole.manager || role == UserRole.seniorTechnician;

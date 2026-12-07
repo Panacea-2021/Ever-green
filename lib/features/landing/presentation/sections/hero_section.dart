@@ -16,7 +16,6 @@ class HeroSection extends StatelessWidget {
   final VoidCallback? onHome;
   final VoidCallback? onPrivacy;
   final VoidCallback? onSignIn;
-  final VoidCallback? onSearch;
 
   const HeroSection({
     super.key,
@@ -30,7 +29,6 @@ class HeroSection extends StatelessWidget {
     this.onHome,
     this.onPrivacy,
     this.onSignIn,
-    this.onSearch,
   });
 
   @override
@@ -84,7 +82,6 @@ class HeroSection extends StatelessWidget {
                   onPrivacy: onPrivacy,
                   onBookRepair: onBookRepair,
                   onSignIn: onSignIn ?? onBookRepair,
-                  onSearch: onSearch,
                 ),
                 Expanded(
                   child: _buildHeroContent(context, isMobile, isTablet),

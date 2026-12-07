@@ -311,6 +311,9 @@ class Company {
   final TaskPerson? poc;
   final String? pocEmail;
 
+  /// All POC (client) users linked to this company, from `clients`.
+  final List<Map<String, dynamic>> clients;
+
   /// Company manager (a linked user whose role contains "Manager"), if any.
   final String managerName;
   final String managerPhone;
@@ -337,6 +340,7 @@ class Company {
     this.childCompanyCount = 0,
     this.poc,
     this.pocEmail,
+    this.clients = const [],
     this.managerName = '',
     this.managerPhone = '',
     this.managerCount = 0,
@@ -416,6 +420,7 @@ class Company {
           .toList(),
       poc: TaskPerson.fromJson(pocUser?['user'] is Map ? pocUser!['user'] as Map<String, dynamic> : pocUser),
       pocEmail: _strOrNull((pocUser?['user'] is Map ? pocUser!['user'] : pocUser)?['email']),
+      clients: (json['clients'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
       managerName: _firstNonEmpty([
         json['managerName'],
         json['manager_name'],
@@ -475,6 +480,7 @@ class Equipment {
   final DateTime? verifiedAt;
   final TaskPerson? verifier;
   final ServiceType? serviceType;
+  final String? createdByName;
   final Map<String, dynamic> raw;
 
   const Equipment({
@@ -500,6 +506,7 @@ class Equipment {
     this.verifiedAt,
     this.verifier,
     this.serviceType,
+    this.createdByName,
     this.raw = const {},
   });
 
@@ -542,6 +549,7 @@ class Equipment {
           ? TaskPerson.fromJson((json['verified_by'] ?? json['verifier']) as Map<String, dynamic>)
           : null,
       serviceType: ServiceType.fromNullable(json['service_type'] ?? json['serviceType']),
+      createdByName: _strOrNull(json['created_by_name'] ?? json['createdByName']),
       raw: json,
     );
   }
@@ -631,6 +639,9 @@ class ServiceTask {
   final Equipment? equipment;
   final TaskPerson? client;
   final TaskPerson? technician;
+  final TaskPerson? raisedBy;
+  final TaskPerson? acceptedBy;
+  final String? assignedBy;
   final TaskPerson? manager;
   final TaskPriorityLevel priority;
   final ApprovalStage approval;
@@ -687,6 +698,9 @@ class ServiceTask {
     this.equipment,
     this.client,
     this.technician,
+    this.raisedBy,
+    this.acceptedBy,
+    this.assignedBy,
     this.manager,
     this.priority = TaskPriorityLevel.medium,
     this.approval = ApprovalStage.requested,
@@ -776,6 +790,9 @@ class ServiceTask {
       equipment: equipment == null ? null : Equipment.fromJson(equipment),
       client: TaskPerson.fromJson(json['client']),
       technician: TaskPerson.fromJson(json['technician']),
+      raisedBy: TaskPerson.fromJson(json['raised_by']),
+      acceptedBy: TaskPerson.fromJson(json['accepted_by']),
+      assignedBy: _strOrNull(json['assigned_by']),
       manager: TaskPerson.fromJson(json['manager']),
       priority: TaskPriorityLevel.fromKey(task['priority']),
       approval: ApprovalStage.fromKey(task['approval']),

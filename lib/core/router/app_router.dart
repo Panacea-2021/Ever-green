@@ -7,6 +7,7 @@ import '../../features/landing/presentation/screens/landing_page.dart';
 import '../../features/landing/presentation/screens/terms_page.dart';
 import '../../features/landing/presentation/screens/privacy_page.dart';
 import '../../features/landing/presentation/screens/contact_page.dart';
+import '../../features/landing/presentation/screens/amc_plan_details_page.dart';
 import '../../features/landing/presentation/screens/services_page.dart';
 import '../../features/landing/presentation/screens/technicians_page.dart';
 import '../../features/landing/presentation/screens/website_info_page.dart';
@@ -131,6 +132,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         if (kIsWeb) Routes.privacy,
         if (kIsWeb) Routes.contact,
         if (kIsWeb) Routes.services,
+        if (kIsWeb) Routes.amcPlanDetails,
+        if (kIsWeb) Routes.basicAmcPlanDetails,
+        if (kIsWeb) Routes.standardAmcPlanDetails,
+        if (kIsWeb) Routes.premiumAmcPlanDetails,
         if (kIsWeb) Routes.industries,
         if (kIsWeb) Routes.technicians,
         if (kIsWeb) Routes.about,
@@ -174,6 +179,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return Routes.unauthorized;
         }
         if (!Permissions.canAccessRoute(role, _gatePath(currentPath))) {
+          // Redirect technician-performance attempts to Dashboard.
+          if (_gatePath(currentPath) == Routes.technicianPerformance) {
+            return kIsWeb ? Routes.webDashboard : Routes.home;
+          }
           return Routes.unauthorized;
         }
       }
@@ -231,8 +240,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.services,
         name: 'services',
-        pageBuilder: (context, state) =>
-            const NoTransitionPage(child: ServicesPage()),
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: ServicesPage(
+            initialSection:
+                state.uri.queryParameters[Routes.servicesSectionQuery],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: Routes.amcPlanDetails,
+        name: 'amcPlanDetails',
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: AmcPlanDetailsPage(
+            planSlug: state.pathParameters['plan'] ?? '',
+          ),
+        ),
       ),
       GoRoute(
         path: Routes.technicians,
@@ -243,8 +265,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.industries,
         name: 'industries',
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: WebsiteInfoPage(kind: WebsiteInfoKind.industries),
+        pageBuilder: (context, state) => NoTransitionPage(
+          child: WebsiteInfoPage(
+            kind: WebsiteInfoKind.industries,
+            initialSection:
+                state.uri.queryParameters[Routes.industriesSectionQuery],
+          ),
         ),
       ),
       GoRoute(

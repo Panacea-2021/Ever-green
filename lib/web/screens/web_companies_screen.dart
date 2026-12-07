@@ -206,7 +206,7 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
               _contractCell(c),
               WebCellPill(
                 c.isActive ? 'Active' : 'Inactive',
-                c.isActive ? const Color(0xFF125420) : const Color(0xFF8A8A8A),
+                c.isActive ? const Color(0xFF125420) : const Color(0xFFC62828),
               ),
               if (canManage)
                 Align(
@@ -516,7 +516,7 @@ class _WebCompanyCard extends StatefulWidget {
 class _WebCompanyCardState extends State<_WebCompanyCard> {
   static const Color _green = Color(0xFF106220);
   static const Color _darkGreen = Color(0xFF125420);
-  static const Color _inactive = Color(0xFF8A8A8A);
+  static const Color _inactive = Color(0xFFC62828);
 
   bool _hover = false;
 
@@ -703,7 +703,7 @@ class _WebCompanyCardState extends State<_WebCompanyCard> {
       height: 24,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: active ? const Color(0xFFEBF0EA) : const Color(0xFFF0F0F0),
+        color: active ? const Color(0xFFEBF0EA) : const Color(0xFFFDECEC),
         borderRadius: BorderRadius.circular(48),
       ),
       child: Row(

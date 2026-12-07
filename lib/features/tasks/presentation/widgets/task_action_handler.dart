@@ -61,6 +61,7 @@ class TaskActionHandler {
         await _statusSheet(t);
       case TaskAction.escalate:
         await _escalateSheet(t);
+        break;
       case TaskAction.deescalate:
         await runTaskAction(
           context,

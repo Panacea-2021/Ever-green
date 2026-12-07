@@ -104,7 +104,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _pageHeading(data.unreadCountFor(currentUser?.id ?? '')),
+                    _pageHeading(),
                     if (canCreate && data.managementError != null) ...[
                       const SizedBox(height: 18),
                       _managementLoadError(data.managementError!),
@@ -131,6 +131,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                         sending: _sending,
                         onSearchChanged: () => setState(() {}),
                         onSelectAll: _toggleAll,
+                        onClearSelection: _clearSelection,
                         onToggleFilter: (filterKey) =>
                             _toggleRecipientFilter(filterKey, recipients),
                         onTogglePerson: _togglePerson,
@@ -175,7 +176,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     );
   }
 
-  Widget _pageHeading(int unreadCount) => Container(
+  Widget _pageHeading() => Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
         decoration: BoxDecoration(
@@ -217,22 +218,6 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                   15,
                   color: Colors.white,
                   weight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                '$unreadCount unread',
-                style: WebTokens.bodyText(
-                  12,
-                  color: Colors.white,
-                  weight: FontWeight.w700,
                 ),
               ),
             ),
@@ -323,6 +308,15 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
   void _toggleAll() {
     setState(() {
       _allEligible = !_allEligible;
+      _excludedPeople.clear();
+    });
+  }
+
+  void _clearSelection() {
+    setState(() {
+      _allEligible = false;
+      _activeRecipientFilters.clear();
+      _selectedPeople.clear();
       _excludedPeople.clear();
     });
   }
@@ -445,6 +439,7 @@ class _ComposerCard extends StatelessWidget {
     required this.sending,
     required this.onSearchChanged,
     required this.onSelectAll,
+    required this.onClearSelection,
     required this.onToggleFilter,
     required this.onTogglePerson,
     required this.onSend,
@@ -463,6 +458,7 @@ class _ComposerCard extends StatelessWidget {
   final bool sending;
   final VoidCallback onSearchChanged;
   final VoidCallback onSelectAll;
+  final VoidCallback onClearSelection;
   final ValueChanged<String> onToggleFilter;
   final void Function(User, bool) onTogglePerson;
   final VoidCallback onSend;
@@ -502,6 +498,19 @@ class _ComposerCard extends StatelessWidget {
                     style: WebTokens.heading(16),
                   ),
                 ),
+                TextButton(
+                  onPressed: onClearSelection,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    'Unselect All',
+                    style: WebTokens.bodyText(12, color: WebTokens.green, weight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Text(
                   '${selectedRecipients.length} selected',
                   style: WebTokens.bodyText(

@@ -89,12 +89,11 @@ void main() {
     expect(titles, contains('Change Password'));
   });
 
-  testWidgets('Client Admin drawer keeps users but no renewals, adds password',
+  testWidgets('Client Admin drawer keeps users + renewals, adds password',
       (tester) async {
     final titles = await _drawerTitles(tester, UserRole.clientAdmin);
     expect(titles, contains('Users List'));
-    // AMC Renewals is admin-only
-    expect(titles, isNot(contains('AMC Renewals')));
+    expect(titles, contains('AMC Renewals'));
     expect(titles, contains('Activity History'));
     expect(titles, contains('Change Password'));
   });
@@ -110,7 +109,7 @@ void main() {
       expect(titles, contains('Activity History'), reason: '$role');
       expect(titles, contains('Change Password'), reason: '$role');
       expect(titles, isNot(contains('Users List')), reason: '$role');
-      // AMC Renewals is admin-only, hidden for all service engineers
+      // Service engineers cannot access AMC Renewals.
       expect(titles, isNot(contains('AMC Renewals')), reason: '$role');
     }
   });

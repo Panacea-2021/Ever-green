@@ -554,7 +554,7 @@ class _CompanyEquipmentsScreenState
                 height: 25,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(
-                  color: _footerBg,
+                  color: active ? _footerBg : const Color(0xFFFDECEC),
                   borderRadius: BorderRadius.circular(48),
                 ),
                 child: Row(
@@ -563,19 +563,19 @@ class _CompanyEquipmentsScreenState
                     Container(
                       width: 6,
                       height: 6,
-                      decoration: const BoxDecoration(
-                        color: _green,
+                      decoration: BoxDecoration(
+                        color: active ? _green : const Color(0xFFC62828),
                         shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 5),
                     Text(
                       active ? 'Active' : 'Inactive',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: _green,
+                        color: active ? _green : const Color(0xFFC62828),
                       ),
                     ),
                   ],
@@ -657,6 +657,19 @@ class _CompanyEquipmentsScreenState
                               style: const TextStyle(color: Colors.black),
                             ),
                           ],
+                        ),
+                      ),
+                      const Spacer(),
+                      Flexible(
+                        child: Text(
+                          'Created By: ${(equipment.createdByName ?? '').trim().isEmpty ? '—' : equipment.createdByName!.trim()}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF106220),
+                          ),
                         ),
                       ),
                     ],
