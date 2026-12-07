@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/permissions.dart';
 import '../../core/data/evergreen_repository.dart';
+import '../../core/models/backend_models.dart' as backend;
 import '../../l10n/app_localizations.dart';
 import '../../core/router/routes.dart';
 import '../../features/amcs/data/amc_provider.dart';
@@ -40,10 +41,28 @@ class WebDashboardScreen extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
     final taskCountsAsync = ref.watch(taskCountsProvider);
     final taskCounts = taskCountsAsync.valueOrNull;
-    final statusCounts = tasksByStatusOf(taskCounts ?? const TaskCounts({}));
+    // For technician-level users, derive the Task Status Overview from the
+    // engineer's own permitted tasks instead of the company-wide aggregate.
+    final Map<String, int> statusCounts;
+    if (role.isTechnicianLevel) {
+      final tasksAsync = ref.watch(tasksProvider);
+      final tasks = tasksAsync.valueOrNull ?? const <backend.ServiceTask>[];
+      final counts = <backend.TaskStatus, int>{for (final s in backend.TaskStatus.values) s: 0};
+      for (final t in tasks) {
+        final item = TaskItem.fromService(t);
+        if (!item.visibleToTechnician(user?.backendId ?? 0)) continue;
+        if (t.deletedAt != null) continue;
+        counts[t.status] = (counts[t.status] ?? 0) + 1;
+      }
+      statusCounts = tasksByStatusOf(TaskCounts(counts));
+    } else {
+      statusCounts = tasksByStatusOf(taskCounts ?? const TaskCounts({}));
+    }
 
     bool pending(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
-    final taskCountsLoading = pending(taskCountsAsync);
+    final taskCountsLoading = role.isTechnicianLevel
+        ? pending(ref.watch(tasksProvider))
+        : pending(taskCountsAsync);
     final companiesAsync = ref.watch(companiesProvider);
     final companiesLoading = pending(companiesAsync);
     final amcCount = companiesAsync.valueOrNull?.length;
@@ -123,11 +142,12 @@ class WebDashboardScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 20),
 
-                    _RenewalsPanel(
-                      renewals: renewals,
-                      loading: companiesLoading,
-                      onViewAll: open(Routes.amcRenewals),
-                    ),
+                    if (Permissions.canViewRenewals(role))
+                      _RenewalsPanel(
+                        renewals: renewals,
+                        loading: companiesLoading,
+                        onViewAll: open(Routes.amcRenewals),
+                      ),
                   ],
                 ),
               ),
@@ -265,7 +285,7 @@ class _WebOrganizationSections extends ConsumerWidget {
           children: [
             _OverviewMetricCard(
               title: l10n?.egManagers ?? 'EG Managers',
-              value: (users[UserRole.superAdmin] ?? 0) + (users[UserRole.manager] ?? 0),
+              value: users[UserRole.manager] ?? 0,
               metric: TrendMetric.managers,
               icon: Icons.admin_panel_settings_outlined,
               color: const Color(0xFF9E663B),
@@ -711,7 +731,11 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final yearOptions = ref.watch(reportYearsProvider).valueOrNull ?? const [];
+    final role = ref.watch(currentUserRoleProvider);
+    final rawYearOptions = ref.watch(reportYearsProvider).valueOrNull ?? const [];
+    final yearOptions = (role == UserRole.superAdmin)
+        ? rawYearOptions.where((y) => y == DateTime.now().year).toList()
+        : rawYearOptions;
     final years = yearOptions.isEmpty ? [DateTime.now().year] : yearOptions;
     final selectedYear =
         years.contains(_selectedYear) ? _selectedYear : years.last;

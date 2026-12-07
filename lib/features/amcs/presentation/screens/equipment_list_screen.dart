@@ -363,6 +363,16 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(
+                      'Created By: ${(e.createdByName ?? '').trim().isEmpty ? '—' : e.createdByName!.trim()}',
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF106220),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     if ((e.location ?? '').isNotEmpty) ...[
                       const Text(
                         'Location / Address',

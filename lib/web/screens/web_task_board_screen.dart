@@ -53,21 +53,25 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
     final all = async.value ?? const <TaskItem>[];
     final deletedAsync = ref.watch(deletedTasksProvider);
     final deletedItems =
-        (deletedAsync.valueOrNull ?? const <ServiceTask>[]).map(TaskItem.fromService).toList();
+        (deletedAsync.valueOrNull ?? const <ServiceTask>[])
+            .where((s) => s.deletedAt != null)
+            .map(TaskItem.fromService)
+            .where((t) => role.isTechnicianLevel
+                ? t.visibleToTechnician(user?.backendId ?? 0)
+                : true)
+            .toList();
 
     Iterable<TaskItem> scoped = all;
     if (widget.scope == TaskBoardScope.assignedToMe) {
       scoped = all.where(
-        (t) => t.technicianId != null && t.technicianId == user?.backendId,
+        (t) => t.ownerId != null && t.ownerId == user?.backendId,
       );
     } else if (widget.scope == TaskBoardScope.raisedByMe) {
       scoped = all.where(
         (t) => t.clientId != null && t.clientId == user?.backendId,
       );
-    } else if (role == UserRole.technician) {
-      scoped = all.where(
-        (t) => t.technicianId != null && t.technicianId == user?.backendId,
-      );
+    } else if (role.isTechnicianLevel) {
+      scoped = all.where((t) => t.visibleToTechnician(user?.backendId ?? 0));
     } else if (role == UserRole.client) {
       scoped = all.where(
         (t) => t.clientId != null && t.clientId == user?.backendId,
@@ -261,7 +265,6 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
           WebColumn('Company / Contact', flex: 5),
           WebColumn('Status', flex: 3),
           WebColumn('Created', flex: 3),
-          WebColumn('', flex: 1),
           WebColumn('Actions', flex: 6),
         ],
         onRowTap: (i) => context.push('${Routes.taskDetails}/${tasks[i].id}'),
@@ -270,23 +273,48 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
             [
               _TaskCell(task: t),
               _PartyCell(task: t),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (t.isIndividual)
-                    const WebCellPill('Individual', Color(0xFF6B6B6B)),
-                  WebCellPill(t.lifecycleLabel, _statusColor(t)),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (t.isIndividual)
+                        const WebCellPill('Individual', Color(0xFF6B6B6B)),
+                      WebCellPill(t.lifecycleLabel, _statusColor(t)),
+                    ],
+                  ),
+                  if (t.acceptedByName != null && t.acceptedByName!.trim().isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Accepted By: ${t.acceptedByName}',
+                        style: const TextStyle(
+                          fontFamily: WebTokens.fontFamily,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF106220),
+                        ),
+                      ),
+                    )
+                  else if (t.assignedToDisplayName != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Assigned To: ${t.assignedToDisplayName}',
+                        style: const TextStyle(
+                          fontFamily: WebTokens.fontFamily,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF5B899E),
+                        ),
+                      ),
+                    ),
                 ],
               ),
               _CreatedCell(task: t),
-              _StarButton(
-                filled: t.priority == TaskPriority.high ||
-                    t.priority == TaskPriority.critical,
-                onTap: canToggleTaskPriority(t, role)
-                    ? () => _handler.togglePriority(t)
-                    : null,
-              ),
               Row(
                 children: [
                   SizedBox(
@@ -308,14 +336,16 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen> {
                       ),
                     ),
                   ],
-                  const SizedBox(width: 6),
-                  _TaskActionsMenu(
-                    task: t,
-                    user: user,
-                    handler: _handler,
-                    onAssign: () => _assign(t, reassign: t.hasAssignee),
-                    onDeleted: () => ref.invalidate(tasksProvider),
-                  ),
+                  if (!t.isDeleted) ...[
+                    const SizedBox(width: 6),
+                    _TaskActionsMenu(
+                      task: t,
+                      user: user,
+                      handler: _handler,
+                      onAssign: () => _assign(t, reassign: t.hasAssignee),
+                      onDeleted: () => ref.invalidate(tasksProvider),
+                    ),
+                  ],
                 ],
               ),
             ],

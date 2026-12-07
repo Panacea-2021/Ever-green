@@ -165,12 +165,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
             onPressed: () => context.push(Routes.uploadEquipments),
             isPrimary: false,
           ),
-        WebHeaderAction(
-          label: widget.isEdit ? 'Update' : 'Save',
-          icon: Icons.check_rounded,
-          onPressed: _saving ? () {} : _saveEquipment,
-          isPrimary: true,
-        ),
       ]);
     }
 
@@ -224,6 +218,53 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                 ],
               ),
             ),
+            if (kIsWeb && !widget.isEdit)
+              Positioned(
+                right: 24,
+                bottom: 24,
+                child: SizedBox(
+                  height: 44,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF106220),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF106220).withValues(alpha: 0.18),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: _saving ? null : _saveEquipment,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Icon(Icons.add, color: Colors.white, size: 20),
+                              SizedBox(width: 8),
+                              Text(
+                                'Add',
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

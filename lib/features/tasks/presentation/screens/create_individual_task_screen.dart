@@ -16,7 +16,9 @@ import '../widgets/task_workflow.dart';
 /// Raise a ticket for a person rather than a company's equipment
 /// (`user/createTask` without `equipment_link`). Super Admin / Manager only.
 class CreateIndividualTaskScreen extends ConsumerStatefulWidget {
-  const CreateIndividualTaskScreen({super.key});
+  const CreateIndividualTaskScreen({super.key, this.isEdit = false});
+
+  final bool isEdit;
 
   @override
   ConsumerState<CreateIndividualTaskScreen> createState() =>
@@ -410,12 +412,13 @@ class _CreateIndividualTaskScreenState
         onPressed: _resetForm,
         isPrimary: false,
       ),
-      WebHeaderAction(
-        label: 'Save',
-        icon: Icons.check_rounded,
-        onPressed: _save,
-        isPrimary: true,
-      ),
+      if (widget.isEdit)
+        WebHeaderAction(
+          label: 'Save',
+          icon: Icons.check_rounded,
+          onPressed: _save,
+          isPrimary: true,
+        ),
     ]);
 
     return Scaffold(
@@ -495,8 +498,7 @@ class _CreateIndividualTaskScreenState
                   leftFlex: 2,
                   rightFlex: 3,
                 ),
-                const SizedBox(height: 16),
-                Align(
+                if (!widget.isEdit) Align(
                   alignment: Alignment.centerRight,
                   child: SizedBox(
                     height: 40,
@@ -525,7 +527,7 @@ class _CreateIndividualTaskScreenState
                                 Icon(Icons.add_task, color: Colors.white, size: 18),
                                 SizedBox(width: 8),
                                 Text(
-                                  'Create Individual Task',
+                                  'Create',
                                   style: TextStyle(
                                     fontFamily: 'Montserrat',
                                     fontSize: 13,
@@ -860,6 +862,28 @@ class _CreateIndividualTaskScreenState
     TextCapitalization textCapitalization = TextCapitalization.none,
   }) {
     final radius = WebForm.radius(maxLines > 1 ? 24.0 : 32.0);
+    Widget? hintWidget;
+    if (hintText.contains(' *')) {
+      final idx = hintText.lastIndexOf(' *');
+      final base = hintText.substring(0, idx);
+      hintWidget = Text.rich(
+        TextSpan(
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            color: Colors.black.withValues(alpha: 0.4),
+          ),
+          children: [
+            TextSpan(text: base),
+            const TextSpan(
+              text: ' *',
+              style: TextStyle(color: Color(0xFFE57373)),
+            ),
+          ],
+        ),
+      );
+    }
     return Material(
       color: Colors.white,
       elevation: kIsWeb ? 0 : 2,
@@ -879,13 +903,16 @@ class _CreateIndividualTaskScreenState
           color: Colors.black,
         ),
         decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
-            color: Colors.black.withValues(alpha: 0.4),
-          ),
+          hintText: hintWidget == null ? hintText : null,
+          hint: hintWidget,
+          hintStyle: hintWidget == null
+              ? TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.black.withValues(alpha: 0.4),
+                )
+              : null,
           filled: true,
           fillColor: Colors.white,
           contentPadding:
@@ -1121,7 +1148,7 @@ class _CreateIndividualTaskScreenState
                           child: const Icon(
                             Icons.close,
                             size: 13,
-                            color: Colors.white,
+                            color: Color(0xFFFFCDD2),
                           ),
                         ),
                       ),

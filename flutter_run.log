@@ -1,5 +1,11 @@
+
+┌─────────────────────────────────────────────────────────┐
+│ A new version of Flutter is available!                  │
+│                                                         │
+│ To update to the latest version, run "flutter upgrade". │
+└─────────────────────────────────────────────────────────┘
 Launching lib\main.dart on Web Server in release mode...
-Compiling lib\main.dart for the Web...                             72.5s
+Compiling lib\main.dart for the Web...                            117.6s
 √ Built build\web
 lib\main.dart is being served at http://127.0.0.1:8080
 The web-server device requires the Dart Debug Chrome extension for debugging. Consider using the Chrome or Edge devices for an improved development workflow.

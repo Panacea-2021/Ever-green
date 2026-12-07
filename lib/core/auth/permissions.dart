@@ -63,18 +63,14 @@ class Permissions {
       Routes.techniciansList,
       Routes.assignTasks,
       Routes.ticketQueue,
-      Routes.technicianPerformance,
-      Routes.amcRenewals,
     ],
     UserRole.technician: [
       Routes.tasks,
       Routes.technicianTasks,
-      Routes.amcRenewals,
     ],
     UserRole.coldRoomTechnician: [
       Routes.tasks,
       Routes.technicianTasks,
-      Routes.amcRenewals,
     ],
     // Client Admin: a client-side administrator — same read scope as a client
     // plus renewals and managing their own company's POCs/users.
@@ -162,8 +158,7 @@ class Permissions {
   static bool canViewRenewals(UserRole role) =>
       role == UserRole.superAdmin ||
       role == UserRole.manager ||
-      role == UserRole.clientAdmin ||
-      role.isTechnicianLevel;
+      role == UserRole.clientAdmin;
 
   // ---- Bottom navigation / home layout ----
 
@@ -198,8 +193,7 @@ class Permissions {
 
   static bool canViewTechnicianPerformance(UserRole role) =>
       role == UserRole.superAdmin ||
-      role == UserRole.manager ||
-      role == UserRole.seniorTechnician;
+      role == UserRole.manager;
 
   /// Client-side roles get a read-only experience on service operations: they
   /// can view and confirm/rate, but not run the maintenance workflow.

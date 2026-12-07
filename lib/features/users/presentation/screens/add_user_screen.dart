@@ -253,8 +253,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
   /// Only a super admin may create another super admin; client admins only
   /// manage their own company's client users.
   List<UserRole> _creatableRoles(UserRole actor) => UserRole.values.where((r) {
+        if (r == UserRole.superAdmin) return false;
         if (actor == UserRole.clientAdmin) return r == UserRole.client;
-        return r != UserRole.superAdmin || actor == UserRole.superAdmin;
+        return true;
       }).toList();
 
   /// Client-side users must belong to an AMC (company); technicians never do.
@@ -270,6 +271,15 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
   Future<void> _handleSave() async {
     if (_isSaving || !(_formKey.currentState?.validate() ?? false)) return;
     final role = _selectedRole ?? UserRole.client;
+    if (role == UserRole.superAdmin) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Super Admin cannot be created from this form.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
 
     if (_needsCompany && (_selectedCompanyId == null || _selectedCompanyId! <= 0)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -656,17 +666,19 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Company / AMC',
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87,
+                        if (!_hideCompanyField) ...[
+                          const Text(
+                            'Company / AMC',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black87,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        if (!_hideCompanyField) _buildCompanyField(),
+                          const SizedBox(height: 6),
+                          _buildCompanyField(),
+                        ],
                       ],
                     ),
                   ),

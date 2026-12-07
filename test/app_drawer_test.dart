@@ -109,8 +109,8 @@ void main() {
       expect(titles, contains('Activity History'), reason: '$role');
       expect(titles, contains('Change Password'), reason: '$role');
       expect(titles, isNot(contains('Users List')), reason: '$role');
-      // Service engineers may read the renewals of the companies they serve.
-      expect(titles, contains('AMC Renewals'), reason: '$role');
+      // Service engineers cannot access AMC Renewals.
+      expect(titles, isNot(contains('AMC Renewals')), reason: '$role');
     }
   });
 

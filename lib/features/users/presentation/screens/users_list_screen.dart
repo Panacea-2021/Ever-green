@@ -500,6 +500,19 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     );
   }
 
+  static Color _roleBadgeColor(UserRole role) {
+    switch (role) {
+      case UserRole.technician:
+        return const Color(0xFFDCEAFB); // light blue
+      case UserRole.seniorTechnician:
+        return const Color(0xFFEDE7F6); // light purple
+      case UserRole.coldRoomTechnician:
+        return const Color(0xFFFFF3E0); // light orange
+      default:
+        return const Color(0xFFF0F0F0);
+    }
+  }
+
   Widget _webUserCard(AppUser user) {
     final selected = _selectedUserId == user.id;
     final hovered = _hoveredUserId == user.id;
@@ -589,40 +602,66 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                           ],
                         ),
                         const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: user.isActive
-                                ? _footerBg
-                                : const Color(0xFFF0F0F0),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: user.isActive
+                                    ? _footerBg
+                                    : const Color(0xFFFDECEC),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: user.isActive ? _green : const Color(0xFFC62828),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    user.isActive ? (AppLocalizations.of(context)?.active ?? 'Active') : (AppLocalizations.of(context)?.inactive ?? 'Inactive'),
+                                    style: TextStyle(
+                                      fontFamily: 'Montserrat',
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: user.isActive ? _green : const Color(0xFFC62828),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (user.role.isTechnicianLevel)
                               Container(
-                                width: 6,
-                                height: 6,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: user.isActive ? _green : Colors.grey,
-                                  shape: BoxShape.circle,
+                                  color: _roleBadgeColor(user.role),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  user.role.label,
+                                  style: const TextStyle(
+                                    fontFamily: 'Montserrat',
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF14201A),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 5),
-                              Text(
-                                user.isActive ? (AppLocalizations.of(context)?.active ?? 'Active') : (AppLocalizations.of(context)?.inactive ?? 'Inactive'),
-                                style: TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: user.isActive ? _green : Colors.grey,
-                                ),
-                              ),
-                            ],
-                          ),
+                          ],
                         ),
                         const SizedBox(height: 12),
                         _webInfoRow(

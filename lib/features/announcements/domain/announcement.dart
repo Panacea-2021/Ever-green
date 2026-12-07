@@ -330,21 +330,26 @@ class AnnouncementRecipientFilter {
 
   static List<AnnouncementRecipientFilter> forUsers(Iterable<User> users) {
     final userList = users.toList();
-    return [
-      const AnnouncementRecipientFilter._(
-        key: coldRoomFilterKey,
-        label: 'Cold Room Service Engineer',
-        matchesRole: null,
-        coldRoomServiceEngineer: true,
-      ),
-      for (final role in AnnouncementPolicy.visibleRecipientGroups(
-        userList.map((user) => user.role),
-      ))
-        AnnouncementRecipientFilter._(
-          key: role.name,
-          label: role.label,
-          matchesRole: role,
-        ),
-    ];
+    final seen = <String>{};
+    final out = <AnnouncementRecipientFilter>[];
+    void add(AnnouncementRecipientFilter f) {
+      if (seen.add(f.key)) out.add(f);
+    }
+    add(const AnnouncementRecipientFilter._(
+      key: coldRoomFilterKey,
+      label: 'Cold Room Service Engineer',
+      matchesRole: null,
+      coldRoomServiceEngineer: true,
+    ));
+    for (final role in AnnouncementPolicy.visibleRecipientGroups(
+      userList.map((user) => user.role),
+    ).where((r) => r != UserRole.coldRoomTechnician)) {
+      add(AnnouncementRecipientFilter._(
+        key: role.name,
+        label: role.label,
+        matchesRole: role,
+      ));
+    }
+    return out;
   }
 }

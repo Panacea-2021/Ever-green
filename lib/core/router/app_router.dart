@@ -173,6 +173,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return Routes.unauthorized;
         }
         if (!Permissions.canAccessRoute(role, _gatePath(currentPath))) {
+          // Redirect technician-performance attempts to Dashboard.
+          if (_gatePath(currentPath) == Routes.technicianPerformance) {
+            return kIsWeb ? Routes.webDashboard : Routes.home;
+          }
           return Routes.unauthorized;
         }
       }

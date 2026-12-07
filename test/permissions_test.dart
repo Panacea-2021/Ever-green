@@ -67,7 +67,7 @@ void main() {
           UserRole.technician,
           Routes.amcRenewals,
         ),
-        isTrue,
+        isFalse,
       );
     });
 
@@ -165,14 +165,14 @@ void main() {
       expect(Permissions.canManageTasks(UserRole.client), isFalse);
     });
 
-    test('renewals visible to admins, client admins and technicians', () {
+    test('renewals visible to admins and client admins only', () {
       expect(Permissions.canViewRenewals(UserRole.superAdmin), isTrue);
       expect(Permissions.canViewRenewals(UserRole.manager), isTrue);
       expect(Permissions.canViewRenewals(UserRole.clientAdmin), isTrue);
       expect(Permissions.canViewRenewals(UserRole.client), isFalse);
-      expect(Permissions.canViewRenewals(UserRole.technician), isTrue);
-      expect(Permissions.canViewRenewals(UserRole.seniorTechnician), isTrue);
-      expect(Permissions.canViewRenewals(UserRole.coldRoomTechnician), isTrue);
+      expect(Permissions.canViewRenewals(UserRole.technician), isFalse);
+      expect(Permissions.canViewRenewals(UserRole.seniorTechnician), isFalse);
+      expect(Permissions.canViewRenewals(UserRole.coldRoomTechnician), isFalse);
       // Reading renewals is not the same as renewing them.
       expect(Permissions.canManageAmcs(UserRole.technician), isFalse);
       expect(Permissions.canManageAmcs(UserRole.seniorTechnician), isFalse);
@@ -236,11 +236,11 @@ void main() {
       expect(UserRole.values.length, 7);
     });
 
-    test('Senior Technician can assign tasks and view performance', () {
+    test('Senior Technician can assign tasks but not view performance', () {
       expect(Permissions.canAssignTasks(UserRole.seniorTechnician), isTrue);
       expect(
         Permissions.canViewTechnicianPerformance(UserRole.seniorTechnician),
-        isTrue,
+        isFalse,
       );
     });
 
@@ -263,7 +263,7 @@ void main() {
           UserRole.seniorTechnician,
           Routes.technicianPerformance,
         ),
-        isTrue,
+        isFalse,
       );
       expect(
         Permissions.canAccessRoute(

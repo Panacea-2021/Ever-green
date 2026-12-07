@@ -111,7 +111,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
     if (widget.scope != null) {
       scoped = all.where(taskInScope);
-    } else if (role.isTechnicianLevel && role != UserRole.seniorTechnician) {
+    } else if (role.isTechnicianLevel) {
       scoped = all.where(
         (t) => t.technicianId != null && t.technicianId == user?.backendId,
       );
@@ -166,7 +166,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
             ? 'My Tasks'
             : widget.scope == TaskBoardScope.raisedByMe
                 ? 'My Service Tasks'
-                : role.isTechnicianLevel && role != UserRole.seniorTechnician
+                : role.isTechnicianLevel
                     ? 'My Tasks'
                     : role.isClientSide
                         ? 'My Service Tasks'

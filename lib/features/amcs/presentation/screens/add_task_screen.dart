@@ -592,12 +592,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         onPressed: _resetForm,
         isPrimary: false,
       ),
-      WebHeaderAction(
-        label: l10n?.save ?? 'Save',
-        icon: Icons.check_rounded,
-        onPressed: () => _saveTask(editing, issueTypes, activeTask),
-        isPrimary: true,
-      ),
+      if (widget.isEdit)
+        WebHeaderAction(
+          label: l10n?.save ?? 'Save',
+          icon: Icons.check_rounded,
+          onPressed: () => _saveTask(editing, issueTypes, activeTask),
+          isPrimary: true,
+        ),
     ]);
 
     return Scaffold(
@@ -730,7 +731,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   const SizedBox(height: 20),
                                   _buildImageUploadSection(),
                                   const SizedBox(height: 24),
-                                  Align(
+                                  if (!widget.isEdit) Align(
                                     alignment: Alignment.centerRight,
                                     child: SizedBox(
                                       height: 48,
@@ -764,15 +765,15 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                                     size: 20,
                                                   ),
                                                   const SizedBox(width: 8),
-                                                  Text(
-                                                    widget.isEdit ? (l10n?.updateTaskTitle ?? 'Update Task') : (l10n?.createTaskTitle ?? 'Create Task'),
-                                                    style: const TextStyle(
-                                                      fontFamily: 'Montserrat',
-                                                      fontSize: 14,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: Colors.white,
+                                                    Text(
+                                                      'Create',
+                                                      style: const TextStyle(
+                                                        fontFamily: 'Montserrat',
+                                                        fontSize: 14,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: Colors.white,
+                                                      ),
                                                     ),
-                                                  ),
                                                 ],
                                               ),
                                             ),

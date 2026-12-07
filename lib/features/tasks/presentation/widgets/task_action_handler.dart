@@ -60,14 +60,8 @@ class TaskActionHandler {
       case TaskAction.status:
         await _statusSheet(t);
       case TaskAction.escalate:
-        await runTaskAction(
-          context,
-          () => _actions.escalate(
-            t,
-            reason: 'Overdue by ${-t.hoursToSla()}h (SLA)',
-          ),
-          success: '${t.title} escalated to Manager',
-        );
+        await _escalateSheet(t);
+        break;
       case TaskAction.deescalate:
         await runTaskAction(
           context,
@@ -424,29 +418,111 @@ class TaskActionHandler {
 
   /// Hold needs a reason on the backend: pick one of its hold types.
   Future<void> _holdSheet(TaskItem t) async {
-    final type = await _pickSheet<HoldType>(
-      title: 'Hold reason',
-      tiles: (ctx) => [
-        for (final h in HoldType.values)
-          ListTile(
-            leading: Icon(
-              switch (h) {
-                HoldType.spareRequired => Icons.build_circle_outlined,
-                HoldType.expertServiceRequired => Icons.engineering_outlined,
-                HoldType.others => Icons.more_horiz,
+    final controller = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    String? error;
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Hold Reason'),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              controller: controller,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'Enter Reason',
+                hintText: 'Enter the reason for putting this task on hold...',
+                border: OutlineInputBorder(),
+              ),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) {
+                  return 'Reason is required';
+                }
+                return null;
               },
-              color: const Color(0xFF9A9A9A),
             ),
-            title: Text(h.label, style: _tileStyle(false)),
-            onTap: () => Navigator.pop(ctx, h),
           ),
-      ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.pop(ctx, controller.text.trim());
+                }
+              },
+              child: const Text('Submit'),
+            ),
+          ],
+        ),
+      ),
     );
-    if (type == null || !context.mounted) return;
+    controller.dispose();
+    if (reason == null || !context.mounted) return;
     await runTaskAction(
       context,
-      () => _actions.hold(t, type: type),
+      () => _actions.hold(t, type: HoldType.others, reason: reason),
       success: 'Status -> ${TaskStatus.hold.label}',
+    );
+  }
+
+  Future<void> _escalateSheet(TaskItem t) async {
+    final controller = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Escalation Reason'),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              controller: controller,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'Enter Reason',
+                hintText: 'Explain why this task needs to be escalated...',
+                border: OutlineInputBorder(),
+              ),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) {
+                  return 'Reason is required';
+                }
+                return null;
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.pop(ctx, controller.text.trim());
+                }
+              },
+              child: const Text('Submit'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (reason == null || !context.mounted) return;
+    await runTaskAction(
+      context,
+      () => _actions.escalate(t, reason: reason),
+      success: '${t.title} escalated to Manager',
     );
   }
 
