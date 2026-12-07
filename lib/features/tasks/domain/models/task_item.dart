@@ -230,6 +230,19 @@ class TaskItem {
   final String contactName;
   final String contactPhone;
   final String address;
+
+  // Accepted-by information (from backend's `accepted_by` field), nullable.
+  final String? acceptedByName;
+  final int? acceptedById;
+  final String? acceptedByPhone;
+
+  // Raised-by information (from backend's `raised_by` field), nullable.
+  final String? raisedByName;
+  final String? raisedByPhone;
+
+  // Assigned-by information (from backend's `assigned_by` field), nullable.
+  final String? assignedByName;
+
   final backend.ServiceTask? source;
 
   const TaskItem({
@@ -260,6 +273,12 @@ class TaskItem {
     this.contactName = '',
     this.contactPhone = '',
     this.address = '',
+    this.acceptedByName,
+    this.acceptedById,
+    this.acceptedByPhone,
+    this.raisedByName,
+    this.raisedByPhone,
+    this.assignedByName,
     this.source,
   });
 
@@ -317,6 +336,12 @@ class TaskItem {
       contactPhone: t.contactPhone ?? '',
       address: t.address ?? '',
       source: t,
+      acceptedByName: t.acceptedBy?.name,
+      acceptedById: t.acceptedBy?.id,
+      acceptedByPhone: t.acceptedBy?.phone,
+      raisedByName: t.raisedBy?.name,
+      raisedByPhone: t.raisedBy?.phone,
+      assignedByName: t.assignedBy,
     );
   }
 
@@ -361,6 +386,32 @@ class TaskItem {
   int? get taskUserId => source?.taskUserId;
 
   int? get technicianId => source?.technician?.id;
+
+  /// The user id of the technician who owns this task: the accepter if the
+  /// task has been accepted, otherwise the assigned technician. Null when
+  /// the task is unassigned.
+  int? get ownerId => acceptedById ?? technicianId;
+
+  /// Technician visibility rule:
+  /// - Unassigned open tasks are visible to every eligible technician.
+  /// - Accepted/assigned tasks are visible only to their owner.
+  bool visibleToTechnician(int userId) {
+    if (ownerId == null) {
+      return status == TaskStatus.open;
+    }
+    return ownerId == userId;
+  }
+
+  /// Name of the assigned technician (from `technician`), if available.
+  String? get assignedToDisplayName {
+    final tech = source?.technician;
+    if (tech == null) return null;
+    final name = tech.name.trim();
+    if (name.isNotEmpty) return name;
+    final phone = tech.phone.trim();
+    if (phone.isNotEmpty) return phone;
+    return null;
+  }
   String get technicianPhone => source?.technician?.phone ?? '';
   int? get managerId => source?.manager?.id;
   int? get clientId => source?.client?.id;
@@ -413,6 +464,7 @@ class TaskItem {
       dueDate ?? createdAt.add(Duration(hours: priority.slaHours));
 
   bool get isClosed => status == TaskStatus.closed;
+  bool get isDeleted => source?.deletedAt != null;
 
   /// True when no technician owns the ticket yet (raised but not accepted).
   bool get isUnassigned => !isClosed && (assignee.isEmpty || assignee == '-');
@@ -580,6 +632,12 @@ class TaskItem {
     String? contactName,
     String? contactPhone,
     String? address,
+    String? acceptedByName,
+    int? acceptedById,
+    String? acceptedByPhone,
+    String? raisedByName,
+    String? raisedByPhone,
+    String? assignedByName,
     // Explicit null-outs (copyWith's ?? cannot clear a nullable field).
     bool clearAssignedAt = false,
     bool clearAcceptedAt = false,
@@ -619,6 +677,12 @@ class TaskItem {
       contactPhone: contactPhone ?? this.contactPhone,
       address: address ?? this.address,
       source: source,
+      acceptedByName: acceptedByName ?? this.acceptedByName,
+      acceptedById: acceptedById ?? this.acceptedById,
+      acceptedByPhone: acceptedByPhone ?? this.acceptedByPhone,
+      raisedByName: raisedByName ?? this.raisedByName,
+      raisedByPhone: raisedByPhone ?? this.raisedByPhone,
+      assignedByName: assignedByName ?? this.assignedByName,
     );
   }
 
@@ -650,6 +714,12 @@ class TaskItem {
         'contactName': contactName,
         'contactPhone': contactPhone,
         'address': address,
+        'acceptedByName': acceptedByName,
+        'acceptedById': acceptedById,
+        'acceptedByPhone': acceptedByPhone,
+        'raisedByName': raisedByName,
+        'raisedByPhone': raisedByPhone,
+        'assignedByName': assignedByName,
       };
 
   factory TaskItem.fromJson(Map<String, dynamic> json) {
@@ -684,6 +754,12 @@ class TaskItem {
       contactName: json['contactName'] as String? ?? '',
       contactPhone: json['contactPhone'] as String? ?? '',
       address: json['address'] as String? ?? '',
+      acceptedByName: json['acceptedByName'] as String?,
+      acceptedById: json['acceptedById'] as int?,
+      acceptedByPhone: json['acceptedByPhone'] as String?,
+      raisedByName: json['raisedByName'] as String?,
+      raisedByPhone: json['raisedByPhone'] as String?,
+      assignedByName: json['assignedByName'] as String?,
     );
   }
 }

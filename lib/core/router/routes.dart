@@ -110,8 +110,32 @@ abstract class Routes {
   static const String privacy = '/privacy';
   static const String contact = '/contact';
   static const String services = '/services';
+  static const String amcPlanDetailsBase = '/services/amc';
+  static const String amcPlanDetails = '$amcPlanDetailsBase/:plan';
+  static const String basicAmcPlanDetails = '$amcPlanDetailsBase/basic';
+  static const String standardAmcPlanDetails = '$amcPlanDetailsBase/standard';
+  static const String premiumAmcPlanDetails = '$amcPlanDetailsBase/premium';
   static const String industries = '/industries';
   static const String technicians = '/technicians';
   static const String about = '/about';
   static const String howItWorks = '/how-it-works';
+  static const String servicesSectionQuery = 'section';
+  static const String servicesPlansSection = 'plans';
+  static const String servicesCaseStudiesSection = 'case-studies';
+  static const String servicesFaqSection = 'faqs';
+  static const String servicesPreventiveMaintenanceSection =
+      'preventive-maintenance';
+  static const String servicesEmergencyRepairsSection = 'emergency-repairs';
+  static const String servicesEquipmentInstallationSection =
+      'equipment-installation';
+  static const String servicesDeepCleaningSection = 'deep-cleaning';
+  static const String servicesAmcComplianceSection = 'amc-compliance';
+  static const String industriesSectionQuery = 'section';
+  static const String industriesItCampusesSection = 'it-campuses';
+  static const String industriesCorporateCafeteriasSection =
+      'corporate-cafeterias';
+  static const String industriesHostelsUniversitiesSection =
+      'hostels-universities';
+  static const String industriesHotelsResortsSection = 'hotels-resorts';
+  static const String industriesHospitalsSection = 'hospitals';
 }

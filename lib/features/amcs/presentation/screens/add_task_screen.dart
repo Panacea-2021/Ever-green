@@ -140,7 +140,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
               children: [
                 Text(
                   l10n?.uploadImage ?? 'Upload Image',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'Montserrat',
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
@@ -186,7 +186,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             const SizedBox(height: 20),
             Text(
               l10n?.uploadImage ?? 'Upload Image',
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
@@ -384,40 +384,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       );
     }
     final companyList = companies.valueOrNull ?? const <Company>[];
-    
-    // For POC/Company Manager users, auto-select their company when they have
-    // exactly one company available. Use companyList (filtered for client roles)
-    // since it reflects what the user can actually access.
-    // Group by company name to count unique companies (branches share the same name).
-    final uniqueCompanyNames = companyList.map((c) => c.name).toSet();
-    final isClientWithSingleCompany = role.isClientSide && 
-        companyList.isNotEmpty && 
-        uniqueCompanyNames.length == 1;
-    
-    // Auto-select flag to track if we've done auto-selection for this screen instance
-    if (isClientWithSingleCompany && !widget.isEdit && _companyName == null && !_autoSelectedCompany) {
-      _autoSelectedCompany = true;
-      final singleCompany = companyList.first;
-      _companyName = singleCompany.name;
-      _companyId = singleCompany.id;
-      
-      // Auto-populate location from company's location or user's location
-      if (!_locationEdited && _locationController.text.isEmpty) {
-        final companyLocation = singleCompany.location ?? '';
-        final userLocation = user?.location ?? '';
-        final locationToUse = companyLocation.isNotEmpty ? companyLocation : userLocation;
-        if (locationToUse.isNotEmpty) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && !_locationEdited && _locationController.text.isEmpty) {
-              _locationController.text = locationToUse;
-            }
-          });
-        }
-      }
-    }
-    
-    // Lock company selection for client roles with single company
-    _companyLocked = isClientWithSingleCompany;
+    // Do not auto-select the company even for single-company (client-side)
+    // users; the user must explicitly choose it. Access restrictions are
+    // still enforced via the filtered companyList below.
+    _companyLocked = false;
     Company? selectedCompany;
     for (final c in companyList) {
       if (c.id == _companyId) selectedCompany = c;
@@ -624,12 +594,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         onPressed: _resetForm,
         isPrimary: false,
       ),
-      WebHeaderAction(
-        label: l10n?.save ?? 'Save',
-        icon: Icons.check_rounded,
-        onPressed: () => _saveTask(editing, issueTypes, activeTask),
-        isPrimary: true,
-      ),
+      if (widget.isEdit)
+        WebHeaderAction(
+          label: l10n?.save ?? 'Save',
+          icon: Icons.check_rounded,
+          onPressed: () => _saveTask(editing, issueTypes, activeTask),
+          isPrimary: true,
+        ),
     ]);
 
     return Scaffold(
@@ -761,7 +732,58 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   ),
                                   const SizedBox(height: 20),
                                   _buildImageUploadSection(),
-                                  // Note: Save/Reset buttons are in the header bar
+                                  const SizedBox(height: 24),
+                                  if (!widget.isEdit) Align(
+                                    alignment: Alignment.centerRight,
+                                    child: SizedBox(
+                                      height: 48,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF106220),
+                                          borderRadius: BorderRadius.circular(14),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: const Color(0xFF106220)
+                                                  .withValues(alpha: 0.32),
+                                              blurRadius: 12,
+                                              offset: const Offset(0, 5),
+                                            ),
+                                          ],
+                                        ),
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(14),
+                                            onTap: () => _saveTask(editing, issueTypes, activeTask),
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(
+                                                  horizontal: 24),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Icon(
+                                                    Icons.add_task,
+                                                    color: Colors.white,
+                                                    size: 20,
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                    Text(
+                                                      'Create',
+                                                      style: const TextStyle(
+                                                        fontFamily: 'Montserrat',
+                                                        fontSize: 14,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: Colors.white,
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ],
                               ),
                               leftFlex: 2,
@@ -817,7 +839,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                     children: [
                       Text(
                         l10n?.taskInformation ?? 'Task Information',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
@@ -1046,19 +1068,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (branches.isEmpty) {
       return _statusField(l10n?.noBranchesAvailable ?? 'No branches available', onTap: null);
     }
-    
-    // When locked, show a read-only field with lock icon instead of dropdown
-    if (locked && _companyId != null) {
-      final selectedBranch = branches.firstWhere(
-        (c) => c.id == _companyId,
-        orElse: () => branches.first,
-      );
-      final branchName = selectedBranch.branchName.isEmpty 
-          ? selectedBranch.displayName 
-          : selectedBranch.branchName;
-      return _lockedField(branchName);
-    }
-    
     return _buildInlineDropdownField<int>(
       label: 'Branch',
       value: _companyId,

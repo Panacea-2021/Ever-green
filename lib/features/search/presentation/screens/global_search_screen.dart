@@ -301,6 +301,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           );
         }
         final src = ref.watch(tasksProvider);
+        final user = ref.read(currentUserProvider);
+        final role = user?.role ?? UserRole.client;
         final srcKey = src;
         final cached = _searchCache[tab];
         List<_Hit> hits;
@@ -309,8 +311,19 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
             identical(cached.$2, srcKey)) {
           hits = cached.$3;
         } else {
+          var taskList = src.valueOrNull ?? const <ServiceTask>[];
+          if (role.isTechnicianLevel) {
+            final uid = user?.backendId ?? 0;
+            taskList = taskList.where((s) {
+              final ownerId = s.acceptedBy?.id ?? s.technician?.id;
+              if (ownerId == null) {
+                return s.status == TaskStatus.open;
+              }
+              return ownerId == uid;
+            }).toList();
+          }
           final items = filterByQuery(
-            src.valueOrNull ?? const <ServiceTask>[],
+            taskList,
             _query,
             taskSearchFields,
           );

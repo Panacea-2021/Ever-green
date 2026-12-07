@@ -121,9 +121,7 @@ class _TechniciansSectionState extends State<TechniciansSection> {
         final cardWidth = compact ? 260.0 : 270.0;
         final cardExtent = cardWidth + _cardGap;
         final imageHeight = cardWidth * 0.68;
-        // Card height: image + padding (12+14) + name row (20) + spacing (7) + specialty (34) 
-        // + spacing (9) + tags (61) + spacing (9) + description (54) + extra padding (16)
-        final cardHeight = imageHeight + 260;
+        final cardHeight = imageHeight + 244;
 
         return Container(
           width: double.infinity,
@@ -388,151 +386,161 @@ class _TechnicianCardState extends State<_TechnicianCard> {
       child: MouseRegion(
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: AnimatedScale(
-          scale: _hover ? 1.03 : 1.0,
+        child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            transform: Matrix4.translationValues(0, _hover ? -8 : 0, 0),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: _hover
-                    ? const Color(0xFFCDE5D3)
-                    : (technician.selected
-                        ? LandingColors.primary
-                        : const Color(0xFFE4EAE4)),
-                width: technician.selected ? 2 : 1,
-              ),
-              boxShadow: _hover
-                  ? LandingShadows.cardShadow
-                  : LandingShadows.smallCardShadow,
+          transform: Matrix4.translationValues(0, _hover ? -8 : 0, 0),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: _hover
+                  ? const Color(0xFFCDE5D3)
+                  : (technician.selected
+                      ? LandingColors.primary
+                      : const Color(0xFFE4EAE4)),
+              width: technician.selected ? 2 : 1,
             ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: technician.imageHeight,
-                  width: double.infinity,
-                  child: Image.asset(
-                    technician.image,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    filterQuality: FilterQuality.high,
+            boxShadow: _hover
+                ? LandingShadows.cardShadow
+                : LandingShadows.smallCardShadow,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: technician.imageHeight,
+                width: double.infinity,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(18),
+                  ),
+                  child: AnimatedScale(
+                    scale: _hover ? 1.06 : 1.0,
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOut,
+                    child: Image.asset(
+                      technician.image,
+                      width: double.infinity,
+                      height: technician.imageHeight,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.topCenter,
+                      filterQuality: FilterQuality.high,
+                    ),
                   ),
                 ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                technician.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontFamily: LandingTypography.fontFamily,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: LandingColors.textPrimary,
-                                ),
-                              ),
-                            ),
-                            const Icon(Icons.star,
-                                size: 15, color: Color(0xFFFFAC18),),
-                            const SizedBox(width: 3),
-                            Text(
-                              '${technician.rating} ',
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              technician.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 12,
+                                fontFamily: LandingTypography.fontFamily,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w700,
                                 color: LandingColors.textPrimary,
                               ),
                             ),
-                            Text(
-                              '(${technician.reviews})',
+                          ),
+                          const Icon(
+                            Icons.star,
+                            size: 15,
+                            color: Color(0xFFFFAC18),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '${technician.rating} ',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: LandingColors.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '(${technician.reviews})',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: Color(0xFF1F2D25),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.calendar_month_outlined,
+                            size: 14,
+                            color: LandingColors.primary,
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              technician.specialty,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
+                                fontSize: 12.5,
+                                height: 1.3,
+                                fontWeight: FontWeight.w600,
                                 color: Color(0xFF1F2D25),
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(
-                              Icons.calendar_month_outlined,
-                              size: 14,
-                              color: LandingColors.primary,
-                            ),
-                            const SizedBox(width: 5),
-                            Expanded(
-                              child: Text(
-                                technician.specialty,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  height: 1.3,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF1F2D25),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final tag in technician.tags)
-                              _TagChip(label: tag),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          technician.description,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            height: 1.4,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF1F2D25),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final tag in technician.tags)
+                            _TagChip(label: tag),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        technician.description,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          fontWeight: FontWeight.w500,
+                          color: Color(0xFF1F2D25),
                         ),
-                        const Spacer(),
-                      ],
-                    ),
+                      ),
+                      const Spacer(),
+                    ],
                   ),
                 ),
-                // Bottom accent bar - green line at the bottom of the card
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: _hover || technician.selected
-                        ? LandingColors.primary
-                        : const Color(0xFFD5E8DA),
-                    borderRadius: const BorderRadius.only(
-                      bottomLeft: Radius.circular(16),
-                      bottomRight: Radius.circular(16),
-                    ),
+              ),
+              // Bottom accent bar - green line at the bottom of the card
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _hover || technician.selected
+                      ? LandingColors.primary
+                      : const Color(0xFFD5E8DA),
+                  borderRadius: const BorderRadius.only(
+                    bottomLeft: Radius.circular(16),
+                    bottomRight: Radius.circular(16),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

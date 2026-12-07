@@ -63,7 +63,6 @@ class Permissions {
       Routes.techniciansList,
       Routes.assignTasks,
       Routes.ticketQueue,
-      Routes.technicianPerformance,
     ],
     UserRole.technician: [
       Routes.tasks,
@@ -189,8 +188,7 @@ class Permissions {
 
   static bool canViewTechnicianPerformance(UserRole role) =>
       role == UserRole.superAdmin ||
-      role == UserRole.manager ||
-      role == UserRole.seniorTechnician;
+      role == UserRole.manager;
 
   /// Client-side roles get a read-only experience on service operations: they
   /// can view and confirm/rate, but not run the maintenance workflow.

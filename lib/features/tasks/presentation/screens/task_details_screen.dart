@@ -126,6 +126,10 @@ class TaskDetailsScreen extends ConsumerWidget {
     final mob = hasCompany
         ? (companyContact?.phone ?? '')
         : (clientUser?.phone ?? mobile ?? task?.clientPhone ?? '');
+    final raisedByName = task?.raisedByName ?? '';
+    final raisedByPhone = task?.raisedByPhone ?? '';
+    final acceptedByName = task?.acceptedByName;
+    final acceptedByPhone = task?.acceptedByPhone;
     final tech =
         technician ?? (task != null && task.hasAssignee ? task.assignee : '');
     final resolvedTech = techUser?.name ?? tech;
@@ -143,6 +147,30 @@ class TaskDetailsScreen extends ConsumerWidget {
 
     final user = ref.watch(currentUserProvider);
     final role = user?.role ?? UserRole.client;
+    // Access control: technicians may only open tasks they own or unassigned
+    // open tasks. Block direct navigation to other technicians' tasks.
+    if (task != null &&
+        role.isTechnicianLevel &&
+        !task.visibleToTechnician(user?.backendId ?? 0)) {
+      return Scaffold(
+        backgroundColor: Colors.white,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_outline, size: 48, color: Colors.grey),
+              const SizedBox(height: 12),
+              const Text('You do not have access to this task.'),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('Go back'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final actions =
         task == null ? const <TaskButton>[] : taskDetailButtonsFor(task, user);
     final canEdit = taskMenuFor(role).contains(TaskMenuItem.edit);
@@ -223,6 +251,10 @@ class TaskDetailsScreen extends ConsumerWidget {
         if (task != null && actions.isNotEmpty) ...[
           const SizedBox(height: kIsWeb ? 14 : 20),
           _buildActionsCard(context, ref, task, actions),
+        ],
+        if (task != null && task.isDeleted) ...[
+          SizedBox(height: kIsWeb ? 14 : 20),
+          _buildDeletionInfoCard(task),
         ],
         if (task != null && task.taskId > 0) ...[
           const SizedBox(height: kIsWeb ? 14 : 20),
@@ -624,6 +656,97 @@ class TaskDetailsScreen extends ConsumerWidget {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildDeletionInfoCard(TaskItem task) {
+    final deletedBy = task.source?.deletedByName ?? 'Unknown';
+    final deletedAt = task.source?.deletedAt;
+    final reason = task.source?.deleteReason;
+    String fmt(DateTime? d) {
+      if (d == null) return 'Not Available';
+      final l = d.toLocal();
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${two(l.day)}-${two(l.month)}-${l.year} '
+          '${two(l.hour)}:${two(l.minute)}';
+    }
+
+    Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 140,
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF4B5A50),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  value,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 12.5,
+                    color: Color(0xFF14201A),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8E3)),
+        boxShadow: const [
+          BoxShadow(color: Color(0x0F000000), blurRadius: 12, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD32F2F).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.delete_outline, color: Color(0xFFD32F2F), size: 22),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Deletion Information',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF14201A),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          row('Deleted By', deletedBy),
+          row('Deleted Date & Time', fmt(deletedAt)),
+          row('Deletion Reason',
+              (reason == null || reason.trim().isEmpty) ? 'Not Available' : reason),
+        ],
+      ),
     );
   }
 

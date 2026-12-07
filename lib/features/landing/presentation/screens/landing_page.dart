@@ -76,7 +76,6 @@ class _LandingPageState extends State<LandingPage> {
                       onBookRepair: () => showBookRepairDialog(context),
                       onSignIn: () => showWebLoginPopup(context),
                       onGetEstimate: () => showGetEstimateDialog(context),
-                      onSearch: () => _scrollTo(_faqKey),
                     ),
                   ),
                   KeyedSubtree(

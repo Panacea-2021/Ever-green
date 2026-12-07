@@ -239,11 +239,11 @@ void main() {
       expect(UserRole.values.length, 7);
     });
 
-    test('Senior Technician can assign tasks and view performance', () {
+    test('Senior Technician can assign tasks but not view performance', () {
       expect(Permissions.canAssignTasks(UserRole.seniorTechnician), isTrue);
       expect(
         Permissions.canViewTechnicianPerformance(UserRole.seniorTechnician),
-        isTrue,
+        isFalse,
       );
     });
 
@@ -266,7 +266,7 @@ void main() {
           UserRole.seniorTechnician,
           Routes.technicianPerformance,
         ),
-        isTrue,
+        isFalse,
       );
       expect(
         Permissions.canAccessRoute(

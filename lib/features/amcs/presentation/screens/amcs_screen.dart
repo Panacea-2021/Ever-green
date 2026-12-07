@@ -742,7 +742,9 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                 width: 70,
                 height: 25,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEBF0EA),
+                  color: company.isActive
+                      ? const Color(0xFFEBF0EA)
+                      : const Color(0xFFFDECEC),
                   borderRadius: BorderRadius.circular(48),
                 ),
                 child: Row(
@@ -751,19 +753,23 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                     Container(
                       width: 6,
                       height: 6,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF125420),
+                      decoration: BoxDecoration(
+                        color: company.isActive
+                            ? const Color(0xFF125420)
+                            : const Color(0xFFC62828),
                         shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 4),
                     Text(
                       company.isActive ? 'Active' : 'Inactive',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF125420),
+                        color: company.isActive
+                            ? const Color(0xFF125420)
+                            : const Color(0xFFC62828),
                       ),
                     ),
                   ],

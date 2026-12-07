@@ -212,34 +212,6 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(28, 20, 28, 0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color:
-                            noEngineer > 0 ? const Color(0xFF6B7280) : _green,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        '$noEngineer unassigned',
-                        style: const TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
               const SizedBox(height: 16),
               if (_tab == QueueTab.unassigned && overdueOpen > 0)
                 Padding(

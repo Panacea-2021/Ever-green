@@ -29,14 +29,18 @@ class SvcAssets {
   static const String emergency = 'assets/images/home_banner.png';
   static const String installation = 'assets/images/landing/why_kitchen.png';
   static const String cleaning = 'assets/images/landing/tech_meera.png';
-  static const String upgrades = 'assets/images/landing/range.png';
+  static const String upgrades =
+      'assets/images/landing/equipment_upgrades_coffee_machine.png';
   static const String consultation = 'assets/images/landing/review_photo_1.png';
   static const String amc = 'assets/images/landing/tech_arjun.png';
 
-  static const String cooking = 'assets/images/landing/range.png';
-  static const String refrigeration = 'assets/images/landing/fridge.png';
+  static const String cooking =
+      'assets/images/landing/equipment_we_service_01.webp';
+  static const String refrigeration =
+      'assets/images/landing/equipment_we_service_02.webp';
   static const String dishwashing = 'assets/images/equip_fridge.png';
-  static const String foodPrep = 'assets/images/landing/mixer.png';
+  static const String foodPrep =
+      'assets/images/landing/food_prep_stand_mixer.png';
   static const String ventilation = 'assets/images/login_bg.png';
 
   static const String itCampus = 'assets/images/company_header_bg.png';
@@ -65,6 +69,9 @@ class SvcAssets {
     'assets/images/landing/range.png',
     'assets/images/landing/fridge.png',
     'assets/images/landing/mixer.png',
+    'assets/images/landing/equipment_we_service_01.webp',
+    'assets/images/landing/equipment_we_service_02.webp',
+    'assets/images/landing/equipment_we_service_03.webp',
   };
 
   /// Crop focus per photo so faces and the work being done stay in frame.
