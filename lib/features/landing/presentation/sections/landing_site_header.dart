@@ -20,7 +20,6 @@ class LandingSiteHeader extends ConsumerWidget {
     this.onPrivacy,
     this.onBookRepair,
     this.onSignIn,
-    this.onSearch,
     this.activeNav,
   });
 
@@ -33,7 +32,6 @@ class LandingSiteHeader extends ConsumerWidget {
   final VoidCallback? onPrivacy;
   final VoidCallback? onBookRepair;
   final VoidCallback? onSignIn;
-  final VoidCallback? onSearch;
   final String? activeNav;
 
   @override
@@ -82,7 +80,6 @@ class LandingSiteHeader extends ConsumerWidget {
                     onSignIn: onSignIn,
                     isAuthenticated: isAuthenticated,
                     onDashboard: onDashboard,
-                    onSearch: onSearch,
                     activeNav: activeNav,
                   ),
           ),
@@ -106,7 +103,6 @@ class _DesktopBar extends StatelessWidget {
     this.onSignIn,
     required this.isAuthenticated,
     required this.onDashboard,
-    this.onSearch,
     this.activeNav,
   });
 
@@ -122,7 +118,6 @@ class _DesktopBar extends StatelessWidget {
   final VoidCallback? onSignIn;
   final bool isAuthenticated;
   final VoidCallback onDashboard;
-  final VoidCallback? onSearch;
   final String? activeNav;
 
   @override
@@ -195,11 +190,6 @@ class _DesktopBar extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _IconCircleButton(
-                icon: Icons.search,
-                onTap: onSearch,
-              ),
-              const SizedBox(width: 8),
               _HeaderCta(
                 label: 'Book a repair',
                 filled: true,
@@ -450,43 +440,6 @@ class _NavLinkState extends State<_NavLink> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _IconCircleButton extends StatefulWidget {
-  const _IconCircleButton({required this.icon, this.onTap});
-
-  final IconData icon;
-  final VoidCallback? onTap;
-
-  @override
-  State<_IconCircleButton> createState() => _IconCircleButtonState();
-}
-
-class _IconCircleButtonState extends State<_IconCircleButton> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      cursor:
-          widget.onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: _hover ? const Color(0xFFE8EDE6) : Colors.transparent,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(widget.icon, size: 20, color: LandingColors.textDark),
         ),
       ),
     );

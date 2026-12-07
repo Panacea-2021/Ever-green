@@ -11,10 +11,15 @@ import '../widgets/book_repair_dialog.dart';
 
 enum WebsiteInfoKind { industries, about, howItWorks }
 
-class WebsiteInfoPage extends StatelessWidget {
-  const WebsiteInfoPage({super.key, required this.kind});
+class WebsiteInfoPage extends StatefulWidget {
+  const WebsiteInfoPage({
+    super.key,
+    required this.kind,
+    this.initialSection,
+  });
 
   final WebsiteInfoKind kind;
+  final String? initialSection;
 
   String get _activeNav => switch (kind) {
         WebsiteInfoKind.industries => 'Industries',
@@ -58,9 +63,65 @@ class WebsiteInfoPage extends StatelessWidget {
         WebsiteInfoKind.howItWorks => SvcAssets.hero,
       };
 
-  Widget get _content => switch (kind) {
-        WebsiteInfoKind.industries =>
-          const IndustriesSection(lightBackground: true),
+  @override
+  State<WebsiteInfoPage> createState() => _WebsiteInfoPageState();
+}
+
+class _WebsiteInfoPageState extends State<WebsiteInfoPage> {
+  static const _industryTitlesBySection = {
+    Routes.industriesItCampusesSection: 'IT Campuses',
+    Routes.industriesCorporateCafeteriasSection: 'Corporate Cafeterias',
+    Routes.industriesHostelsUniversitiesSection: 'Hostels & Universities',
+    Routes.industriesHotelsResortsSection: 'Hotels & Resorts',
+    Routes.industriesHospitalsSection: 'Hospitals',
+  };
+
+  final Map<String, GlobalKey> _industryItemKeys = {
+    'IT Campuses': GlobalKey(),
+    'Corporate Cafeterias': GlobalKey(),
+    'Hostels & Universities': GlobalKey(),
+    'Hotels & Resorts': GlobalKey(),
+    'Hospitals': GlobalKey(),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollToInitialSection();
+  }
+
+  @override
+  void didUpdateWidget(covariant WebsiteInfoPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.kind != widget.kind ||
+        oldWidget.initialSection != widget.initialSection) {
+      _scrollToInitialSection();
+    }
+  }
+
+  void _scrollToInitialSection() {
+    if (widget.kind != WebsiteInfoKind.industries) return;
+    final title = _industryTitlesBySection[widget.initialSection];
+    final key = title == null ? null : _industryItemKeys[title];
+    if (key == null) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = key.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 500),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  Widget get _content => switch (widget.kind) {
+        WebsiteInfoKind.industries => IndustriesSection(
+            lightBackground: true,
+            itemKeys: _industryItemKeys,
+          ),
         WebsiteInfoKind.about => const WhyChooseSection(),
         WebsiteInfoKind.howItWorks => const ProcessSection(),
       };
@@ -88,8 +149,7 @@ class WebsiteInfoPage extends StatelessWidget {
             onPrivacy: () => go(Routes.privacy),
             onBookRepair: () => showBookRepairDialog(context),
             onSignIn: () => showWebLoginPopup(context),
-            onSearch: () => context.go(Routes.home, extra: 'search'),
-            activeNav: _activeNav,
+            activeNav: widget._activeNav,
           ),
           Expanded(
             child: SingleChildScrollView(
@@ -97,11 +157,11 @@ class WebsiteInfoPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _InfoHeroCard(
-                    eyebrow: _eyebrow,
-                    title: _title,
-                    description: _description,
-                    icon: _icon,
-                    image: _heroImage,
+                    eyebrow: widget._eyebrow,
+                    title: widget._title,
+                    description: widget._description,
+                    icon: widget._icon,
+                    image: widget._heroImage,
                   ),
                   _content,
                   ServicesCtaSection(
