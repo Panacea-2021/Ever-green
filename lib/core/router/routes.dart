@@ -47,6 +47,7 @@ abstract class Routes {
   // Users routes
   static const String usersList = '/users-list';
   static const String addUser = '/add-user';
+  static const String selectAmc = '/select-amc';
 
   // Technicians routes
   static const String techniciansList = '/technicians-list';
@@ -54,6 +55,7 @@ abstract class Routes {
 
   // Verified Equipments route
   static const String verifiedEquipments = '/verified-equipments';
+  static const String equipmentList = '/equipment-list';
 
   // Issue (service) types used when raising tickets — admins only
   static const String issueTypes = '/issue-types';
@@ -90,6 +92,12 @@ abstract class Routes {
 
   // Reports & Analytics center
   static const String reports = '/reports';
+
+  // Enquiries (customer repair bookings) - web only
+  static const String enquiries = '/enquiries';
+
+  // Admin management (roles, permissions, user access)
+  static const String admin = '/admin';
 
   // Unauthorized / access-denied fallback
   static const String unauthorized = '/unauthorized';

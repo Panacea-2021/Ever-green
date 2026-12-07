@@ -44,11 +44,15 @@ class TaskBoardScreen extends ConsumerStatefulWidget {
   /// modules). Null keeps the default role-based board.
   final TaskBoardScope? scope;
 
+  /// Optional title override (e.g. "Task History" when opened from Profile).
+  final String? titleOverride;
+
   const TaskBoardScreen({
     super.key,
     this.isRootTab = false,
     this.initialStatus,
     this.scope,
+    this.titleOverride,
   });
 
   @override
@@ -58,7 +62,21 @@ class TaskBoardScreen extends ConsumerStatefulWidget {
 class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   static const Color _green = Color(0xFF106220);
   String _query = '';
-  late TaskStatus? _statusFilter = widget.initialStatus;
+  TaskStatus? _statusFilter;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  @override
+  void initState() {
+    super.initState();
+    _statusFilter = widget.initialStatus;
+  }
+
+  @override
+  void didUpdateWidget(covariant TaskBoardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialStatus != widget.initialStatus) {
+      _statusFilter = widget.initialStatus;
+    }
+  }
 
   /// The "Deleted" chip (Super Admin / Manager) lists soft-deleted tickets.
   bool _deletedTab = false;
@@ -143,24 +161,37 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
             : _statusChips.firstWhere((c) => c.$2 == _statusFilter).$1;
     final selectedCount = counts[selectedLabel];
 
-    final title = widget.scope == TaskBoardScope.assignedToMe
-        ? 'My Tasks'
-        : widget.scope == TaskBoardScope.raisedByMe
-            ? 'My Service Tasks'
-            : role.isTechnicianLevel && role != UserRole.seniorTechnician
-                ? 'My Tasks'
-                : role.isClientSide
-                    ? 'My Service Tasks'
-                    : role == UserRole.seniorTechnician
-                        ? 'Team Tasks'
-                        : 'Task Board';
+    final title = widget.titleOverride ??
+        (widget.scope == TaskBoardScope.assignedToMe
+            ? 'My Tasks'
+            : widget.scope == TaskBoardScope.raisedByMe
+                ? 'My Service Tasks'
+                : role.isTechnicianLevel && role != UserRole.seniorTechnician
+                    ? 'My Tasks'
+                    : role.isClientSide
+                        ? 'My Service Tasks'
+                        : role == UserRole.seniorTechnician
+                            ? 'Team Tasks'
+                            : 'Task Board');
 
     if (kIsWeb) {
       final searched = scoped.where((t) => t.matchesQuery(_query)).toList();
       return _webBuild(title, searched, visible, role, all, async);
     }
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final state = _scaffoldKey.currentState;
+        if (state != null && state.isDrawerOpen) {
+          state.closeDrawer();
+          return;
+        }
+        context.go(Routes.home);
+      },
+      child: Scaffold(
+      key: _scaffoldKey,
       backgroundColor: Colors.white,
       drawer: widget.isRootTab ? const AppDrawer() : null,
       body: Stack(
@@ -217,7 +248,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
           ),
         ],
       ),
-    );
+    ),);
   }
 
   static const _webFilters = <(String, TaskStatus?, IconData, Color)>[
@@ -277,6 +308,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   Widget _webHeader(String title, int count, UserRole role) {
     final canCreate = Permissions.canRaiseTasks(role);
     return Container(
+      key: const ValueKey('task-board-web-header'),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
@@ -372,9 +404,8 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                   ],
                 );
                 final tools = Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(width: 300, child: _webSearch()),
+                    Expanded(child: _webSearch()),
                     if (canCreate) ...[
                       const SizedBox(width: 12),
                       _addPill(),
@@ -384,14 +415,21 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                 if (c.maxWidth < 760) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [heading, const SizedBox(height: 14), tools],
+                    children: [
+                      heading,
+                      const SizedBox(height: 14),
+                      SizedBox(width: double.infinity, child: tools),
+                    ],
                   );
                 }
                 return Row(
                   children: [
                     Expanded(child: heading),
                     const SizedBox(width: 16),
-                    tools,
+                    SizedBox(
+                      width: canCreate ? 400 : 300,
+                      child: tools,
+                    ),
                   ],
                 );
               },
@@ -582,7 +620,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
             builder: (ctx) => widget.isRootTab
                 ? CustomMenuIcon(onTap: () => Scaffold.of(ctx).openDrawer())
                 : GestureDetector(
-                    onTap: () => context.pop(),
+                    onTap: () => context.go(Routes.home),
                     child: Container(
                       width: 42,
                       height: 42,

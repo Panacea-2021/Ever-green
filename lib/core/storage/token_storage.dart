@@ -18,6 +18,8 @@ class TokenStorage {
   static const _accessTokenKey = 'access_token';
   static const _sessionUserKey = 'session_user';
   static const _deviceIdKey = 'device_id';
+  static const _permissionsKey = 'user_permissions';
+  static const _rolesKey = 'user_roles';
 
   final FlutterSecureStorage _storage;
   final _sessionExpired = StreamController<void>.broadcast();
@@ -72,7 +74,45 @@ class TokenStorage {
     await Future.wait([
       _storage.delete(key: _accessTokenKey),
       _storage.delete(key: _sessionUserKey),
+      _storage.delete(key: _permissionsKey),
+      _storage.delete(key: _rolesKey),
     ]);
+  }
+
+  // ============================================
+  // PERMISSIONS STORAGE
+  // ============================================
+
+  /// Save user permissions from login response
+  Future<void> savePermissions(List<String> permissions) =>
+      _storage.write(key: _permissionsKey, value: jsonEncode(permissions));
+
+  /// Get cached permissions
+  Future<List<String>> getPermissions() async {
+    final raw = await _storage.read(key: _permissionsKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list.map((p) => p.toString()).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Save user roles from login response
+  Future<void> saveRoles(List<dynamic> roles) =>
+      _storage.write(key: _rolesKey, value: jsonEncode(roles));
+
+  /// Get cached roles
+  Future<List<Map<String, dynamic>>> getRoles() async {
+    final raw = await _storage.read(key: _rolesKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return [];
+    }
   }
 
   Future<void> expireSession() async {

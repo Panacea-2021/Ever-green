@@ -66,10 +66,19 @@ class DateRange {
   }
 
   String get summary {
-    String fmt(DateTime d) =>
-        '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+    // User-friendly format: "25 Nov 2026 - 30 Nov 2026" or "25 Nov - 30 Nov 2026" if same year
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    String fmt(DateTime d, {bool includeYear = true}) {
+      final day = d.day.toString();
+      final month = months[d.month - 1];
+      return includeYear ? '$day $month ${d.year}' : '$day $month';
+    }
     if (preset != RangePreset.custom) return preset.label;
-    return '${fmt(start)} – ${fmt(end)}';
+    // If same year, only show year once at the end
+    if (start.year == end.year) {
+      return '${fmt(start, includeYear: false)} - ${fmt(end)}';
+    }
+    return '${fmt(start)} - ${fmt(end)}';
   }
 
   @override

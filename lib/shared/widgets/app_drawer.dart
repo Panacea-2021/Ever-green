@@ -25,7 +25,7 @@ final drawerUsersCountProvider = FutureProvider.autoDispose<int?>((ref) async {
       return (await ref.watch(userStatsProvider.future)).total;
     }
     if (role == UserRole.clientAdmin) {
-      return (await ref.watch(evergreenRepositoryProvider).getUsers()).length;
+      return (await ref.watch(evergreenRepositoryProvider).getUsers(accessLevel: 'client')).length;
     }
   } catch (_) {
     // Badge is informational; hide it when the count can't be loaded.
@@ -129,6 +129,17 @@ class AppDrawer extends ConsumerWidget {
                               context.go(Routes.amcs);
                             },
                           ),
+                        if (Permissions.canAccessEquipmentList(role))
+                          _buildMenuItem(
+                            context,
+                            icon: Icons.precision_manufacturing_outlined,
+                            title: 'Equipment List',
+                            isSelected: location == Routes.equipmentList,
+                            onTap: () {
+                              Navigator.pop(context);
+                              context.go(Routes.equipmentList);
+                            },
+                          ),
                         _buildMenuItem(
                           context,
                           svgIcon: 'assets/images/menu_tasks_list.svg',
@@ -174,6 +185,16 @@ class AppDrawer extends ConsumerWidget {
                           onTap: () {
                             Navigator.pop(context);
                             context.push(Routes.globalSearch);
+                          },
+                        ),
+                        _buildMenuItem(
+                          context,
+                          icon: Icons.campaign_outlined,
+                          title: 'Announcements',
+                          isSelected: location == Routes.announcements,
+                          onTap: () {
+                            Navigator.pop(context);
+                            context.push(Routes.announcements);
                           },
                         ),
                         if (Permissions.canRaiseTasks(role))
@@ -335,6 +356,18 @@ class AppDrawer extends ConsumerWidget {
                             onTap: () {
                               Navigator.pop(context);
                               context.push(Routes.auditLog);
+                            },
+                          ),
+                        // Admin management (Super Admin and Admin only)
+                        if (role == UserRole.superAdmin || role == UserRole.manager)
+                          _buildMenuItem(
+                            context,
+                            icon: Icons.admin_panel_settings,
+                            title: 'Admin Management',
+                            isSelected: location == Routes.admin,
+                            onTap: () {
+                              Navigator.pop(context);
+                              context.push(Routes.admin);
                             },
                           ),
                         if (Permissions.showChangePasswordInDrawer(role))

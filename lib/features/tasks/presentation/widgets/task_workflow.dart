@@ -29,12 +29,14 @@ enum TaskAction {
   priority('Priority', Icons.flag_outlined),
   status('Status', Icons.sync_alt_rounded),
   escalate('Escalate', Icons.trending_up_rounded),
+  deescalate('De-escalate', Icons.trending_down_rounded),
   accept('Accept', Icons.task_alt_rounded),
   addScreenshot('Add Screenshot', Icons.add_a_photo_outlined),
   complete('Complete Work', Icons.done_all_rounded),
   hold('Hold', Icons.pause_rounded),
   startWork('Start Work', Icons.play_arrow_rounded),
   rate('Confirm & Rate', Icons.star_rounded),
+  confirmWork('Confirm Work', Icons.verified_outlined),
   markCompleted('Mark Completed', Icons.done_rounded),
   closeTask('Close Task', Icons.lock_outline_rounded),
   delete('Delete', Icons.delete_outline);
@@ -81,17 +83,25 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
     add(TaskAction.reject, TaskButtonKind.danger);
   }
 
-  if (isSuperAdmin || (isManagerial && !t.isClosed)) {
-    if (t.hasAssignee) {
-      add(TaskAction.reassign);
-      add(TaskAction.unassign);
-    } else {
-      add(TaskAction.assign, TaskButtonKind.filled);
+  if (isSuperAdmin || isManagerial) {
+    if (!t.isClosed) {
+      if (t.hasAssignee) {
+        add(TaskAction.reassign);
+        add(TaskAction.unassign);
+      } else {
+        add(TaskAction.assign, TaskButtonKind.filled);
+      }
     }
-    add(TaskAction.priority);
-    add(TaskAction.status);
-    if (!t.escalated && t.isOverdue() && !t.isClosed) {
+    // Priority and Change Status are hidden for closed tickets (all roles).
+    if (!t.isClosed) {
+      add(TaskAction.priority);
+      add(TaskAction.status);
+    }
+    if (!t.escalated && !t.isClosed) {
       add(TaskAction.escalate, TaskButtonKind.danger);
+    }
+    if (t.escalated && !t.isClosed) {
+      add(TaskAction.deescalate, TaskButtonKind.danger);
     }
   }
 
@@ -118,15 +128,34 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
       t.rating == null;
   if (rates) add(TaskAction.rate, TaskButtonKind.filled);
 
+  // "Confirm Work" action for Super Admin, Manager, or Client Admin
+  // when task is in "completed" state (work done, awaiting confirmation)
+  if (canConfirmWork(t, role)) {
+    add(TaskAction.confirmWork, TaskButtonKind.filled);
+  }
+
   if (canFinishTask(t, role)) {
     if (t.serviceStatus != ServiceStatus.completed) {
       add(TaskAction.markCompleted);
     }
     // Confirm & Rate already closes the ticket for client-side roles.
-    if (!rates) add(TaskAction.closeTask, TaskButtonKind.filled);
+    // Also skip closeTask if confirmWork is available (they serve same purpose)
+    if (!rates && !canConfirmWork(t, role)) add(TaskAction.closeTask, TaskButtonKind.filled);
   }
 
   return buttons;
+}
+
+/// Super Admin, Manager, or Client Admin can confirm work when a task is
+/// in the "completed" state (work done by technician, awaiting confirmation).
+/// This moves the task from completed -> closed/confirmed.
+bool canConfirmWork(TaskItem t, UserRole role) {
+  // Only available when task is in "completed" state (work done, awaiting confirmation)
+  if (t.serviceStatus != ServiceStatus.completed) return false;
+  // Only Super Admin, Manager, or Client Admin can confirm
+  return role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin;
 }
 
 /// Super Admin, Manager, POC and Client Admin may mark a ticket completed or
@@ -145,18 +174,24 @@ Future<String?> askTaskFinishNote(
   BuildContext context,
   TaskItem t, {
   required bool closing,
+  bool requireNote = false,
 }) {
   return showDialog<String>(
     context: context,
-    builder: (_) => _FinishTaskDialog(task: t, closing: closing),
+    builder: (_) => _FinishTaskDialog(task: t, closing: closing, requireNote: requireNote),
   );
 }
 
 class _FinishTaskDialog extends StatefulWidget {
-  const _FinishTaskDialog({required this.task, required this.closing});
+  const _FinishTaskDialog({
+    required this.task,
+    required this.closing,
+    this.requireNote = false,
+  });
 
   final TaskItem task;
   final bool closing;
+  final bool requireNote;
 
   @override
   State<_FinishTaskDialog> createState() => _FinishTaskDialogState();
@@ -202,8 +237,9 @@ class _FinishTaskDialogState extends State<_FinishTaskDialog> {
             maxLines: 3,
             maxLength: 300,
             textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: 'Note (optional)',
+              labelText: widget.requireNote ? 'Note (required)' : 'Note (optional)',
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -217,7 +253,9 @@ class _FinishTaskDialogState extends State<_FinishTaskDialog> {
           TaskDialogButton.cancel(onPressed: () => Navigator.pop(context)),
           TaskDialogButton(
             label: verb,
-            onPressed: () => Navigator.pop(context, _note.text.trim()),
+            onPressed: (widget.requireNote && _note.text.trim().isEmpty)
+                ? null
+                : () => Navigator.pop(context, _note.text.trim()),
           ),
         ]),
       ],
@@ -270,8 +308,8 @@ bool canToggleTaskPriority(TaskItem t, UserRole role) {
 
 /// Whether the board card shows Assign / Reassign for [role].
 bool canAssignFromCard(TaskItem t, UserRole role) {
-  if (role == UserRole.superAdmin) return true;
   if (t.isClosed) return false;
+  if (role == UserRole.superAdmin) return true;
   return role == UserRole.manager || role == UserRole.seniorTechnician;
 }
 
@@ -297,7 +335,10 @@ Future<bool> runTaskAction(
     await action();
     navigator.pop();
     messenger.showSnackBar(
-      SnackBar(content: Text(success), backgroundColor: _green),
+      SnackBar(
+        content: Text(success, style: const TextStyle(color: Colors.white)),
+        backgroundColor: _green,
+      ),
     );
     return true;
   } catch (e) {

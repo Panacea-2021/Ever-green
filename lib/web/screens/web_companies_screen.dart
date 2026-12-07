@@ -12,6 +12,7 @@ import '../../features/amcs/presentation/widgets/amc_async_states.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
+import '../widgets/web_side_nav.dart' show WebSideNav;
 import '../widgets/web_table.dart';
 
 enum _TypeFilter {
@@ -19,7 +20,8 @@ enum _TypeFilter {
   cAmc('C-AMC'),
   ncAmc('NC-AMC'),
   nonAmc('Non AMC'),
-  regular('Regular');
+  regular('Regular'),
+  inactive('Inactive');
 
   const _TypeFilter(this.label);
   final String label;
@@ -30,6 +32,7 @@ enum _TypeFilter {
         _TypeFilter.ncAmc => Icons.handshake_outlined,
         _TypeFilter.nonAmc => Icons.build_circle_outlined,
         _TypeFilter.regular => Icons.storefront_outlined,
+        _TypeFilter.inactive => Icons.block_outlined,
       };
 
   Color get color => switch (this) {
@@ -38,6 +41,7 @@ enum _TypeFilter {
         _TypeFilter.ncAmc => const Color(0xFF0F766E),
         _TypeFilter.nonAmc => const Color(0xFFB7791F),
         _TypeFilter.regular => const Color(0xFF7B4FB0),
+        _TypeFilter.inactive => const Color(0xFF8A8A8A),
       };
 
   bool matches(Company c) => switch (this) {
@@ -46,6 +50,7 @@ enum _TypeFilter {
         _TypeFilter.ncAmc => c.isAmc && c.amcType == AmcType.ncAmc,
         _TypeFilter.nonAmc => c.serviceType == CompanyServiceType.nonAmc,
         _TypeFilter.regular => c.serviceType == CompanyServiceType.regular,
+        _TypeFilter.inactive => !c.isActive,
       };
 }
 
@@ -64,15 +69,12 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
   static const Color _danger = Color(0xFFD32F2F);
 
   _TypeFilter _typeFilter = _TypeFilter.all;
+  final ScrollController _filterScrollController = ScrollController();
 
-  @override
-  void initState() {
-    super.initState();
-    ref.invalidate(companiesProvider);
+  List<Company> _visible(List<Company> companies) {
+    final seen = <int>{};
+    return companies.where((c) => seen.add(c.id) && _typeFilter.matches(c)).toList();
   }
-
-  List<Company> _visible(List<Company> companies) =>
-      companies.where(_typeFilter.matches).toList();
 
   @override
   Widget build(BuildContext context) {
@@ -140,13 +142,20 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
 
   Widget _toolbar(List<Company> all) {
     return WebFilterTiles(
+      unselectedColor: const Color(0xFFE8F5E9),
+      selectedColor: _green,
+      compact: true,
+      minTileWidth: 150,
+      scrollController: _filterScrollController,
       options: [
         for (final type in _TypeFilter.values)
           WebFilterOption(
             label: type.label,
             icon: type.icon,
             color: type.color,
-            count: all.isEmpty ? null : all.where(type.matches).length,
+            count: all.isEmpty
+                ? null
+                : all.where((c) => type.matches(c)).map((c) => c.id).toSet().length,
             selected: _typeFilter == type,
             onTap: () => setState(() => _typeFilter = type),
           ),
@@ -168,7 +177,7 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
           const WebColumn('Company', flex: 5),
           const WebColumn('GST', flex: 3),
           const WebColumn('Service', flex: 3),
-          const WebColumn('POC', flex: 3),
+          const WebColumn('Company Manager', flex: 5),
           const WebColumn('Company Email', flex: 4),
           const WebColumn('Contract', flex: 3),
           const WebColumn('Status', flex: 2),
@@ -179,17 +188,19 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
           for (final c in companies)
             [
               _CompanyCell(company: c),
-              WebCellText(c.gstNumber ?? ''),
+              Tooltip(
+                message: (c.gstNumber ?? '').isEmpty ? '-' : c.gstNumber!,
+                waitDuration: const Duration(milliseconds: 200),
+                child: WebCellText(c.gstNumber ?? ''),
+              ),
               _ServiceCell(label: c.serviceLabel),
               WebCellText(
-                c.poc?.name ?? '',
-                subtitle: [
-                  c.poc?.phone,
-                  c.pocEmail,
-                ]
-                    .whereType<String>()
-                    .where((value) => value.isNotEmpty)
-                    .join(' · '),
+                (c.managerName.isNotEmpty)
+                    ? c.managerName
+                    : (c.poc != null && c.poc!.name.isNotEmpty ? c.poc!.name : ''),
+                subtitle: (c.managerPhone.isNotEmpty
+                        ? c.managerPhone
+                        : (c.poc?.phone ?? '')),
               ),
               WebCellText(c.email),
               _contractCell(c),
@@ -226,12 +237,18 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
     return LayoutBuilder(
       builder: (context, c) {
         const gap = 18.0;
-        final cols = c.maxWidth >= 1150
+        final viewportWidth = MediaQuery.sizeOf(context).width;
+        final width = c.hasBoundedWidth
+            ? c.maxWidth
+            : (viewportWidth - WebSideNav.widthFor(viewportWidth) - 56)
+                .clamp(0.0, viewportWidth)
+                .toDouble();
+        final cols = width >= 1150
             ? 3
-            : c.maxWidth >= 720
+            : width >= 720
                 ? 2
                 : 1;
-        final w = (c.maxWidth - gap * (cols - 1)) / cols;
+        final w = (width - gap * (cols - 1)) / cols;
         return Wrap(
           spacing: gap,
           runSpacing: gap,

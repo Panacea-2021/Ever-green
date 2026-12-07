@@ -13,11 +13,12 @@ import '../../../../shared/widgets/app_drawer.dart';
 import '../../../../shared/widgets/custom_menu_icon.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../amcs/data/amc_provider.dart';
-import '../../../amcs/domain/models/amc_contract.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../notifications/data/notifications_provider.dart';
 import '../../../tasks/data/task_provider.dart';
+import '../../../tasks/domain/models/task_item.dart' as ti;
 import '../../data/analytics_history_provider.dart';
 import '../../data/analytics_provider.dart';
 import '../../data/dashboard_repository.dart';
@@ -119,7 +120,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ],
 
                     _sectionHeader(
-                        showOrgOverview ? 'Task Status' : 'My Task Status',),
+                      showOrgOverview ? 'Task Status' : 'My Task Status',
+                    ),
                     const SizedBox(height: 4),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -247,7 +249,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   VoidCallback? _openTasks([TaskStatus? status]) {
     final role = ref.watch(currentUserRoleProvider);
     if (!Permissions.canAccessRoute(role, Routes.tasks)) return null;
-    return () => context.go(Routes.tasks, extra: status);
+    ti.TaskStatus? designStatus;
+    if (status != null) {
+      switch (status) {
+        case TaskStatus.open:
+          designStatus = ti.TaskStatus.open;
+        case TaskStatus.hold:
+          designStatus = ti.TaskStatus.hold;
+        case TaskStatus.inProgress:
+          designStatus = ti.TaskStatus.inProgress;
+        case TaskStatus.completed:
+        case TaskStatus.closed:
+          designStatus = ti.TaskStatus.closed;
+      }
+    }
+    return () => context.go(Routes.tasks, extra: designStatus);
   }
 
   /// A rounded card whose ripple stays inside its corners. Not tappable (and
@@ -543,7 +559,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!Permissions.canViewOrgOverview(role)) return _buildMyTasksSummaryBar();
     final users = _userStats?.total ?? _users?.length;
     final amcs =
-        ref.watch(companiesProvider).valueOrNull?.where((c) => c.isAmc).length;
+        ref.watch(companiesProvider).valueOrNull?.length;
     final tasks = _counts?.total;
 
     return _summaryCard([
@@ -888,6 +904,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _buildOverviewGrid() {
+    final l10n = AppLocalizations.of(context);
     final stats = _userStats;
     final pocCount = stats?.clients ?? _roleCount((r) => r == UserRole.client);
     final companyManagerCount =
@@ -916,11 +933,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: _statCard(
                 icon: Icons.person_outline,
                 tint: const Color(0xFF2E8B45),
-                title: 'POC',
+                title: l10n?.poc ?? 'POC',
                 value: pocCount,
                 trend: pocTrend,
                 series: pocSeries,
-                onTap: _open(Routes.usersList, extra: {'tab': 1}),
+                onTap: _open(Routes.usersList, extra: {'tab': 4}),
               ),
             ),
             const SizedBox(width: 14),
@@ -928,11 +945,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: _statCard(
                 icon: Icons.groups_outlined,
                 tint: const Color(0xFF775DAC),
-                title: 'Company Managers',
+                title: l10n?.companyManagers ?? 'Company Managers',
                 value: companyManagerCount,
                 trend: companyManagerTrend,
                 series: companyManagerSeries,
-                onTap: _open(Routes.usersList, extra: {'tab': 0}),
+                onTap: _open(Routes.usersList, extra: {'tab': 3}),
               ),
             ),
           ],
@@ -944,11 +961,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: _statCard(
                 icon: Icons.admin_panel_settings_outlined,
                 tint: const Color(0xFF9E663B),
-                title: 'Managers',
+                title: l10n?.egManagers ?? 'EG Managers',
                 value: managerCount,
                 trend: mgrTrend,
                 series: mgrSeries,
-                onTap: _open(Routes.usersList, extra: {'tab': 3}),
+                onTap: _open(Routes.usersList, extra: {'tab': 2}),
               ),
             ),
             const SizedBox(width: 14),
@@ -956,12 +973,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: _statCard(
                 icon: Icons.build_outlined,
                 tint: const Color(0xFF5B899E),
-                title: 'Service Engineers',
+                title: l10n?.serviceEngineers ?? 'Service Engineers',
                 value: techCount,
                 trend: techTrend,
                 series: techSeries,
-                onTap: _open(Routes.techniciansList) ??
-                    _open(Routes.usersList, extra: {'tab': 2}),
+                onTap: _open(Routes.usersList, extra: {'tab': 5}),
               ),
             ),
           ],
@@ -1319,16 +1335,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 const SizedBox(width: 2),
                 Flexible(
-                  child: _fitLeft(Text(
-                    '${trend!.percent}% vs last mo',
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: deltaColor,
+                  child: _fitLeft(
+                    Text(
+                      '${trend!.percent}% vs last mo',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: deltaColor,
+                      ),
                     ),
-                  ),),
+                  ),
                 ),
               ],
             )
@@ -1758,6 +1776,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final hold = byStatus['Hold']!;
     final inProgress = byStatus['In Progress']!;
     final closed = byStatus['Closed']!;
+    final l10n = AppLocalizations.of(context);
 
     return Column(
       children: [
@@ -1766,7 +1785,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Expanded(
               child: _taskCard(
                 Icons.check_box_outlined,
-                'Open',
+                l10n?.open ?? 'Open',
                 open,
                 const Color(0xFF2E8B45),
               ),
@@ -1775,7 +1794,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Expanded(
               child: _taskCard(
                 Icons.pause_circle_outline,
-                'Hold',
+                l10n?.hold ?? 'Hold',
                 hold,
                 const Color(0xFF775DAC),
               ),
@@ -1788,7 +1807,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Expanded(
               child: _taskCard(
                 Icons.timelapse,
-                'In Progress',
+                l10n?.inProgress ?? 'In Progress',
                 inProgress,
                 const Color(0xFF9E663B),
               ),
@@ -1797,7 +1816,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Expanded(
               child: _taskCard(
                 Icons.check_circle_outline,
-                'Closed',
+                l10n?.closed ?? 'Closed',
                 closed,
                 const Color(0xFF5B899E),
               ),

@@ -355,7 +355,7 @@ class _EquipmentDetailsScreenState
             ),
           ),
 
-          // Top bar
+          // Top bar (action buttons only; title/back live in the web frame)
           Positioned(
             top: 0,
             left: 0,
@@ -366,26 +366,6 @@ class _EquipmentDetailsScreenState
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Row(
                   children: [
-                    // Back arrow
-                    GestureDetector(
-                      onTap: () => context.pop(),
-                      child: const Icon(
-                        Icons.arrow_back,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Text(
-                      'Equipment Details',
-                      style: TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                        letterSpacing: -0.6,
-                      ),
-                    ),
                     const Spacer(),
                     // Edit button (green filled circle)
                     if (canManage) ...[
@@ -516,20 +496,36 @@ class _EquipmentDetailsScreenState
           ),
           const SizedBox(height: 8),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Icon(Icons.location_on, color: _green, size: 16),
               const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  location ?? '',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: _green,
-                    letterSpacing: -0.42,
-                  ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Location / Address',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _green,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      location ?? '',
+                      softWrap: true,
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF14201A),
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -577,10 +573,10 @@ class _EquipmentDetailsScreenState
     String v(String? value) =>
         value == null || value.trim().isEmpty ? '-' : value.trim();
     final rows = <(String, String)>[
-      ('Service Type', v(e.serviceType?.name)),
+      ('Service Type', v(e.serviceType?.name ?? e.type)),
       ('Make', v(e.make)),
       ('Model', v(e.model)),
-      ('S.No', v(e.serialNumber)),
+      ('S.No', v(e.serialNumber ?? e.egSerialNumber)),
       ('Mfg.Year', v(e.manufacturerDate?.year.toString())),
       ('Maintainance Frequency', v(e.tmFrequency?.label)),
       ('EG Serial Number', v(e.egSerialNumber)),

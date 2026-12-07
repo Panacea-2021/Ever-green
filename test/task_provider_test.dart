@@ -73,7 +73,7 @@ void main() {
       final t = item(row());
       expect(t.hasAssignee, isFalse);
       expect(t.isUnassigned, isTrue);
-      expect(t.lifecycleLabel, 'Not Assigned');
+      expect(t.lifecycleLabel, 'Open');
       expect(t.priority, TaskPriority.high);
       expect(t.approval, ApprovalState.approved);
     });
@@ -164,9 +164,9 @@ void main() {
       expect(taskActionsFor(rated, user(UserRole.clientAdmin, 8)), isNot(contains(TaskAction.rate)));
     });
 
-    test('super admin keeps controls on closed tickets; managers do not', () {
+    test('closed tickets show only Service Report for all roles', () {
       final closed = item(row(status: 'closed', approval: 'confirmed', technician: tech));
-      expect(taskActionsFor(closed, user(UserRole.superAdmin, 1)), contains(TaskAction.status));
+      expect(taskActionsFor(closed, user(UserRole.superAdmin, 1)), [TaskAction.serviceReport]);
       expect(taskActionsFor(closed, user(UserRole.manager, 1)), [TaskAction.serviceReport]);
     });
 
@@ -243,7 +243,7 @@ void main() {
       expect(canAssignFromCard(open, UserRole.seniorTechnician), isTrue);
       expect(canAssignFromCard(open, UserRole.technician), isFalse);
       expect(canAssignFromCard(open, UserRole.client), isFalse);
-      expect(canAssignFromCard(closed, UserRole.superAdmin), isTrue);
+      expect(canAssignFromCard(closed, UserRole.superAdmin), isFalse);
       expect(canAssignFromCard(closed, UserRole.seniorTechnician), isFalse);
     });
 

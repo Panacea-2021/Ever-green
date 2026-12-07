@@ -220,13 +220,14 @@ void cacheFor(Ref ref, Duration duration) {
 }
 
 final companiesProvider = FutureProvider.autoDispose<List<Company>>((ref) {
-  // AMC Renewals and company pages revisit this list often; keep the last
-  // successful response warm between routes. Mutations invalidate it.
-  cacheFor(ref, const Duration(minutes: 5));
+  // Keep the result cached briefly so returning to the Dashboard shows the
+  // previously fetched companies immediately instead of refetching.
+  cacheFor(ref, listCacheDuration);
   return ref.watch(evergreenRepositoryProvider).getCompanies();
 });
 
 final tasksProvider = FutureProvider.autoDispose<List<ServiceTask>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(evergreenRepositoryProvider).getTasks();
 });
 

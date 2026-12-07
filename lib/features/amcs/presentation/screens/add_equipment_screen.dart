@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -52,6 +53,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
 
   String? _selectedYear;
   String? _selectedFrequency;
+
+  final FocusNode _yearFocus = FocusNode();
+  final FocusNode _frequencyFocus = FocusNode();
+  final GlobalKey _pmFreqKey = GlobalKey();
+  final LayerLink _pmFreqLink = LayerLink();
+  OverlayEntry? _pmFrequencyEntry;
   int? _serviceTypeId;
   String? _serviceTypeName;
   int? _companyId;
@@ -138,6 +145,9 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     _serialNumberController.dispose();
     _locationController.dispose();
     _descriptionController.dispose();
+    _closePmFrequencyMenu();
+    _yearFocus.dispose();
+    _frequencyFocus.dispose();
     super.dispose();
   }
 
@@ -328,27 +338,30 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           _pillField(_locationController, 'Location'),
           const SizedBox(height: 19),
 
-          _dropdownField(
-            'Manufacturer Year',
-            _selectedYear,
-            const [],
-            (_) {},
-            onTapOverride: _pickYear,
+          _keyboardClearable(
+            focusNode: _yearFocus,
+            onClear: () => setState(() => _selectedYear = null),
+            child: _dropdownField(
+              'Manufacturer Year',
+              _selectedYear,
+              const [],
+              (_) {},
+              onTapOverride: _pickYear,
+            ),
           ),
           const SizedBox(height: 19),
 
           // PM Frequency dropdown
-          _dropdownField(
-            'PM Frequency',
-            _selectedFrequency,
-            _frequencies,
-            (v) => setState(() => _selectedFrequency = v),
+          _keyboardClearable(
+            focusNode: _frequencyFocus,
+            onClear: () => setState(() => _selectedFrequency = null),
+            child: _dropdownField(
+              'PM Frequency',
+              _selectedFrequency,
+              _frequencies,
+              (v) => setState(() => _selectedFrequency = v),
+            ),
           ),
-          const SizedBox(height: 19),
-
-          _buildServiceTypeField(),
-          const SizedBox(height: 19),
-
           // Description
           _buildDescriptionField(),
         ],
@@ -374,20 +387,29 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               _pillField(_modelController, 'Model Number'),
               _pillField(_serialNumberController, 'Serial Number'),
               _pillField(_locationController, 'Hyderabad'),
-              _dropdownField(
-                'Manufacturer Year',
-                _selectedYear,
-                const [],
-                (_) {},
-                onTapOverride: _pickYear,
+              _keyboardClearable(
+                focusNode: _yearFocus,
+                onClear: () => setState(() => _selectedYear = null),
+                child: _dropdownField(
+                  'Manufacturer Year',
+                  _selectedYear,
+                  const [],
+                  (_) {},
+                  onTapOverride: _pickYear,
+                ),
               ),
-              _dropdownField(
-                'PM Frequency',
-                _selectedFrequency,
-                _frequencies,
-                (v) => setState(() => _selectedFrequency = v),
+              _keyboardClearable(
+                focusNode: _frequencyFocus,
+                onClear: () => setState(() => _selectedFrequency = null),
+                child: kIsWeb
+                    ? _webPmFrequencyField()
+                    : _dropdownField(
+                        'PM Frequency',
+                        _selectedFrequency,
+                        _frequencies,
+                        (v) => setState(() => _selectedFrequency = v),
+                      ),
               ),
-              _buildServiceTypeField(),
             ]),
           ),
           Column(
@@ -402,60 +424,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           rightFlex: 2,
         ),
       ],
-    );
-  }
-
-  static const _noServiceType = 'No service type';
-
-  /// Active service types; the equipment's current one stays listed even if
-  /// it was deactivated.
-  Widget _buildServiceTypeField() {
-    final serviceTypes = ref.watch(serviceTypesProvider);
-    final types = serviceTypes.valueOrNull ?? const <ServiceType>[];
-    final names = [
-      for (final t in types) t.name,
-      if (_serviceTypeName != null && !types.any((t) => t.id == _serviceTypeId))
-        _serviceTypeName!,
-    ];
-    final isLoading = !serviceTypes.hasValue && serviceTypes.isLoading;
-    final hasError = !serviceTypes.hasValue && serviceTypes.hasError;
-
-    // Hide the field entirely when no service types are available (field is optional)
-    if (!isLoading && !hasError && names.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final hint = !kIsWeb
-        ? 'Service Type'
-        : isLoading
-            ? 'Loading service types...'
-            : hasError
-                ? 'Service Type (tap to retry)'
-                : 'Service Type';
-    return _dropdownField(
-      hint,
-      _serviceTypeName,
-      [if (_serviceTypeName != null) _noServiceType, ...names],
-      (v) => setState(() {
-        if (v == null || v == _noServiceType) {
-          _serviceTypeId = null;
-          _serviceTypeName = null;
-          return;
-        }
-        for (final t in types) {
-          if (t.name == v) {
-            _serviceTypeId = t.id;
-            _serviceTypeName = t.name;
-          }
-        }
-      }),
-      onTapOverride: !kIsWeb
-          ? null
-          : hasError
-              ? () => ref.invalidate(serviceTypesProvider)
-              : isLoading
-                  ? () => _snack('Service types are still loading.')
-                  : null,
     );
   }
 
@@ -601,6 +569,198 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     );
   }
 
+  /// Wraps a dropdown field so Backspace/Delete clear the selection on web.
+  Widget _keyboardClearable({
+    required FocusNode focusNode,
+    required Widget child,
+    required VoidCallback onClear,
+  }) {
+    if (!kIsWeb) return child;
+    return Focus(
+      focusNode: focusNode,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.backspace ||
+                event.logicalKey == LogicalKeyboardKey.delete)) {
+          onClear();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: child,
+    );
+  }
+
+  Widget _webPmFrequencyField() {
+    return CompositedTransformTarget(
+      link: _pmFreqLink,
+      child: Material(
+        key: _pmFreqKey,
+        color: Colors.white,
+        elevation: 0,
+        shape: WebForm.fieldShape(32),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          onTap: _frequencies.isEmpty ? null : _openWebPmFrequencyMenu,
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _selectedFrequency ?? 'PM Frequency',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: _selectedFrequency == null
+                          ? Colors.black.withValues(alpha: 0.4)
+                          : Colors.black,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down, color: Color(0xFF6B6B6B)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openWebPmFrequencyMenu() async {
+    if (_pmFrequencyEntry != null) {
+      _closePmFrequencyMenu();
+      return;
+    }
+
+    final fieldContext = _pmFreqKey.currentContext;
+    if (fieldContext == null) return;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final overlayObject = overlay.context.findRenderObject();
+    final fieldObject = fieldContext.findRenderObject();
+    if (overlayObject is! RenderBox ||
+        fieldObject is! RenderBox ||
+        !overlayObject.hasSize ||
+        !fieldObject.hasSize) {
+      return;
+    }
+
+    // Keep a fixed, sensible menu height so all options are reachable via
+    // internal scrolling, regardless of the space below the field.
+    const menuMaxHeight = 240.0;
+
+    final updatedField = fieldContext.findRenderObject();
+    final updatedOverlay = overlay.context.findRenderObject();
+    if (updatedOverlay is! RenderBox ||
+        updatedField is! RenderBox ||
+        !updatedOverlay.hasSize ||
+        !updatedField.hasSize) {
+      return;
+    }
+
+    // If there is not enough room below, try to bring the field into view.
+    await Scrollable.ensureVisible(
+      fieldContext,
+      alignment: 0.2,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+    );
+    if (!mounted || !fieldContext.mounted || !overlay.mounted) return;
+
+    final fieldTop = updatedField.localToGlobal(Offset.zero).dy -
+        updatedOverlay.localToGlobal(Offset.zero).dy;
+
+    // Decide whether to open below or above the field so the menu is never
+    // clipped by the viewport (which previously showed only "Daily").
+    final availableBelow = updatedOverlay.size.height -
+        fieldTop -
+        updatedField.size.height -
+        12;
+    final availableAbove = fieldTop - 12;
+    final openBelow = availableBelow >= availableAbove || availableBelow >= 120;
+    final maxHeight = (openBelow ? availableBelow : availableAbove)
+        .clamp(48.0, menuMaxHeight)
+        .toDouble();
+    final offset = openBelow
+        ? Offset(0, updatedField.size.height + 4)
+        : Offset(0, -maxHeight - 4);
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: _closePmFrequencyMenu,
+              behavior: HitTestBehavior.translucent,
+              child: const SizedBox.expand(),
+            ),
+          ),
+          CompositedTransformFollower(
+            link: _pmFreqLink,
+            showWhenUnlinked: false,
+            offset: offset,
+            child: Material(
+              elevation: 8,
+              clipBehavior: Clip.antiAlias,
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: updatedField.size.width,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxHeight),
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    children: [
+                      for (final frequency in _frequencies)
+                        InkWell(
+                          onTap: () {
+                            _closePmFrequencyMenu();
+                            setState(() => _selectedFrequency = frequency);
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            child: Text(
+                              frequency,
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.black,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    _pmFrequencyEntry = entry;
+    overlay.insert(entry);
+  }
+
+  void _closePmFrequencyMenu() {
+    final entry = _pmFrequencyEntry;
+    _pmFrequencyEntry = null;
+    if (entry == null) return;
+    if (entry.mounted) entry.remove();
+    entry.dispose();
+  }
   Widget _buildDescriptionField() {
     return Material(
       color: Colors.white,
@@ -897,7 +1057,34 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: items.asMap().entries.map((entry) {
+            children: [
+              if (selectedValue != null)
+                GestureDetector(
+                  onTap: () {
+                    onChanged(null);
+                    Navigator.pop(context);
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    decoration: const BoxDecoration(
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(16)),
+                    ),
+                    child: const Center(
+                      child: Text(
+                        'Clear selection',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFD32F2F),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ...items.asMap().entries.map((entry) {
               final i = entry.key;
               final item = entry.value;
               final isSelected = item == selectedValue;
@@ -935,7 +1122,8 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                   ),
                 ),
               );
-            }).toList(),
+            }),
+            ],
           ),
         ),
       ),
@@ -977,6 +1165,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           ),
         ),
         actions: [
+          if (_selectedYear != null)
+            TextButton(
+              onPressed: () => Navigator.pop(context, -1),
+              child: const Text('Clear',
+                  style: TextStyle(color: Color(0xFFD32F2F)),),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
@@ -984,10 +1178,60 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         ],
       ),
     );
-    if (picked != null && mounted) setState(() => _selectedYear = '$picked');
+    if (picked == -1) {
+      if (mounted) setState(() => _selectedYear = null);
+    } else if (picked != null && mounted) {
+      setState(() => _selectedYear = '$picked');
+    }
   }
 
   void _showImagePickerDialog() {
+    if (kIsWeb) {
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Choose One',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _pickerOption(
+                    icon: Icons.photo_library_outlined,
+                    label: 'Gallery',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _pickImage(ImageSource.gallery);
+                    },
+                  ),
+                  _pickerOption(
+                    icon: Icons.camera_alt_outlined,
+                    label: 'Camera',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _pickImage(ImageSource.camera);
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1197,7 +1441,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
             ? 'Equipment updated successfully'
             : 'Equipment added successfully',
       );
-      if (mounted) context.pop(true);
+      if (mounted) {
+        if (context.canPop()) {
+          context.pop(true);
+        } else {
+          context.go(Routes.amcs);
+        }
+      }
     } catch (e) {
       _snack('$e', error: true);
     } finally {

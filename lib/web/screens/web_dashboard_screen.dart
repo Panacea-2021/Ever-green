@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,11 +7,15 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/permissions.dart';
 import '../../core/data/evergreen_repository.dart';
+import '../../l10n/app_localizations.dart';
 import '../../core/router/routes.dart';
 import '../../features/amcs/data/amc_provider.dart';
+import '../../features/tasks/data/task_provider.dart';
+import '../../features/tasks/domain/models/task_item.dart';
 import '../../features/amcs/domain/models/amc_contract.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/dashboard/data/analytics_history_provider.dart';
+import '../../features/reports/data/reports_provider.dart';
 import '../../features/dashboard/data/analytics_provider.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../shared/providers/auth_state_provider.dart';
@@ -24,12 +30,15 @@ class WebDashboardScreen extends ConsumerWidget {
   static const _orange = Color(0xFFE08600);
   static const _blue = Color(0xFF1565C0);
   static const _purple = Color(0xFF6A1B9A);
-  static const _teal = Color(0xFF00897B);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final renewals = ref.watch(amcRenewalsProvider);
+    final l10n = AppLocalizations.of(context);
     final role = ref.watch(currentUserRoleProvider);
+    // Only load renewals data for roles that can view them (EG Super Admin, Manager)
+    final renewals = Permissions.canViewRenewals(role) 
+        ? ref.watch(amcRenewalsProvider) 
+        : const <AmcContract>[];
     final user = ref.watch(currentUserProvider);
     final taskCountsAsync = ref.watch(taskCountsProvider);
     final taskCounts = taskCountsAsync.valueOrNull;
@@ -37,10 +46,22 @@ class WebDashboardScreen extends ConsumerWidget {
 
     bool pending(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
     final taskCountsLoading = pending(taskCountsAsync);
-    final companiesLoading = pending(ref.watch(companiesProvider));
+    final companiesAsync = ref.watch(companiesProvider);
+    final companiesLoading = pending(companiesAsync);
+    final amcCount = companiesAsync.valueOrNull?.length;
+
+    // Pre-cache technicians for roles that can access Search, so the Search
+    // module's Service Engineers card resolves instantly instead of fetching
+    // on first open.
+    if (Permissions.canAccessRoute(role, Routes.technicianTasks) &&
+        role != UserRole.technician &&
+        role != UserRole.coldRoomTechnician) {
+      ref.watch(techniciansProvider);
+    }
 
     final openStatusCount = statusCounts['Open'] ?? 0;
-    final closedCount = statusCounts['Closed'] ?? 0;
+    // Completed tasks are displayed as Closed for simplicity
+    final closedCount = (statusCounts['Closed'] ?? 0) + (statusCounts['Completed'] ?? 0);
     final inProgressCount = statusCounts['In Progress'] ?? 0;
     final holdCount = statusCounts['Hold'] ?? 0;
 
@@ -74,7 +95,7 @@ class WebDashboardScreen extends ConsumerWidget {
 
                     if (taskCountsAsync.hasError) ...[
                       _DashboardDataError(
-                        message: 'Task totals could not be loaded.',
+                        message: l10n?.taskTotalsCouldNotBeLoaded ?? 'Task totals could not be loaded.',
                         onRetry: () => ref.invalidate(taskCountsProvider),
                       ),
                       const SizedBox(height: 20),
@@ -82,14 +103,14 @@ class WebDashboardScreen extends ConsumerWidget {
 
                     if (Permissions.canViewOrgOverview(role)) ...[
                       _WebOrganizationSections(
+                        amcCount: amcCount,
                         onOpenUsers: open(Routes.usersList),
-                        onOpenPocs: open(Routes.usersList, extra: {'tab': 1}),
+                        onOpenPocs: open(Routes.usersList, extra: {'tab': 4}),
                         onOpenCompanyManagers:
-                            open(Routes.usersList, extra: {'tab': 0}),
-                        onOpenManagers:
                             open(Routes.usersList, extra: {'tab': 3}),
-                        onOpenServiceEngineers: open(Routes.techniciansList) ??
+                        onOpenManagers:
                             open(Routes.usersList, extra: {'tab': 2}),
+                        onOpenServiceEngineers: open(Routes.usersList, extra: {'tab': 5}),
                         onOpenAmcs: open(Routes.amcs),
                         onOpenTasks: open(Routes.tasks),
                       ),
@@ -105,11 +126,13 @@ class WebDashboardScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 20),
 
-                    _RenewalsPanel(
-                      renewals: renewals,
-                      loading: companiesLoading,
-                      onViewAll: open(Routes.amcRenewals),
-                    ),
+                    // AMC Renewals section - only visible to EG Super Admin and Manager
+                    if (Permissions.canViewRenewals(role))
+                      _RenewalsPanel(
+                        renewals: renewals,
+                        loading: companiesLoading,
+                        onViewAll: open(Routes.amcRenewals),
+                      ),
                   ],
                 ),
               ),
@@ -123,6 +146,7 @@ class WebDashboardScreen extends ConsumerWidget {
 
 class _WebOrganizationSections extends ConsumerWidget {
   const _WebOrganizationSections({
+    required this.amcCount,
     required this.onOpenUsers,
     required this.onOpenPocs,
     required this.onOpenCompanyManagers,
@@ -132,6 +156,7 @@ class _WebOrganizationSections extends ConsumerWidget {
     required this.onOpenTasks,
   });
 
+  final int? amcCount;
   final VoidCallback? onOpenUsers;
   final VoidCallback? onOpenPocs;
   final VoidCallback? onOpenCompanyManagers;
@@ -142,27 +167,91 @@ class _WebOrganizationSections extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
     final analytics = ref.watch(dashboardAnalyticsProvider);
     final history = ref.watch(analyticsHistoryProvider);
 
-    if (analytics.hasError || history.hasError) {
-      return _DashboardDataError(
-        message: 'Organization analytics could not be loaded.',
-        error: analytics.error ?? history.error,
-        onRetry: () {
-          ref.invalidate(dashboardAnalyticsProvider);
-          ref.invalidate(analyticsHistoryProvider);
-        },
+    final data = analytics.valueOrNull;
+    final users = data?.usersByRole ?? const {};
+
+    // Business Summary is rendered immediately (with available/placeholder
+    // values) so it is the first visible dashboard content; only the
+    // Overview/Reports sections wait for analytics to finish loading.
+    final businessSummaryLoading = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _WebDashboardSectionHeading(
+          title: l10n?.businessSummary ?? 'Business Summary',
+        ),
+        const SizedBox(height: 12),
+        const _DashboardAnalyticsLoading(),
+      ],
+    );
+    final businessSummary = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _WebDashboardSectionHeading(
+          title: l10n?.businessSummary ?? 'Business Summary',
+        ),
+        const SizedBox(height: 12),
+        _WebDashboardMetricGrid(
+          desktopColumns: 3,
+          children: [
+            _WebDashboardMetricCard(
+              title: l10n?.totalUsers ?? 'Users',
+              value: data?.totalUsers ?? 0,
+              subtitle: l10n?.acrossAccessLevels ?? 'Across access levels',
+              icon: Icons.groups_outlined,
+              color: WebDashboardScreen._blue,
+              highlight: true,
+              onTap: onOpenUsers,
+            ),
+            _WebDashboardMetricCard(
+              title: l10n?.totalAmcs ?? 'AMCs',
+              value: amcCount ?? data?.totalAmcs ?? 0,
+              subtitle: l10n?.serviceContracts ?? 'Service contracts',
+              icon: Icons.verified_outlined,
+              color: WebDashboardScreen._green,
+              highlight: true,
+              onTap: onOpenAmcs,
+            ),
+            _WebDashboardMetricCard(
+              title: l10n?.totalTasks ?? 'Tasks',
+              value: data?.totalTasks ?? 0,
+              subtitle: l10n?.allStatuses ?? 'All statuses',
+              icon: Icons.checklist_rtl_outlined,
+              color: WebDashboardScreen._purple,
+              highlight: true,
+              onTap: onOpenTasks,
+            ),
+          ],
+        ),
+      ],
+    );
+
+    if (data == null) {
+      if (analytics.hasError || history.hasError) {
+        return _DashboardDataError(
+          message: l10n?.orgAnalyticsCouldNotBeLoaded ?? 'Organization analytics could not be loaded.',
+          error: analytics.error ?? history.error,
+          onRetry: () {
+            ref.invalidate(dashboardAnalyticsProvider);
+            ref.invalidate(analyticsHistoryProvider);
+          },
+        );
+      }
+      // Show a compact, stable-size placeholder for the Business Summary
+      // cards instead of misleading zero values while analytics loads.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          businessSummaryLoading,
+          const SizedBox(height: 20),
+          const _DashboardAnalyticsLoading(),
+        ],
       );
     }
 
-    final data = analytics.valueOrNull;
-    final snapshots = history.valueOrNull;
-    if (data == null || snapshots == null) {
-      return const _DashboardAnalyticsLoading();
-    }
-
-    final users = data.usersByRole;
     final serviceEngineers = (users[UserRole.seniorTechnician] ?? 0) +
         (users[UserRole.technician] ?? 0) +
         (users[UserRole.coldRoomTechnician] ?? 0);
@@ -170,67 +259,17 @@ class _WebOrganizationSections extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _WebDashboardSectionHeading(
-          title: 'Business Summary',
-          subtitle: 'Current totals',
-        ),
-        const SizedBox(height: 12),
-        _WebDashboardMetricGrid(
-          desktopColumns: 3,
-          children: [
-            _WebDashboardMetricCard(
-              title: 'Users',
-              value: data.totalUsers,
-              subtitle: 'Across access levels',
-              icon: Icons.groups_outlined,
-              color: WebDashboardScreen._blue,
-              onTap: onOpenUsers,
-            ),
-            _WebDashboardMetricCard(
-              title: 'AMCs',
-              value: data.totalAmcs,
-              subtitle: 'Service contracts',
-              icon: Icons.verified_outlined,
-              color: WebDashboardScreen._green,
-              onTap: onOpenAmcs,
-            ),
-            _WebDashboardMetricCard(
-              title: 'Tasks',
-              value: data.totalTasks,
-              subtitle: 'All statuses',
-              icon: Icons.checklist_rtl_outlined,
-              color: WebDashboardScreen._purple,
-              onTap: onOpenTasks,
-            ),
-          ],
-        ),
+        businessSummary,
         const SizedBox(height: 24),
-        const _WebDashboardSectionHeading(
-          title: 'Overview',
-          subtitle: 'This month',
+        _WebDashboardSectionHeading(
+          title: l10n?.overview ?? 'Overview',
         ),
         const SizedBox(height: 12),
         _WebDashboardMetricGrid(
           desktopColumns: 4,
           children: [
             _OverviewMetricCard(
-              title: 'POC',
-              value: users[UserRole.client] ?? 0,
-              metric: TrendMetric.poc,
-              icon: Icons.person_outline,
-              color: const Color(0xFF2E8B45),
-              onTap: onOpenPocs,
-            ),
-            _OverviewMetricCard(
-              title: 'Company Managers',
-              value: users[UserRole.clientAdmin] ?? 0,
-              metric: TrendMetric.companyManagers,
-              icon: Icons.groups_outlined,
-              color: const Color(0xFF775DAC),
-              onTap: onOpenCompanyManagers,
-            ),
-            _OverviewMetricCard(
-              title: 'Managers',
+              title: l10n?.egManagers ?? 'EG Managers',
               value: users[UserRole.manager] ?? 0,
               metric: TrendMetric.managers,
               icon: Icons.admin_panel_settings_outlined,
@@ -238,7 +277,23 @@ class _WebOrganizationSections extends ConsumerWidget {
               onTap: onOpenManagers,
             ),
             _OverviewMetricCard(
-              title: 'Service Engineers',
+              title: l10n?.companyManagers ?? 'Company Managers',
+              value: users[UserRole.clientAdmin] ?? 0,
+              metric: TrendMetric.companyManagers,
+              icon: Icons.groups_outlined,
+              color: const Color(0xFF775DAC),
+              onTap: onOpenCompanyManagers,
+            ),
+            _OverviewMetricCard(
+              title: l10n?.pocLabel ?? 'POC',
+              value: users[UserRole.client] ?? 0,
+              metric: TrendMetric.poc,
+              icon: Icons.person_outline,
+              color: const Color(0xFF2E8B45),
+              onTap: onOpenPocs,
+            ),
+            _OverviewMetricCard(
+              title: l10n?.serviceEngineers ?? 'Service Engineers',
               value: serviceEngineers,
               metric: TrendMetric.technicians,
               icon: Icons.build_outlined,
@@ -260,11 +315,10 @@ class _WebOrganizationSections extends ConsumerWidget {
 class _WebDashboardSectionHeading extends StatelessWidget {
   const _WebDashboardSectionHeading({
     required this.title,
-    required this.subtitle,
-  });
+  }) : subtitle = null;
 
   final String title;
-  final String subtitle;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -276,16 +330,20 @@ class _WebDashboardSectionHeading extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w700,
-            color: Color(0xFF1A1A1A),
+            color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
-        Text(
-          subtitle,
-          style: const TextStyle(fontSize: 13, color: Color(0xFF666666)),
-        ),
+        if (subtitle != null && subtitle!.trim().isNotEmpty)
+          Text(
+            subtitle!,
+            style: TextStyle(
+              fontSize: 13,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
       ],
     );
   }
@@ -304,7 +362,7 @@ class _WebDashboardMetricGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = (constraints.maxWidth >= 1100
+        final columns = (constraints.maxWidth >= 900
                 ? desktopColumns
                 : constraints.maxWidth >= 620
                     ? 2
@@ -327,7 +385,7 @@ class _WebDashboardMetricGrid extends StatelessWidget {
   }
 }
 
-class _WebDashboardMetricCard extends StatelessWidget {
+class _WebDashboardMetricCard extends StatefulWidget {
   const _WebDashboardMetricCard({
     required this.title,
     required this.value,
@@ -335,10 +393,12 @@ class _WebDashboardMetricCard extends StatelessWidget {
     required this.color,
     this.subtitle,
     this.trend,
-    this.invertTrend = false,
     this.onTap,
     this.valueKey,
-  });
+    this.compact = false,
+    this.highlight = false,
+    this.coloredBorder = true,
+  }) : invertTrend = false;
 
   final String title;
   final int value;
@@ -349,111 +409,204 @@ class _WebDashboardMetricCard extends StatelessWidget {
   final bool invertTrend;
   final VoidCallback? onTap;
   final Key? valueKey;
+  final bool compact;
+  final bool highlight;
+  final bool coloredBorder;
+
+  @override
+  State<_WebDashboardMetricCard> createState() =>
+      _WebDashboardMetricCardState();
+}
+
+class _WebDashboardMetricCardState extends State<_WebDashboardMetricCard> {
+  bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
-    final positive = trend == null
+    final positive = widget.trend == null
         ? null
-        : (invertTrend ? !trend!.isPositive : trend!.isPositive);
+        : (widget.invertTrend
+            ? !widget.trend!.isPositive
+            : widget.trend!.isPositive);
     final trendColor = positive == null
         ? null
         : positive
             ? WebDashboardScreen._green
             : WebDashboardScreen._red;
+    final radius = BorderRadius.circular(12);
 
-    return MouseRegion(
-      cursor:
-          onTap == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
+    final surface = widget.highlight
+        ? AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            constraints: BoxConstraints(
+              minHeight: widget.compact ? 100 : 136,
+            ),
+            padding: EdgeInsets.all(widget.compact ? 10 : 16),
+            transform: Matrix4.translationValues(0, _hovered ? -2 : 0, 0),
+            transformAlignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: widget.color.withValues(
+                alpha: _hovered ? 0.095 : 0.055,
+              ),
+              borderRadius: radius,
+              border: Border.all(
+                color: widget.coloredBorder
+                    ? widget.color.withValues(
+                        alpha: _hovered ? 0.48 : 0.24,
+                      )
+                    : const Color(0xFFE8E8E8),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: widget.color.withValues(
+                    alpha: _hovered ? 0.12 : 0.045,
+                  ),
+                  blurRadius: _hovered ? 14 : 8,
+                  offset: Offset(0, _hovered ? 6 : 3),
+                ),
+              ],
+            ),
+            child: _buildContent(positive, trendColor),
+          )
+        : Container(
+            constraints: BoxConstraints(
+              minHeight: widget.compact ? 100 : 136,
+            ),
+            padding: EdgeInsets.all(widget.compact ? 10 : 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: radius,
+              border: Border.all(
+                color: const Color(0xFFE8E8E8),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.035),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: _buildContent(positive, trendColor),
+          );
+    final interactiveSurface = widget.highlight
+        ? AnimatedScale(
+            scale: _pressed ? 0.99 : 1,
+            duration: const Duration(milliseconds: 100),
+            curve: Curves.easeOut,
+            child: surface,
+          )
+        : surface;
+
+    final mouseRegion = MouseRegion(
+      cursor: widget.onTap == null
+          ? SystemMouseCursors.basic
+          : SystemMouseCursors.click,
+      onEnter: widget.highlight ? (_) => setState(() => _hovered = true) : null,
+      onExit: widget.highlight ? (_) => setState(() => _hovered = false) : null,
       child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 136),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE8E8E8)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.035),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
+        onTap: widget.onTap,
+        borderRadius: radius,
+        hoverColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        splashColor: widget.highlight
+            ? widget.color.withValues(alpha: 0.12)
+            : Colors.transparent,
+        splashFactory:
+            widget.highlight ? InkRipple.splashFactory : NoSplash.splashFactory,
+        onHighlightChanged: widget.highlight
+            ? (pressed) => setState(() => _pressed = pressed)
+            : null,
+        child: interactiveSurface,
+      ),
+    );
+
+    return mouseRegion;
+  }
+
+  Widget _buildContent(bool? positive, Color? trendColor) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: widget.compact ? 34 : 38,
+              height: widget.compact ? 34 : 38,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F5F5),
+                borderRadius: BorderRadius.circular(10),
               ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(icon, color: color, size: 20),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF555555),
-                      ),
-                    ),
-                  ),
-                ],
+              child: Icon(
+                widget.icon,
+                color: widget.color,
+                size: widget.compact ? 18 : 20,
               ),
-              const SizedBox(height: 14),
-              Text(
-                '$value',
-                key: valueKey,
+            ),
+            SizedBox(width: widget.compact ? 8 : 10),
+            Expanded(
+              child: Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF555555),
+                ),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: widget.compact ? 6 : 14),
+        Text(
+          '${widget.value}',
+          key: widget.valueKey,
+          style: widget.compact
+              ? const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1A1A1A),
+                  letterSpacing: -0.5,
+                )
+              : const TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFF1A1A1A),
                   letterSpacing: -0.5,
                 ),
-              ),
-              const SizedBox(height: 4),
-              if (trend != null)
-                Row(
-                  children: [
-                    Icon(
-                      positive! ? Icons.arrow_upward : Icons.arrow_downward,
-                      color: trendColor,
-                      size: 13,
-                    ),
-                    const SizedBox(width: 3),
-                    Text(
-                      '${trend!.percent}% vs last month',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: trendColor,
-                      ),
-                    ),
-                  ],
-                )
-              else if (subtitle != null)
-                Text(
-                  subtitle!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF777777),
-                  ),
-                ),
-            ],
-          ),
         ),
-      ),
+        SizedBox(height: widget.compact ? 1 : 4),
+        if (widget.trend != null)
+          Row(
+            children: [
+              Icon(
+                positive! ? Icons.arrow_upward : Icons.arrow_downward,
+                color: trendColor,
+                size: 13,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                '${widget.trend!.percent}% vs last month',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: trendColor,
+                ),
+              ),
+            ],
+          )
+        else if (widget.subtitle != null)
+          Text(
+            widget.subtitle!,
+            style: const TextStyle(
+              fontSize: 12,
+              color: Color(0xFF777777),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -483,6 +636,7 @@ class _OverviewMetricCard extends ConsumerWidget {
       icon: icon,
       color: color,
       trend: ref.watch(trendProvider(metric)),
+      highlight: true,
       onTap: onTap,
     );
   }
@@ -527,24 +681,40 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
         _DashboardReportMetric.equipment => TrendMetric.amcs,
       };
 
-  String get _chartTitle => switch (_metric) {
-        _DashboardReportMetric.users => 'Users by Access Level',
-        _DashboardReportMetric.tasks => 'Task Throughput',
-        _DashboardReportMetric.equipment => 'Equipment & Contracts',
-      };
+  String get _chartTitle {
+    final l10n = AppLocalizations.of(context);
+    return switch (_metric) {
+      _DashboardReportMetric.users =>
+        l10n?.usersByAccessLevel ?? 'Users by Access Level',
+      _DashboardReportMetric.tasks =>
+        l10n?.taskThroughput ?? 'Task Throughput',
+      _DashboardReportMetric.equipment =>
+        l10n?.equipmentAndContracts ?? 'Equipment & Contracts',
+    };
+  }
 
-  (String, String) get _legendLabels => switch (_metric) {
-        _DashboardReportMetric.users => (
-            'Service Engineers',
-            'Company Managers'
-          ),
-        _DashboardReportMetric.tasks => ('Open', 'Closed'),
-        _DashboardReportMetric.equipment => ('Equipment', 'AMCs'),
-      };
+  (String, String) get _legendLabels {
+    final l10n = AppLocalizations.of(context);
+    return switch (_metric) {
+      _DashboardReportMetric.users => (
+          l10n?.serviceEngineers ?? 'Service Engineers',
+          l10n?.companyManagers ?? 'Company Managers'
+        ),
+      _DashboardReportMetric.tasks => (
+          l10n?.openLabel ?? 'Open',
+          l10n?.closedLabel ?? 'Closed'
+        ),
+      _DashboardReportMetric.equipment => (
+          l10n?.equipmentLabel ?? 'Equipment',
+          l10n?.amcsLabel ?? 'AMCs'
+        ),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
-    final yearOptions = ref.watch(analyticsYearsProvider);
+    final l10n = AppLocalizations.of(context);
+    final yearOptions = ref.watch(reportYearsProvider).valueOrNull ?? const [];
     final years = yearOptions.isEmpty ? [DateTime.now().year] : yearOptions;
     final selectedYear =
         years.contains(_selectedYear) ? _selectedYear : years.last;
@@ -552,65 +722,60 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
     final reportSnapshots = snapshots.length <= 7
         ? snapshots
         : snapshots.sublist(snapshots.length - 7);
-    final bars = [
-      for (final snapshot in reportSnapshots)
-        snapshot.metric(_barMetric).toDouble(),
-    ];
-    final line = [
-      for (final snapshot in reportSnapshots)
-        snapshot.metric(_lineMetric).toDouble(),
-    ];
-    final labels = reportSnapshots.map(snapshotMonthLabel).toList();
+    // When a year has no monthly data, still render all 12 months at zero
+    // instead of a blank chart.
+    final bars = reportSnapshots.isEmpty
+        ? List<double>.filled(12, 0.0)
+        : [
+            for (final snapshot in reportSnapshots)
+              snapshot.metric(_barMetric).toDouble(),
+          ];
+    final line = reportSnapshots.isEmpty
+        ? List<double>.filled(12, 0.0)
+        : [
+            for (final snapshot in reportSnapshots)
+              snapshot.metric(_lineMetric).toDouble(),
+          ];
+    final labels = reportSnapshots.isEmpty
+        ? const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+        : reportSnapshots.map(snapshotMonthLabel).toList();
     final labelsForLegend = _legendLabels;
-    final openTasks = (widget.analytics.tasksByStatus['Open'] ?? 0) +
-        (widget.analytics.tasksByStatus['Hold'] ?? 0) +
-        (widget.analytics.tasksByStatus['In Progress'] ?? 0);
-    final openTrend = ref.watch(trendProvider(TrendMetric.openTasks));
-    final closedTrend = ref.watch(trendProvider(TrendMetric.closedTasks));
-
-    return Container(
+    final tasks = ref.watch(taskProvider);
+    final openCount = tasks.where((t) => t.status == TaskStatus.open).length;
+    final closedCount = tasks.where((t) => t.status == TaskStatus.closed).length;
+    return _DashboardPanelCard(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE8E8E8)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const _WebDashboardSectionHeading(
             title: 'Reports',
-            subtitle: 'Monthly trends',
           ),
           const SizedBox(height: 14),
           _WebDashboardMetricGrid(
             desktopColumns: 2,
             children: [
               _WebDashboardMetricCard(
-                title: 'Open Tasks',
-                value: openTasks,
+                title: l10n?.openTasks ?? 'Open Tasks',
+                value: openCount,
                 icon: Icons.assignment_outlined,
                 color: WebDashboardScreen._green,
-                trend: openTrend,
-                invertTrend: true,
-                onTap: widget.onOpenTasks,
+                onTap: () => context.go(Routes.tasks, extra: TaskStatus.open),
                 valueKey: const ValueKey('web-report-open-tasks-count'),
+                compact: true,
+                highlight: true,
+                coloredBorder: false,
               ),
               _WebDashboardMetricCard(
-                title: 'Closed (mo)',
-                value: closedTrend.current,
+                title: l10n?.closedTasks ?? 'Closed Tasks',
+                value: closedCount,
                 icon: Icons.task_alt,
                 color: const Color(0xFF5B899E),
-                trend: closedTrend,
-                onTap: widget.onOpenTasks,
+                onTap: () => context.go(Routes.tasks, extra: TaskStatus.closed),
                 valueKey: const ValueKey('web-report-closed-tasks-count'),
+                compact: true,
+                highlight: true,
+                coloredBorder: false,
               ),
             ],
           ),
@@ -657,29 +822,36 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
             ],
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final metric in _DashboardReportMetric.values)
-                ChoiceChip(
-                  label: Text(metric.label),
-                  selected: _metric == metric,
-                  selectedColor: WebTokens.mintSoft,
-                  labelStyle: TextStyle(
-                    color: _metric == metric
-                        ? WebTokens.greenDark
-                        : const Color(0xFF555555),
-                    fontWeight: FontWeight.w600,
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final metric in _DashboardReportMetric.values) ...[
+                  _ReportTab(
+                    key: ValueKey('report-tab-${metric.label}'),
+                    label: (metric == _DashboardReportMetric.users
+                        ? (l10n?.users ?? 'Users')
+                        : metric == _DashboardReportMetric.tasks
+                            ? (l10n?.tasks ?? 'Tasks')
+                            : (l10n?.equipmentLabel ?? 'Equipment')),
+                    selected: _metric == metric,
+                    onTap: () => setState(() => _metric = metric),
                   ),
-                  onSelected: (_) => setState(() => _metric = metric),
-                ),
-            ],
+                  if (metric != _DashboardReportMetric.values.last)
+                    const SizedBox(width: 4),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           SizedBox(
-            height: 260,
-            child: _buildCombinedChart(context, bars, line, labels),
+            height: 300,
+            child: _buildCombinedChart(bars, line, labels),
           ),
         ],
       ),
@@ -687,29 +859,15 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
   }
 
   Widget _buildCombinedChart(
-    BuildContext context,
     List<double> bars,
     List<double> line,
     List<String> labels,
   ) {
-    if (labels.isEmpty) {
-      return const Center(
-        child: Text(
-          'No monthly data for this year',
-          style: TextStyle(fontSize: 13, color: Color(0xFF888888)),
-        ),
-      );
-    }
-
     final maxValue = [...bars, ...line, 1.0].reduce((a, b) => a > b ? a : b);
     final maxY = (maxValue * 1.25).ceilToDouble();
     final interval =
         (maxY / 4).ceilToDouble().clamp(1.0, double.infinity).toDouble();
     final maxX = labels.length > 1 ? (labels.length - 1).toDouble() : 1.0;
-    final reduceMotion = MediaQuery.of(context).disableAnimations;
-    final duration =
-        reduceMotion ? Duration.zero : const Duration(milliseconds: 450);
-
     return Stack(
       children: [
         BarChart(
@@ -808,7 +966,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
                 ),
             ],
           ),
-          duration: duration,
+          duration: Duration.zero,
         ),
         IgnorePointer(
           child: LineChart(
@@ -823,8 +981,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
               lineTouchData: const LineTouchData(enabled: false),
               lineBarsData: [
                 LineChartBarData(
-                  isCurved: true,
-                  curveSmoothness: 0.35,
+                  isCurved: false,
                   color: WebDashboardScreen._blue,
                   barWidth: 3,
                   isStrokeCapRound: true,
@@ -858,10 +1015,69 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
                 ),
               ],
             ),
-            duration: duration,
+            duration: Duration.zero,
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ReportTab extends StatelessWidget {
+  const _ReportTab({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(9),
+        gradient: selected
+            ? const LinearGradient(
+                colors: [Color(0xFF106220), Color(0xFF1A801A)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : null,
+        color: selected ? null : Colors.transparent,
+        boxShadow: selected
+            ? [
+                BoxShadow(
+                  color: const Color(0xFF106220).withValues(alpha: 0.25),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: selected ? Colors.white : const Color(0xFF1F1F1F),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -892,20 +1108,167 @@ class _ReportLegend extends StatelessWidget {
   }
 }
 
-class _DashboardAnalyticsLoading extends StatelessWidget {
-  const _DashboardAnalyticsLoading();
+class _DashboardPanelCard extends StatelessWidget {
+  const _DashboardPanelCard({
+    required this.padding,
+    required this.child,
+  });
+
+  final EdgeInsetsGeometry padding;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 150,
+      padding: padding,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFE8E8E8)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
-      child: const Center(
-        child: CircularProgressIndicator(color: WebTokens.green),
+      child: child,
+    );
+  }
+}
+
+class _DashboardAnalyticsLoading extends StatefulWidget {
+  const _DashboardAnalyticsLoading();
+
+  @override
+  State<_DashboardAnalyticsLoading> createState() =>
+      _DashboardAnalyticsLoadingState();
+}
+
+class _DashboardAnalyticsLoadingState extends State<_DashboardAnalyticsLoading>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _animation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1200),
+      vsync: this,
+    )..repeat(reverse: true);
+    _animation = Tween<double>(begin: 0.3, end: 0.7).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _animation,
+      builder: (context, child) {
+        final opacity = _animation.value;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 900 ? 3 : constraints.maxWidth >= 620 ? 2 : 1;
+            const gap = 14.0;
+            final cardWidth = (constraints.maxWidth - gap * (columns - 1)) / columns;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (var i = 0; i < 3; i++)
+                  SizedBox(
+                    width: cardWidth,
+                    child: _buildSkeletonCard(opacity, i),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildSkeletonCard(double opacity, int index) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 136),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Color.lerp(
+          const Color(0xFFF8F9FA),
+          const Color(0xFFEEF0F2),
+          opacity,
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE8E8E8)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: Color.lerp(
+                    const Color(0xFFE8EBE8),
+                    const Color(0xFFD0D5D0),
+                    opacity,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                height: 14,
+                width: 60 + (index * 15.0),
+                decoration: BoxDecoration(
+                  color: Color.lerp(
+                    const Color(0xFFE8EBE8),
+                    const Color(0xFFD8DBD8),
+                    opacity,
+                  ),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            height: 28,
+            width: 50,
+            decoration: BoxDecoration(
+              color: Color.lerp(
+                const Color(0xFFE0E3E0),
+                const Color(0xFFD0D3D0),
+                opacity,
+              ),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            height: 12,
+            width: 100,
+            decoration: BoxDecoration(
+              color: Color.lerp(
+                const Color(0xFFF0F2F0),
+                const Color(0xFFE0E3E0),
+                opacity,
+              ),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -924,12 +1287,13 @@ class _DashboardDataError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF3F0),
+        color: const Color(0xFFF5F5F5),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFFD1C7)),
+        border: Border.all(color: const Color(0xFFE8E8E8)),
       ),
       child: Row(
         children: [
@@ -957,7 +1321,7 @@ class _DashboardDataError extends StatelessWidget {
               ],
             ),
           ),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
+          TextButton(onPressed: onRetry, child: Text(l10n?.retry ?? 'Retry')),
         ],
       ),
     );
@@ -971,11 +1335,12 @@ class _WelcomeHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
+    final l10n = AppLocalizations.of(context);
     final greeting = now.hour < 12
-        ? 'Good morning'
+        ? (l10n?.goodMorning ?? 'Good morning')
         : now.hour < 17
-            ? 'Good afternoon'
-            : 'Good evening';
+            ? (l10n?.goodAfternoon ?? 'Good afternoon')
+            : (l10n?.goodEvening ?? 'Good evening');
 
     return Row(
       children: [
@@ -994,7 +1359,7 @@ class _WelcomeHeader extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Here\'s what\'s happening with your tasks today.',
+                l10n?.dashboardSubtitle ?? 'Here\'s what\'s happening with your tasks today.',
                 style: TextStyle(
                   fontSize: 15,
                   color: Colors.grey.shade600,
@@ -1007,15 +1372,12 @@ class _WelcomeHeader extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: Colors.transparent,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: const Color(0xFFE5E5E5)),
           ),
           child: Row(
             children: [
-              const Icon(Icons.calendar_today,
-                  size: 18, color: Color(0xFF666666)),
-              const SizedBox(width: 10),
               Text(
                 _formatDate(now),
                 style: const TextStyle(
@@ -1068,6 +1430,7 @@ class _TaskStatusChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final total = open + inProgress + hold + closed;
     final data = [
       _ChartData('Open', open, WebDashboardScreen._orange),
@@ -1076,41 +1439,48 @@ class _TaskStatusChart extends StatelessWidget {
       _ChartData('Closed', closed, WebDashboardScreen._green),
     ];
 
-    return Container(
+    final rawMax = data.isEmpty
+        ? 0.0
+        : data.map((e) => e.value.toDouble()).reduce((a, b) => a > b ? a : b);
+    // Nice tick interval so labels are evenly spaced and never overlap.
+    const targetTicks = 5.0;
+    final roughInterval = rawMax <= 0 ? 1.0 : rawMax / targetTicks;
+    final magnitude = math.pow(10.0, (math.log(roughInterval) / math.ln10).floor()).toDouble();
+    final residual = roughInterval / magnitude;
+    final niceInterval = (residual <= 1.5
+            ? 1.0
+            : residual <= 3.0
+                ? 2.0
+                : residual <= 7.0
+                    ? 5.0
+                    : 10.0) *
+        magnitude;
+    final interval = niceInterval < 1.0 ? 1.0 : niceInterval;
+    final maxY = ((rawMax / interval).ceil() * interval).clamp(interval, double.infinity);
+
+    return _DashboardPanelCard(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE8E8E8)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Column(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Task Status Overview',
-                    style: TextStyle(
+                    l10n?.taskStatusOverview ?? 'Task Status Overview',
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF1A1A1A),
+                      color: const Color(0xFF1A1A1A),
                     ),
                   ),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(
-                    'Distribution of tasks by status',
-                    style: TextStyle(fontSize: 13, color: Color(0xFF666666)),
+                    l10n?.taskStatusDistribution ?? 'Distribution of tasks by status',
+                    style: const TextStyle(fontSize: 13, color: const Color(0xFF666666)),
                   ),
                 ],
               ),
@@ -1122,7 +1492,7 @@ class _TaskStatusChart extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  '$total total',
+                  '$total ${l10n?.totalLabel ?? 'total'}',
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -1134,10 +1504,7 @@ class _TaskStatusChart extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           if (loading)
-            const SizedBox(
-              height: 220,
-              child: Center(child: CircularProgressIndicator()),
-            )
+            const SizedBox.shrink()
           else if (total == 0)
             SizedBox(
               height: 220,
@@ -1146,10 +1513,10 @@ class _TaskStatusChart extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(Icons.inbox_outlined,
-                        size: 48, color: Colors.grey.shade400),
+                        size: 48, color: Colors.grey.shade400,),
                     const SizedBox(height: 12),
                     Text(
-                      'No tasks yet',
+                      l10n?.noTasksYet ?? 'No tasks yet',
                       style: TextStyle(
                         fontSize: 16,
                         color: Colors.grey.shade500,
@@ -1168,11 +1535,8 @@ class _TaskStatusChart extends StatelessWidget {
                     flex: 3,
                     child: BarChart(
                       BarChartData(
-                        alignment: BarChartAlignment.spaceAround,
-                        maxY: data
-                                .map((e) => e.value.toDouble())
-                                .reduce((a, b) => a > b ? a : b) *
-                            1.3,
+                        alignment: BarChartAlignment.spaceEvenly,
+                        maxY: maxY,
                         barTouchData: BarTouchData(
                           touchTooltipData: BarTouchTooltipData(
                             getTooltipColor: (_) => const Color(0xFF333333),
@@ -1195,19 +1559,19 @@ class _TaskStatusChart extends StatelessWidget {
                               showTitles: true,
                               getTitlesWidget: (value, meta) {
                                 final labels = [
-                                  'Open',
-                                  'In Progress',
-                                  'Hold',
-                                  'Closed'
+                                  l10n?.openLabel ?? 'Open',
+                                  l10n?.taskStatusInProgress ?? 'In Progress',
+                                  l10n?.taskStatusHold ?? 'Hold',
+                                  l10n?.taskStatusClosed ?? 'Closed',
                                 ];
                                 return Padding(
                                   padding: const EdgeInsets.only(top: 8),
                                   child: Text(
                                     labels[value.toInt()],
                                     style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                      color: Color(0xFF666666),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF1A1A1A),
                                     ),
                                   ),
                                 );
@@ -1219,8 +1583,15 @@ class _TaskStatusChart extends StatelessWidget {
                             sideTitles: SideTitles(
                               showTitles: true,
                               reservedSize: 32,
+                              interval: interval,
                               getTitlesWidget: (value, meta) {
-                                if (value == 0) return const SizedBox();
+                                if (value < 0 || value > maxY) {
+                                  return const SizedBox.shrink();
+                                }
+                                // Only render whole-number ticks.
+                                if (value != value.toInt().toDouble()) {
+                                  return const SizedBox.shrink();
+                                }
                                 return Text(
                                   '${value.toInt()}',
                                   style: const TextStyle(
@@ -1241,7 +1612,7 @@ class _TaskStatusChart extends StatelessWidget {
                         gridData: FlGridData(
                           show: true,
                           drawVerticalLine: false,
-                          horizontalInterval: 1,
+                          horizontalInterval: interval,
                           getDrawingHorizontalLine: (value) => const FlLine(
                             color: Color(0xFFEEEEEE),
                             strokeWidth: 1,
@@ -1265,9 +1636,10 @@ class _TaskStatusChart extends StatelessWidget {
                             ),
                         ],
                       ),
+                      duration: Duration.zero,
                     ),
                   ),
-                  const SizedBox(width: 24),
+                  const SizedBox(width: 48),
                   Expanded(
                     flex: 2,
                     child: Column(
@@ -1329,29 +1701,39 @@ class _LegendItem extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        Expanded(
+        SizedBox(
+          width: 96,
           child: Text(
             label,
             style: const TextStyle(
               fontSize: 13,
-              color: Color(0xFF666666),
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF333333),
             ),
           ),
         ),
-        Text(
-          '$value',
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF333333),
+        SizedBox(
+          width: 36,
+          child: Text(
+            '$value',
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF333333),
+            ),
           ),
         ),
         const SizedBox(width: 6),
-        Text(
-          '(${percentage.toStringAsFixed(0)}%)',
-          style: const TextStyle(
-            fontSize: 12,
-            color: Color(0xFF999999),
+        SizedBox(
+          width: 52,
+          child: Text(
+            '(${percentage.toStringAsFixed(0)}%)',
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontSize: 12,
+              color: Color(0xFF999999),
+            ),
           ),
         ),
       ],
@@ -1372,22 +1754,11 @@ class _RenewalsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final top = renewals.take(5).toList();
 
-    return Container(
+    return _DashboardPanelCard(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE8E8E8)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1396,12 +1767,12 @@ class _RenewalsPanel extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Text(
-                    'AMC Renewals Due',
-                    style: TextStyle(
+                  Text(
+                    l10n?.amcRenewalsDue ?? 'AMC Renewals Due',
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF1A1A1A),
+                      color: const Color(0xFF1A1A1A),
                     ),
                   ),
                   if (renewals.isNotEmpty) ...[
@@ -1412,7 +1783,7 @@ class _RenewalsPanel extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: WebDashboardScreen._red.withValues(alpha: 0.1),
+                        color: const Color(0xFFF5F5F5),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
@@ -1430,9 +1801,9 @@ class _RenewalsPanel extends StatelessWidget {
               if (onViewAll != null && renewals.isNotEmpty)
                 TextButton(
                   onPressed: onViewAll,
-                  child: const Text(
-                    'View all',
-                    style: TextStyle(color: WebDashboardScreen._green),
+                  child: Text(
+                    l10n?.viewAll ?? 'View all',
+                    style: const TextStyle(color: WebDashboardScreen._green),
                   ),
                 ),
             ],
@@ -1444,7 +1815,7 @@ class _RenewalsPanel extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
               decoration: BoxDecoration(
-                color: const Color(0xFFE8F5E9),
+                color: const Color(0xFFF5F5F5),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
@@ -1542,90 +1913,81 @@ class _RenewalsPanel extends StatelessWidget {
   }
 }
 
-class _RenewalRow extends StatefulWidget {
+class _RenewalRow extends StatelessWidget {
   const _RenewalRow({required this.contract, required this.last});
 
   final AmcContract contract;
   final bool last;
 
   @override
-  State<_RenewalRow> createState() => _RenewalRowState();
-}
-
-class _RenewalRowState extends State<_RenewalRow> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final expired = widget.contract.status() == AmcStatus.expired;
+    final l10n = AppLocalizations.of(context);
+    final expired = contract.status() == AmcStatus.expired;
     final accent =
         expired ? WebDashboardScreen._red : WebDashboardScreen._orange;
-    final days = widget.contract.daysUntilExpiry();
+    final days = contract.daysUntilExpiry();
     final sub = expired
-        ? 'Expired ${-days} day${days == -1 ? '' : 's'} ago'
-        : 'Expires in $days day${days == 1 ? '' : 's'}';
+        ? (l10n?.expiredDaysAgo(-days) ?? 'Expired ${-days} day(s) ago')
+        : (days == 1
+            ? (l10n?.expiresInDay ?? 'Expires in 1 day')
+            : (l10n?.expiresInDays(days) ?? 'Expires in $days days'));
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: _hovered ? const Color(0xFFF5F7F6) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          border: widget.last
-              ? null
-              : const Border(
-                  bottom: BorderSide(color: Color(0xFFEEEEEE)),
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      decoration: BoxDecoration(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        border: last
+            ? null
+            : const Border(
+                bottom: BorderSide(color: Color(0xFFEEEEEE)),
+              ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF5F5F5),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.autorenew, size: 20, color: accent),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  contract.companyName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1A1A1A),
+                  ),
                 ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.autorenew, size: 20, color: accent),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.contract.companyName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF1A1A1A),
-                    ),
+                const SizedBox(height: 2),
+                Text(
+                  sub,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: accent,
+                    fontWeight: FontWeight.w500,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    sub,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: accent,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            Icon(
-              expired ? Icons.error_outline : Icons.schedule,
-              size: 18,
-              color: accent,
-            ),
-          ],
-        ),
+          ),
+          Icon(
+            expired ? Icons.error_outline : Icons.schedule,
+            size: 18,
+            color: accent,
+          ),
+        ],
       ),
     );
   }
@@ -1640,13 +2002,13 @@ class _BackgroundPainter extends CustomPainter {
     const gradient = LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: const [
+      colors: [
         Color(0xFFF0F7F4), // Light mint
         Color(0xFFF8FAF9), // Off-white
         Color(0xFFFAFBFC), // Very light
         Color(0xFFF5F9F7), // Light green tint
       ],
-      stops: const [0.0, 0.3, 0.7, 1.0],
+      stops: [0.0, 0.3, 0.7, 1.0],
     );
 
     final paint = Paint()..shader = gradient.createShader(rect);
@@ -1713,7 +2075,7 @@ class _BackgroundPainter extends CustomPainter {
       ..shader = topGradient
           .createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.4));
     canvas.drawRect(
-        Rect.fromLTWH(0, 0, size.width, size.height * 0.4), topOverlayPaint);
+        Rect.fromLTWH(0, 0, size.width, size.height * 0.4), topOverlayPaint,);
   }
 
   @override

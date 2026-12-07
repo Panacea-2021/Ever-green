@@ -25,7 +25,9 @@ final usersListProvider = FutureProvider.autoDispose<List<User>>((ref) {
   if (!_canQueryUsers(role)) {
     return Future.value(const <User>[]);
   }
-  return ref.watch(evergreenRepositoryProvider).getUsers();
+  // Company Managers (client admins) only manage POC users of their companies.
+  final accessLevel = role == UserRole.clientAdmin ? 'client' : null;
+  return ref.watch(evergreenRepositoryProvider).getUsers(accessLevel: accessLevel);
 });
 
 /// A managed application user (distinct from the logged-in auth [User]).
@@ -43,6 +45,7 @@ class AppUser {
   final List<UserCompany> companies;
   final String? avatarUrl;
   final DateTime? createdAt;
+  final String? createdBy;
 
   const AppUser({
     required this.id,
@@ -56,6 +59,7 @@ class AppUser {
     this.companies = const [],
     this.avatarUrl,
     this.createdAt,
+    this.createdBy,
   });
 
   factory AppUser.fromUser(User user) => AppUser(
@@ -70,6 +74,7 @@ class AppUser {
         companies: user.companies,
         avatarUrl: user.profilePictureUrl,
         createdAt: user.createdAt,
+        createdBy: user.createdBy,
       );
 
   bool get isActive => active;
@@ -98,6 +103,7 @@ class AppUser {
       companies: companies,
       avatarUrl: avatarUrl,
       createdAt: createdAt,
+      createdBy: createdBy,
     );
   }
 

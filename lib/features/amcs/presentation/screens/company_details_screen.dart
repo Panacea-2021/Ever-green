@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
-import '../../domain/models/amc_contract.dart';
+
 
 const Color _trendDown = Color(0xFFBF0F0F);
 const Color _trendUp = Color(0xFF106220);
@@ -122,7 +122,7 @@ class CompanyDetailsScreen extends ConsumerWidget {
       onRetry: () => ref.invalidate(equipmentsProvider(id)),
     );
 
-    final headerImage = mediaUrl(company?.logo ?? imageUrl);
+    final headerImage = mediaUrl(company?.imageUrl ?? imageUrl);
 
     return Scaffold(
       backgroundColor: Colors.white,

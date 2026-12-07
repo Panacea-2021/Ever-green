@@ -6,22 +6,34 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
-import '../../../../core/models/backend_models.dart';
+import '../../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../../core/router/routes.dart';
+import '../../../tasks/domain/models/task_item.dart' show TaskStatus;
+import '../../../tasks/presentation/screens/task_board_screen.dart'
+    show TaskBoardScope;
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../data/auth_profile_provider.dart';
 import '../../../../shared/widgets/app_drawer.dart';
 import '../../../../shared/widgets/custom_menu_icon.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/my_companies_provider.dart';
 
-class ProfileScreen extends ConsumerWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = this.ref;
     final user = ref.watch(currentUserProvider);
     final role = ref.watch(currentUserRoleProvider);
 
@@ -33,9 +45,20 @@ class ProfileScreen extends ConsumerWidget {
         statusBarIconBrightness: Brightness.dark,
         statusBarBrightness: Brightness.light,
       ),
-      child: Scaffold(
-        backgroundColor: Colors.white,
-        drawer: const AppDrawer(),
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+            _scaffoldKey.currentState?.closeDrawer();
+            return;
+          }
+          context.go(Routes.home);
+        },
+        child: Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: Colors.white,
+          drawer: const AppDrawer(),
         body: Stack(
           children: [
             // Same decorative background as the Home page.
@@ -121,9 +144,9 @@ class ProfileScreen extends ConsumerWidget {
           ],
         ),
       ),
+    ),
     );
   }
-
   Widget _webBuild(
     BuildContext context,
     WidgetRef ref,
@@ -201,35 +224,44 @@ class ProfileScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
-        child: LayoutBuilder(
-          builder: (context, c) {
-            if (c.maxWidth < 760) {
-              return Column(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          const padding = EdgeInsets.fromLTRB(28, 24, 28, 28);
+          if (constraints.maxWidth < 760) {
+            return SingleChildScrollView(
+              primary: false,
+              padding: padding,
+              child: Column(
                 children: [
                   identity,
                   const SizedBox(height: 24),
                   _webMenuGrid(context, role, 1),
                 ],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: 360, child: identity),
-                const SizedBox(width: 28),
-                Expanded(
-                  child: _webMenuGrid(
-                    context,
-                    role,
-                    c.maxWidth >= 1000 ? 2 : 1,
-                  ),
-                ),
-              ],
+              ),
             );
-          },
-        ),
+          }
+
+          return SizedBox.expand(
+            child: Padding(
+              padding: padding,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 360, child: identity),
+                  const SizedBox(width: 28),
+                  Expanded(
+                    child: _webMenuGrid(
+                      context,
+                      role,
+                      1,
+                      fillHeight: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -243,24 +275,36 @@ class ProfileScreen extends ConsumerWidget {
         ),
       );
 
-  Widget _webMenuGrid(BuildContext context, UserRole role, int columns) {
+  Widget _webMenuGrid(BuildContext context, UserRole role, int columns, {bool fillHeight = false}) {
     final items = <(_MenuEntry, Color)>[
-      (
-        _MenuEntry(
-          icon: Icons.business_outlined,
-          label: 'Company Profile',
-          onTap: () => _showCompanySheet(context),
+      if (role.isClientSide)
+        (
+          _MenuEntry(
+            icon: Icons.business_outlined,
+            label: 'Company Profile',
+            onTap: () => _showCompanySheet(context),
+          ),
+          const Color(0xFF106220),
         ),
-        const Color(0xFF106220),
-      ),
-      (
-        _MenuEntry(
-          icon: Icons.assignment_outlined,
-          label: role.isClientSide ? 'My Service History' : 'My Tasks History',
-          onTap: () => context.push(Routes.taskBoard),
+      if (role != UserRole.superAdmin)
+        (
+          _MenuEntry(
+            icon: Icons.assignment_outlined,
+            label:
+                role.isClientSide ? 'My Service History' : 'My Tasks History',
+            onTap: () => context.push(
+              Routes.taskBoard,
+              extra: {
+                'status': TaskStatus.closed,
+                'title': 'Task History',
+                'scope': role.isClientSide
+                    ? TaskBoardScope.raisedByMe
+                    : TaskBoardScope.assignedToMe,
+              },
+            ),
+          ),
+          const Color(0xFF2563EB),
         ),
-        const Color(0xFF2563EB),
-      ),
       if (Permissions.canViewAuditLog(role))
         (
           _MenuEntry(
@@ -290,6 +334,27 @@ class ProfileScreen extends ConsumerWidget {
     ];
 
     const gap = 18.0;
+
+    if (fillHeight && items.isNotEmpty) {
+      return Column(
+        children: [
+          for (int i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: gap),
+            Expanded(
+              child: SizedBox(
+                width: double.infinity,
+                child: _WebMenuTile(
+                  entry: items[i].$1,
+                  color: items[i].$2,
+                  fillHeight: true,
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, c) {
         final w = (c.maxWidth - gap * (columns - 1)) / columns;
@@ -412,7 +477,16 @@ class ProfileScreen extends ConsumerWidget {
       _MenuEntry(
         icon: Icons.assignment_outlined,
         label: role.isClientSide ? 'My Service History' : 'My Tasks History',
-        onTap: () => context.push(Routes.taskBoard),
+        onTap: () => context.push(
+          Routes.taskBoard,
+          extra: {
+            'status': TaskStatus.closed,
+            'title': 'Task History',
+            'scope': role.isClientSide
+                ? TaskBoardScope.raisedByMe
+                : TaskBoardScope.assignedToMe,
+          },
+        ),
       ),
       if (Permissions.canViewAuditLog(role))
         _MenuEntry(
@@ -516,6 +590,24 @@ class ProfileScreen extends ConsumerWidget {
   // from `auth/me`.
   // ---------------------------------------------------------------------------
   void _showCompanySheet(BuildContext context) {
+    if (kIsWeb) {
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 24,
+          ),
+          constraints: BoxConstraints(
+            maxWidth: 640,
+            maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.85,
+          ),
+          child: const _CompanyProfileSheet(showCloseButton: true),
+        ),
+      );
+      return;
+    }
+
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.white,
@@ -654,13 +746,26 @@ class ProfileScreen extends ConsumerWidget {
 }
 
 class _CompanyProfileSheet extends ConsumerWidget {
-  const _CompanyProfileSheet();
+  const _CompanyProfileSheet({this.showCloseButton = false});
+
+  final bool showCloseButton;
 
   static const Color _ink = Color(0xFF1C2B20);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(myCompaniesProvider);
+    final profileAsync = ref.watch(authProfileProvider);
+    final async = profileAsync.when(
+      data: (body) {
+        final fromProfile = companiesFromProfile(body);
+        if (fromProfile.isNotEmpty) {
+          return AsyncData<List<Company>>(fromProfile);
+        }
+        return ref.watch(myCompaniesProvider);
+      },
+      loading: () => ref.watch(myCompaniesProvider),
+      error: (_, __) => ref.watch(myCompaniesProvider),
+    );
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.8,
@@ -676,18 +781,32 @@ class _CompanyProfileSheet extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
+            if (!showCloseButton)
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            _sheetTitle('Company Profile'),
+            SizedBox(height: showCloseButton ? 8 : 16),
+            if (showCloseButton)
+              Row(
+                children: [
+                  Expanded(child: _sheetTitle('Company Profile')),
+                  IconButton(
+                    key: const ValueKey('company-profile-close'),
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              )
+            else
+              _sheetTitle('Company Profile'),
             const SizedBox(height: 14),
             Flexible(
               child: async.when(
@@ -947,10 +1066,15 @@ class _CompanyProfileSheet extends ConsumerWidget {
 }
 
 class _WebMenuTile extends StatefulWidget {
-  const _WebMenuTile({required this.entry, required this.color});
+  const _WebMenuTile({
+    required this.entry,
+    required this.color,
+    this.fillHeight = false,
+  });
 
   final _MenuEntry entry;
   final Color color;
+  final bool fillHeight;
 
   @override
   State<_WebMenuTile> createState() => _WebMenuTileState();
@@ -990,69 +1114,135 @@ class _WebMenuTileState extends State<_WebMenuTile> {
               ),
             ],
           ),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(width: 5, color: color),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 54,
-                          height: 54,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                color.withValues(alpha: 0.18),
-                                color.withValues(alpha: 0.06),
-                              ],
-                            ),
+          child: widget.fillHeight
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(width: 5, color: color),
+                    Expanded(
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 54,
+                                height: 54,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      color.withValues(alpha: 0.18),
+                                      color.withValues(alpha: 0.06),
+                                    ],
+                                  ),
+                                ),
+                                child:
+                                    Icon(widget.entry.icon, size: 26, color: color),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Text(
+                                  widget.entry.label,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF1C2B20),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: _hover
+                                      ? color
+                                      : color.withValues(alpha: 0.08),
+                                ),
+                                child: Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 18,
+                                  color: _hover ? Colors.white : color,
+                                ),
+                              ),
+                            ],
                           ),
-                          child:
-                              Icon(widget.entry.icon, size: 26, color: color),
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Text(
-                            widget.entry.label,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF1C2B20),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color:
-                                _hover ? color : color.withValues(alpha: 0.08),
-                          ),
-                          child: Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 18,
-                            color: _hover ? Colors.white : color,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
+                  ],
+                )
+              : IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(width: 5, color: color),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 54,
+                                height: 54,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      color.withValues(alpha: 0.18),
+                                      color.withValues(alpha: 0.06),
+                                    ],
+                                  ),
+                                ),
+                                child: Icon(widget.entry.icon,
+                                    size: 26, color: color,),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Text(
+                                  widget.entry.label,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF1C2B20),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: _hover
+                                      ? color
+                                      : color.withValues(alpha: 0.08),
+                                ),
+                                child: Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 18,
+                                  color: _hover ? Colors.white : color,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
         ),
       ),
     );

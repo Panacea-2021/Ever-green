@@ -8,11 +8,13 @@ import '../../../../core/router/routes.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/task_provider.dart';
+import '../../../users/data/user_provider.dart' show usersListProvider;
 import '../../domain/models/task_item.dart';
 import '../widgets/task_timeline.dart';
 import '../widgets/task_action_button.dart';
 import '../widgets/task_action_handler.dart';
 import '../widgets/task_workflow.dart';
+import '../../../../web/widgets/web_header_actions.dart';
 
 /// Task details screen matching Figma design with:
 /// - Hero image header with title overlay
@@ -78,7 +80,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     // Use passed values or fallback to provider data
     final task = match.isNotEmpty ? match.first : null;
 
-    if (task == null && taskTitle == null && async.isLoading) {
+    if (task == null && async.isLoading) {
       return const Scaffold(
         backgroundColor: Colors.white,
         body: Center(child: CircularProgressIndicator(color: _green)),
@@ -108,15 +110,32 @@ class TaskDetailsScreen extends ConsumerWidget {
     final company = companyName ?? task?.companyName ?? '';
     final companyContact = task?.source?.company?.poc;
     final hasCompany = task?.source?.company != null;
+    final allUsers = ref.watch(usersListProvider).valueOrNull ?? const [];
+    User? userById(int? id) {
+      if (id == null) return null;
+      for (final u in allUsers) {
+        if (u.backendId == id) return u;
+      }
+      return null;
+    }
+    final clientUser = userById(task?.source?.client?.id);
+    final techUser = userById(task?.source?.technician?.id);
     final client = hasCompany
-        ? companyContact?.name ?? ''
-        : clientName ?? task?.clientName ?? '';
+        ? (companyContact?.name ?? '')
+        : (clientUser?.name ?? clientName ?? task?.clientName ?? '');
     final mob = hasCompany
-        ? companyContact?.phone ?? ''
-        : mobile ?? task?.clientPhone ?? '';
+        ? (companyContact?.phone ?? '')
+        : (clientUser?.phone ?? mobile ?? task?.clientPhone ?? '');
     final tech =
         technician ?? (task != null && task.hasAssignee ? task.assignee : '');
+    final resolvedTech = techUser?.name ?? tech;
     final techMob = technicianMobile ?? task?.technicianPhone ?? '';
+    final resolvedTechMob = techUser?.phone ?? techMob;
+    // Show "Accepted by" only when technician has actually accepted the task,
+    // otherwise show "Assigned to"
+    final isActuallyAccepted = task?.isAccepted ?? false;
+    final technicianLabel = isActuallyAccepted ? 'Accepted By' : 'Assigned To';
+    final acceptedBy = task != null && task.hasAssignee ? resolvedTech : null;
     final created = createdOn ?? _fmt(task?.createdAt);
     final sNo = serialNumber ?? serial;
     final desc = description ?? task?.description ?? '';
@@ -127,6 +146,11 @@ class TaskDetailsScreen extends ConsumerWidget {
     final actions =
         task == null ? const <TaskButton>[] : taskDetailButtonsFor(task, user);
     final canEdit = taskMenuFor(role).contains(TaskMenuItem.edit);
+
+    final editButton = canEdit
+        ? _buildBottomButtons(context, ref, task, title, loc, stat, company,
+            client, mob, tech, techMob, created, sNo, desc,)
+        : null;
 
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -171,57 +195,99 @@ class TaskDetailsScreen extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: kIsWeb ? 14 : 20),
         if (individual)
-          _buildContactCard(context, task!)
+          _buildContactCard(context, task!, resolvedTechMob, acceptedBy, technicianLabel: technicianLabel)
         else
-          _buildCompanyCard(company, client, mob),
-        const SizedBox(height: 20),
+          _buildCompanyCard(
+            company,
+            client,
+            mob,
+            techMobile: resolvedTechMob,
+            acceptedBy: acceptedBy,
+            technicianLabel: technicianLabel,
+            imageUrl: mediaUrl(task?.source?.company?.imageUrl),
+          ),
+        const SizedBox(height: kIsWeb ? 14 : 20),
         _buildTaskDetailsCard(
           task?.ticketNo ?? '',
           task?.source?.issueTypeLabel ?? '',
-          tech,
-          techMob,
+          resolvedTech,
           created,
           individual ? null : sNo,
           desc,
           lastUpdated,
           task?.source?.equipment?.serviceType?.name,
+          equipmentImageUrl: task?.source?.equipment?.imageUrl,
         ),
         if (task != null && actions.isNotEmpty) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: kIsWeb ? 14 : 20),
           _buildActionsCard(context, ref, task, actions),
         ],
         if (task != null && task.taskId > 0) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: kIsWeb ? 14 : 20),
           TaskTimelineCard(taskId: task.taskId),
         ],
         const SizedBox(height: 24),
       ],
     );
-    final editButton = canEdit
-        ? _buildBottomButtons(context, ref, task, title, loc, stat, company,
-            client, mob, tech, techMob, created, sNo, desc,)
-        : null;
+
+    // On web, register the Edit action in the module header so there is a
+    // single "Task Details" heading (the frame's) with the Edit button on the
+    // right, instead of a duplicate heading inside the page.
+    if (kIsWeb && canEdit && task != null) {
+      void editTask() {
+        if (task.isIndividual) {
+          showEditTaskSheet(context, task);
+          return;
+        }
+        context.push(
+          '${Routes.addTask}/edit',
+          extra: {
+            'isEdit': true,
+            'companyName': company,
+            'editTask': {
+              'taskId': taskId,
+              'taskTitle': title,
+              'location': loc,
+              'status': stat,
+              'companyName': company,
+              'clientName': client,
+              'mobile': mob,
+              'technician': tech,
+              'technicianMobile': techMob,
+              'createdOn': created,
+              'serialNumber': sNo,
+              'description': desc,
+            },
+          },
+        );
+      }
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        ref.read(webHeaderActionsProvider).setActions([
+          WebHeaderAction(
+            label: 'Edit',
+            icon: Icons.edit,
+            isPrimary: true,
+            onPressed: editTask,
+          ),
+        ]);
+      });
+    }
 
     return Scaffold(
       backgroundColor: kIsWeb ? const Color(0xFFF3F7F3) : Colors.white,
       body: kIsWeb
-          ? Column(
-              children: [
-                if (editButton != null) editButton,
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1040),
-                        child: details,
-                      ),
-                    ),
-                  ),
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1040),
+                  child: details,
                 ),
-              ],
+              ),
             )
           : Column(
               children: [
@@ -240,12 +306,12 @@ class TaskDetailsScreen extends ConsumerWidget {
       ),
     );
     return SizedBox(
-      height: 344,
+      height: kIsWeb ? 200 : 344,
       child: Stack(
         children: [
           // Hero Image
           Positioned.fill(
-            child: taskImage(img, fallback: fallback),
+            child: taskImage(img, fit: BoxFit.contain, fallback: fallback),
           ),
 
           // Gradient overlay for text readability
@@ -264,19 +330,15 @@ class TaskDetailsScreen extends ConsumerWidget {
             ),
           ),
 
-          // Back button and title
-          SafeArea(
+          // Title only (back icon removed per design); web shows the heading
+          // in the header row instead of over the banner.
+          if (!kIsWeb)
+            const SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
-                  GestureDetector(
-                    onTap: () => context.pop(),
-                    child: const Icon(Icons.arrow_back,
-                        color: Colors.white, size: 24,),
-                  ),
-                  const SizedBox(width: 12),
-                  const Text(
+                  Text(
                     'Task Details',
                     style: TextStyle(
                       fontFamily: 'Montserrat',
@@ -352,7 +414,8 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildCompanyCard(String company, String client, String mobile) {
+  Widget _buildCompanyCard(String company, String client, String mobile,
+      {String? imageUrl, String techMobile = '', String? acceptedBy, String technicianLabel = 'Accepted By',}) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
       padding: const EdgeInsets.fromLTRB(15, 18, 15, 20),
@@ -369,7 +432,7 @@ class TaskDetailsScreen extends ConsumerWidget {
       ),
       child: Column(
         children: [
-          // Icon
+          // Icon / image
           Container(
             width: 51,
             height: 51,
@@ -377,7 +440,15 @@ class TaskDetailsScreen extends ConsumerWidget {
               color: _greenTitle.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.business, color: _greenTitle, size: 26),
+            clipBehavior: Clip.antiAlias,
+            child: (imageUrl != null && imageUrl.isNotEmpty)
+                ? Image.network(
+                    imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.business, color: _greenTitle, size: 26),
+                  )
+                : const Icon(Icons.business, color: _greenTitle, size: 26),
           ),
           const SizedBox(height: 14),
 
@@ -394,24 +465,17 @@ class TaskDetailsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
 
-          // Name
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField('Name', company.isEmpty ? '-' : company),
-          ),
-          const SizedBox(height: 14),
-
-          // Client
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField('Raised By', client.isEmpty ? '-' : client),
-          ),
-          const SizedBox(height: 14),
-
-          // Mobile
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField('Mobile', mobile.isEmpty ? '-' : mobile),
+          // Name / Raised By / Mobile on the left, Assigned To/Accepted By + Mobile on the
+          // right.
+          _buildContactRow(
+            left: [
+              _infoField('Name', company.isEmpty ? '-' : company),
+              _infoField('Raised By', client.isEmpty ? '-' : client),
+              _infoField('Mobile', mobile.isEmpty ? '-' : mobile),
+            ],
+            acceptedBy: acceptedBy,
+            techMobile: techMobile,
+            technicianLabel: technicianLabel,
           ),
         ],
       ),
@@ -420,7 +484,8 @@ class TaskDetailsScreen extends ConsumerWidget {
 
   /// Individual tickets: the person, a tap-to-copy mobile number and the
   /// address, in place of the company / equipment details.
-  Widget _buildContactCard(BuildContext context, TaskItem task) {
+  Widget _buildContactCard(
+      BuildContext context, TaskItem task, String techMobile, String? acceptedBy, {String technicianLabel = 'Accepted By',}) {
     final phone = task.contactPhone;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
@@ -460,51 +525,105 @@ class TaskDetailsScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 24),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField(
-              'Name',
-              task.contactName.isEmpty ? '-' : task.contactName,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: phone.isEmpty
-                ? _infoField('Mobile', '-')
-                : InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      await Clipboard.setData(ClipboardData(text: phone));
-                      messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text('Mobile number copied'),
-                          backgroundColor: _green,
-                        ),
-                      );
-                    },
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                            child: _infoField('Mobile', phone, link: true),),
-                        const SizedBox(width: 6),
-                        const Icon(Icons.copy_rounded, size: 16, color: _green),
-                      ],
+          // Contact details on the left, Accepted By + Mobile on the right.
+          _buildContactRow(
+            left: [
+              _infoField(
+                'Name',
+                task.contactName.isEmpty ? '-' : task.contactName,
+              ),
+              phone.isEmpty
+                  ? _infoField('Mobile', '-')
+                  : InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        await Clipboard.setData(ClipboardData(text: phone));
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text('Mobile number copied'),
+                            backgroundColor: _green,
+                          ),
+                        );
+                      },
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                              child: _infoField('Mobile', phone, link: true),),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.copy_rounded, size: 16, color: _green),
+                        ],
+                      ),
                     ),
-                  ),
-          ),
-          const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField(
-              'Address',
-              task.address.isEmpty ? '-' : task.address,
-            ),
+              _infoField(
+                'Raised By',
+                (task.clientName.isNotEmpty
+                        ? task.clientName
+                        : (task.contactName.isNotEmpty
+                            ? task.contactName
+                            : 'Not Available')),
+              ),
+            ],
+            acceptedBy: acceptedBy,
+            techMobile: techMobile,
+            technicianLabel: technicianLabel,
           ),
         ],
       ),
+    );
+  }
+
+  /// Lays out the top card fields: the contact details on the left and
+  /// Accepted By + Mobile stacked on the right. On narrow screens the right
+  /// side wraps below the left content instead of overflowing.
+  Widget _buildContactRow({
+    required List<Widget> left,
+    required String techMobile,
+    String? acceptedBy,
+    String technicianLabel = 'Accepted By',
+  }) {
+    final leftColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < left.length; i++) ...[
+          if (i > 0) const SizedBox(height: 14),
+          left[i],
+        ],
+      ],
+    );
+    final rightColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _infoField(
+          technicianLabel,
+          (acceptedBy == null || acceptedBy.isEmpty) ? '-' : acceptedBy,
+        ),
+        const SizedBox(height: 14),
+        _infoField('Mobile', techMobile.isEmpty ? '-' : techMobile),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 420) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              leftColumn,
+              const SizedBox(height: 14),
+              rightColumn,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 2, child: leftColumn),
+            const SizedBox(width: 16),
+            Expanded(flex: 1, child: rightColumn),
+          ],
+        );
+      },
     );
   }
 
@@ -512,13 +631,13 @@ class TaskDetailsScreen extends ConsumerWidget {
     String ticketNo,
     String issueType,
     String technician,
-    String techMobile,
     String createdOn,
     String? serialNo,
     String description,
     String lastUpdated,
-    String? serviceType,
-  ) {
+    String? serviceType, {
+    String? equipmentImageUrl,
+  }) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
       decoration: BoxDecoration(
@@ -538,7 +657,7 @@ class TaskDetailsScreen extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(15, 20, 15, 0),
             child: Column(
               children: [
-                // Icon
+                // Icon / image
                 Container(
                   width: 47,
                   height: 47,
@@ -546,22 +665,21 @@ class TaskDetailsScreen extends ConsumerWidget {
                     color: _blueTitle.withValues(alpha: 0.1),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.build_outlined,
-                      color: _blueTitle, size: 24,),
+                  clipBehavior: Clip.antiAlias,
+                  child: (equipmentImageUrl != null &&
+                          equipmentImageUrl.isNotEmpty)
+                      ? Image.network(
+                          equipmentImageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Icon(
+                              Icons.build_outlined,
+                              color: _blueTitle,
+                              size: 24,),
+                        )
+                      : const Icon(Icons.build_outlined,
+                          color: _blueTitle, size: 24,),
                 ),
                 const SizedBox(height: 12),
-
-                // Title
-                const Text(
-                  'Task Details',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: _blueTitle,
-                    letterSpacing: -0.54,
-                  ),
-                ),
                 const SizedBox(height: 24),
 
                 Align(
@@ -596,14 +714,6 @@ class TaskDetailsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 12),
 
-                // Mobile
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Mobile', techMobile.isEmpty ? '-' : techMobile,),
-                ),
-                const SizedBox(height: 12),
-
                 // Created on
                 Align(
                   alignment: Alignment.centerLeft,
@@ -627,7 +737,7 @@ class TaskDetailsScreen extends ConsumerWidget {
                   child: _infoField(
                       'Description', description.isEmpty ? '-' : description,),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: kIsWeb ? 14 : 20),
               ],
             ),
           ),
@@ -773,6 +883,85 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
+  Widget _webEditButton(
+    BuildContext context,
+    WidgetRef ref,
+    TaskItem? task,
+    String title,
+    String loc,
+    String stat,
+    String company,
+    String client,
+    String mob,
+    String tech,
+    String techMob,
+    String created,
+    String sNo,
+    String desc,
+  ) {
+    void editTask() {
+      if (task != null && task.isIndividual) {
+        showEditTaskSheet(context, task);
+        return;
+      }
+      context.push(
+        '${Routes.addTask}/edit',
+        extra: {
+          'isEdit': true,
+          'companyName': company,
+          'editTask': {
+            'taskId': taskId,
+            'taskTitle': title,
+            'location': loc,
+            'status': stat,
+            'companyName': company,
+            'clientName': client,
+            'mobile': mob,
+            'technician': tech,
+            'technicianMobile': techMob,
+            'createdOn': created,
+            'serialNumber': sNo,
+            'description': desc,
+          },
+        },
+      );
+    }
+
+    return Material(
+      color: _green,
+      borderRadius: BorderRadius.circular(12),
+      elevation: 2,
+      shadowColor: _green.withValues(alpha: 0.4),
+      child: InkWell(
+        onTap: editTask,
+        borderRadius: BorderRadius.circular(12),
+        hoverColor: Colors.white.withValues(alpha: 0.12),
+        splashColor: Colors.white.withValues(alpha: 0.2),
+        child: Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.edit_outlined, color: Colors.white, size: 18),
+              SizedBox(width: 8),
+              Text(
+                'Edit',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBottomButtons(
     BuildContext context,
     WidgetRef ref,
@@ -817,33 +1006,35 @@ class TaskDetailsScreen extends ConsumerWidget {
       );
     }
 
-    final button = GestureDetector(
-      onTap: editTask,
-      child: Container(
-        height: 46,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(32),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [_green, Color.lerp(_green, Colors.black, 0.12)!],
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: _green.withValues(alpha: 0.3),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: const Text(
-          'Edit',
-          style: TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-            color: Colors.white,
+    final button = Material(
+      color: _green,
+      borderRadius: BorderRadius.circular(12),
+      elevation: 2,
+      shadowColor: _green.withValues(alpha: 0.4),
+      child: InkWell(
+        onTap: editTask,
+        borderRadius: BorderRadius.circular(12),
+        hoverColor: Colors.white.withValues(alpha: 0.12),
+        splashColor: Colors.white.withValues(alpha: 0.2),
+        child: Container(
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.edit_outlined, color: Colors.white, size: 18),
+              SizedBox(width: 8),
+              Text(
+                'Edit',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ],
           ),
         ),
       ),

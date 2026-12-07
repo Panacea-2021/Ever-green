@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 /// The four access levels in the app. Drives RBAC gating of menu items,
 /// routes and the audit-log actor role.
 enum UserRole {
@@ -17,9 +19,9 @@ extension UserRoleX on UserRole {
       case UserRole.superAdmin:
         return 'Super Admin';
       case UserRole.manager:
-        return 'Manager';
+        return kIsWeb ? 'EG Manager' : 'Manager';
       case UserRole.seniorTechnician:
-        return 'Senior Service Engineer';
+        return 'Jr. Service Engineer';
       case UserRole.technician:
         return 'Service Engineer';
       case UserRole.coldRoomTechnician:
@@ -162,6 +164,7 @@ class User {
   final String? profilePictureUrl;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final String? createdBy;
 
   const User({
     required this.id,
@@ -178,6 +181,7 @@ class User {
     this.profilePictureUrl,
     this.createdAt,
     this.updatedAt,
+    this.createdBy,
   });
 
   int get backendId => int.tryParse(id) ?? 0;
@@ -224,6 +228,8 @@ class User {
       profilePictureUrl: json['avatar_url']?.toString(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
+      // Prefer created_by_name (the resolved name from getAllUser) over created_by (the ID/phone)
+      createdBy: json['created_by_name']?.toString() ?? json['created_by']?.toString() ?? json['createdBy']?.toString(),
     );
   }
 
@@ -247,6 +253,7 @@ class User {
       profilePictureUrl: json['profilePictureUrl'] as String?,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? ''),
+      createdBy: json['createdBy']?.toString() ?? json['created_by']?.toString(),
     );
   }
 
@@ -266,6 +273,7 @@ class User {
       'profilePictureUrl': profilePictureUrl,
       'createdAt': createdAt?.toIso8601String(),
       'updatedAt': updatedAt?.toIso8601String(),
+      'createdBy': createdBy,
     };
   }
 
@@ -284,6 +292,7 @@ class User {
     String? profilePictureUrl,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? createdBy,
   }) {
     return User(
       id: id ?? this.id,
@@ -300,6 +309,7 @@ class User {
       profilePictureUrl: profilePictureUrl ?? this.profilePictureUrl,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      createdBy: createdBy ?? this.createdBy,
     );
   }
 }

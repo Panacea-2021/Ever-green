@@ -29,8 +29,11 @@ class TaskActionHandler {
   TaskActions get _actions => ref.read(taskActionsProvider);
 
   /// Dispatches [action] for [t]. [onDeleted] runs after a successful delete.
-  Future<void> run(TaskItem t, TaskAction action,
-      {VoidCallback? onDeleted,}) async {
+  Future<void> run(
+    TaskItem t,
+    TaskAction action, {
+    VoidCallback? onDeleted,
+  }) async {
     switch (action) {
       case TaskAction.serviceReport:
         await serviceReport(t);
@@ -57,11 +60,12 @@ class TaskActionHandler {
       case TaskAction.status:
         await _statusSheet(t);
       case TaskAction.escalate:
+        await _escalateSheet(t);
+      case TaskAction.deescalate:
         await runTaskAction(
           context,
-          () => _actions.escalate(t,
-              reason: 'Overdue by ${-t.hoursToSla()}h (SLA)',),
-          success: '${t.title} escalated to Manager',
+          () => _actions.deescalate(t),
+          success: '${t.title} de-escalated',
         );
       case TaskAction.accept:
         await runTaskAction(
@@ -83,10 +87,20 @@ class TaskActionHandler {
         );
       case TaskAction.rate:
         await _rateSheet(t);
+      case TaskAction.confirmWork:
+        await _confirmWorkDialog(t);
       case TaskAction.markCompleted:
       case TaskAction.closeTask:
         final closing = action == TaskAction.closeTask;
-        final note = await askTaskFinishNote(context, t, closing: closing);
+        final role = ref.read(currentUserRoleProvider);
+        final isManagerial =
+            role == UserRole.superAdmin || role == UserRole.manager;
+        final note = await askTaskFinishNote(
+          context,
+          t,
+          closing: closing,
+          requireNote: closing && isManagerial,
+        );
         if (note == null || !context.mounted) return;
         await runTaskAction(
           context,
@@ -122,6 +136,11 @@ class TaskActionHandler {
     );
   }
 
+  /// Shows a priority picker dialog/sheet allowing selection of all 4 priority levels.
+  Future<void> showPriorityPicker(BuildContext ctx, TaskItem t) async {
+    await _prioritySheet(t);
+  }
+
   // ---- Service report ----
 
   /// "Service Report" dialog: Share opens the share sheet, Print the system
@@ -136,11 +155,12 @@ class TaskActionHandler {
         : await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),),
               title: const Text(
                 'Service Report',
-          style:
-              TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w600),
+                style: TextStyle(
+                    fontFamily: 'Montserrat', fontWeight: FontWeight.w600,),
               ),
               content: Text(
                 'Generate service report for "${t.title}"?',
@@ -224,50 +244,78 @@ class TaskActionHandler {
 
   /// Service Engineer picker; busy engineers need a confirmation.
   Future<void> assign(TaskItem t, {bool reassign = false}) async {
-    final picked = await showModalBottomSheet<(User, TechnicianStats)>(
-      context: context,
-      backgroundColor: Colors.white,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: _sheetShape,
-      builder: (ctx) => ListView(
-        shrinkWrap: true,
-        padding: EdgeInsets.fromLTRB(20, 20, 20, _inset(ctx) + 8),
-        children: [
-          Text(
-            reassign
-                ? 'Reassign Service Engineer'
-                : 'Assign to Service Engineer',
-            style: const TextStyle(
-              fontFamily: 'Montserrat',
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
+    Widget technicianChoices(BuildContext ctx) => TechnicianChoices(
+          builder: (techs, stats) => Column(
+            children: [
+              for (final tech in techs)
+                _technicianTile(ctx, tech, statsFor(tech, stats)),
+            ],
           ),
-          if (reassign && t.hasAssignee) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Currently: ${t.assignee}',
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF6B6B6B),
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          TechnicianChoices(
-            builder: (techs, stats) => Column(
+        );
+
+    final title =
+        reassign ? 'Reassign Service Engineer' : 'Assign to Service Engineer';
+    final picked = kIsWeb
+        ? await _pickSheet<(User, TechnicianStats)>(
+            title: title,
+            width: 620,
+            maxWidth: 620,
+            maxHeight: 640,
+            tiles: (ctx) => [
+              if (reassign && t.hasAssignee)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Currently: ${t.assignee}',
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF6B6B6B),
+                      ),
+                    ),
+                  ),
+                ),
+              technicianChoices(ctx),
+            ],
+          )
+        : await showModalBottomSheet<(User, TechnicianStats)>(
+            context: context,
+            backgroundColor: Colors.white,
+            isScrollControlled: true,
+            useSafeArea: true,
+            shape: _sheetShape,
+            builder: (ctx) => ListView(
+              shrinkWrap: true,
+              padding: EdgeInsets.fromLTRB(20, 20, 20, _inset(ctx) + 8),
               children: [
-                for (final tech in techs)
-                  _technicianTile(ctx, tech, statsFor(tech, stats)),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (reassign && t.hasAssignee) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Currently: ${t.assignee}',
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF6B6B6B),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                technicianChoices(ctx),
               ],
             ),
-          ),
-        ],
-      ),
-    );
+          );
     if (picked == null || !context.mounted) return;
     final (tech, s) = picked;
     if (s.isOverloaded) {
@@ -374,41 +422,533 @@ class TaskActionHandler {
     _snack('Screenshot added (${t.attachments.length + list.length})');
   }
 
-  /// Hold needs a reason on the backend: pick one of its hold types.
+  /// Hold needs a reason on the backend: pick one of its hold types and optional reason.
   Future<void> _holdSheet(TaskItem t) async {
-    final type = await _pickSheet<HoldType>(
-      title: 'Hold reason',
-      tiles: (ctx) => [
-        for (final h in HoldType.values)
-          ListTile(
-            leading: Icon(
-              switch (h) {
-                HoldType.spareRequired => Icons.build_circle_outlined,
-                HoldType.expertServiceRequired => Icons.engineering_outlined,
-                HoldType.others => Icons.more_horiz,
-              },
-              color: const Color(0xFF9A9A9A),
+    // Show a dialog/sheet with hold type selection AND a reason text field
+    HoldType? selectedType;
+    final reasonController = TextEditingController();
+    
+    final result = await (kIsWeb
+        ? showDialog<(HoldType, String)>(
+            context: context,
+            barrierColor: Colors.black.withValues(alpha: 0.4),
+            builder: (ctx) => StatefulBuilder(
+              builder: (ctx, setDialogState) => Dialog(
+                backgroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420, maxHeight: 520),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Hold Task',
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              icon: const Icon(Icons.close, color: Color(0xFF8A988E)),
+                              tooltip: 'Close',
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                        child: Text(
+                          'Select hold reason type:',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                      ),
+                      for (final h in HoldType.values)
+                        RadioListTile<HoldType>(
+                          value: h,
+                          groupValue: selectedType,
+                          onChanged: (val) => setDialogState(() => selectedType = val),
+                          activeColor: _green,
+                          title: Text(h.label, style: _tileStyle(selectedType == h)),
+                          secondary: Icon(
+                            switch (h) {
+                              HoldType.spareRequired => Icons.build_circle_outlined,
+                              HoldType.expertServiceRequired => Icons.engineering_outlined,
+                              HoldType.others => Icons.more_horiz,
+                            },
+                            color: selectedType == h ? _green : const Color(0xFF9A9A9A),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                        child: Text(
+                          'Additional details (optional):',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                        child: TextField(
+                          controller: reasonController,
+                          maxLines: 3,
+                          maxLength: 300,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                          decoration: InputDecoration(
+                            hintText: 'Enter reason for hold...',
+                            filled: true,
+                            fillColor: Colors.grey.shade50,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: Colors.grey.shade200),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: ElevatedButton(
+                            onPressed: selectedType == null
+                                ? null
+                                : () => Navigator.pop(ctx, (selectedType!, reasonController.text.trim())),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _green,
+                              disabledBackgroundColor: Colors.grey.shade300,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: const Text(
+                              'Hold Task',
+                              style: TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            title: Text(h.label, style: _tileStyle(false)),
-            onTap: () => Navigator.pop(ctx, h),
-          ),
-      ],
-    );
-    if (type == null || !context.mounted) return;
+          )
+        : showModalBottomSheet<(HoldType, String)>(
+            context: context,
+            backgroundColor: Colors.white,
+            isScrollControlled: true,
+            useSafeArea: true,
+            shape: _sheetShape,
+            builder: (_) => StatefulBuilder(
+              builder: (ctx, setSheetState) => Padding(
+                padding: EdgeInsets.fromLTRB(20, 20, 20, _inset(ctx) + 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Hold Task',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Select reason type and add details',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 12.5,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    for (final h in HoldType.values)
+                      RadioListTile<HoldType>(
+                        value: h,
+                        groupValue: selectedType,
+                        onChanged: (val) => setSheetState(() => selectedType = val),
+                        activeColor: _green,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(h.label, style: _tileStyle(selectedType == h)),
+                        secondary: Icon(
+                          switch (h) {
+                            HoldType.spareRequired => Icons.build_circle_outlined,
+                            HoldType.expertServiceRequired => Icons.engineering_outlined,
+                            HoldType.others => Icons.more_horiz,
+                          },
+                          color: selectedType == h ? _green : const Color(0xFF9A9A9A),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: reasonController,
+                      maxLines: 3,
+                      maxLength: 300,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                      decoration: InputDecoration(
+                        labelText: 'Additional details (optional)',
+                        hintText: 'Enter reason for hold...',
+                        filled: true,
+                        fillColor: Colors.grey.shade50,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade200),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton(
+                        onPressed: selectedType == null
+                            ? null
+                            : () => Navigator.pop(ctx, (selectedType!, reasonController.text.trim())),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _green,
+                          disabledBackgroundColor: Colors.grey.shade300,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: const Text(
+                          'Hold Task',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ));
+    
+    if (result == null || !context.mounted) return;
+    final (type, reason) = result;
     await runTaskAction(
       context,
-      () => _actions.hold(t, type: type),
+      () => _actions.hold(t, type: type, reason: reason ?? ''),
       success: 'Status -> ${TaskStatus.hold.label}',
+    );
+  }
+
+  /// Escalate task with a reason - shows dialog to enter escalation reason.
+  Future<void> _escalateSheet(TaskItem t) async {
+    final reasonController = TextEditingController(
+      text: t.isOverdue() ? 'Overdue by ${-t.hoursToSla()}h (SLA)' : '',
+    );
+    
+    final reason = kIsWeb
+        ? await showDialog<String>(
+            context: context,
+            barrierColor: Colors.black.withValues(alpha: 0.4),
+            builder: (ctx) => Dialog(
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFD32F2F).withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.priority_high,
+                              color: Color(0xFFD32F2F),
+                              size: 24,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          const Expanded(
+                            child: Text(
+                              'Escalate Task',
+                              style: TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.close, color: Color(0xFF8A988E)),
+                            tooltip: 'Close',
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'This task will be escalated to the Manager. Please provide a reason for escalation.',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13.5,
+                          height: 1.5,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: reasonController,
+                        maxLines: 3,
+                        maxLength: 300,
+                        textCapitalization: TextCapitalization.sentences,
+                        style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                        decoration: InputDecoration(
+                          labelText: 'Escalation Reason',
+                          hintText: 'Enter reason for escalation...',
+                          filled: true,
+                          fillColor: Colors.grey.shade50,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: Colors.grey.shade200),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                side: BorderSide(color: Colors.grey.shade400),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: const Text(
+                                'Cancel',
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF545454),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: () {
+                                final text = reasonController.text.trim();
+                                if (text.isEmpty) {
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Please provide an escalation reason'),
+                                      backgroundColor: Color(0xFFD32F2F),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                Navigator.pop(ctx, text);
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFD32F2F),
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: const Text(
+                                'Escalate',
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          )
+        : await showModalBottomSheet<String>(
+            context: context,
+            backgroundColor: Colors.white,
+            isScrollControlled: true,
+            useSafeArea: true,
+            shape: _sheetShape,
+            builder: (ctx) => Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, _inset(ctx) + 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD32F2F).withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.priority_high,
+                          color: Color(0xFFD32F2F),
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Text(
+                        'Escalate Task',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'This task will be escalated to the Manager.',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12.5,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: reasonController,
+                    maxLines: 3,
+                    maxLength: 300,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                    decoration: InputDecoration(
+                      labelText: 'Escalation Reason',
+                      hintText: 'Enter reason for escalation...',
+                      filled: true,
+                      fillColor: Colors.grey.shade50,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.grey.shade200),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        final text = reasonController.text.trim();
+                        if (text.isEmpty) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(
+                              content: Text('Please provide an escalation reason'),
+                              backgroundColor: Color(0xFFD32F2F),
+                            ),
+                          );
+                          return;
+                        }
+                        Navigator.pop(ctx, text);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFD32F2F),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        'Escalate',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+    
+    if (reason == null || reason.isEmpty || !context.mounted) return;
+    await runTaskAction(
+      context,
+      () => _actions.escalate(t, reason: reason),
+      success: '${t.title} escalated to Manager',
     );
   }
 
   /// Status change (Super Admin / Manager): any lifecycle stage, including
   /// reopening a closed task.
+  /// Note: Prevents backward transitions from hold/inProgress to open.
   Future<void> _statusSheet(TaskItem t) async {
+    // Determine which statuses are allowed based on current status
+    // Open -> can go anywhere
+    // Hold -> can go to inProgress or closed, NOT back to open
+    // InProgress -> can go to hold or closed, NOT back to open
+    // Closed -> can reopen (special case for admins)
+    final allowedStatuses = <TaskStatus>[];
+    for (final s in TaskStatus.values) {
+      // Allow selecting current status (shows as checked)
+      if (s == t.status) {
+        allowedStatuses.add(s);
+        continue;
+      }
+      // Check if transition is allowed
+      if (t.status == TaskStatus.hold || t.status == TaskStatus.inProgress) {
+        // From hold or inProgress, cannot go back to open
+        if (s == TaskStatus.open) continue;
+      }
+      allowedStatuses.add(s);
+    }
+    
     final s = await _pickSheet<TaskStatus>(
       title: 'Change status',
       tiles: (ctx) => [
-        for (final s in TaskStatus.values)
+        for (final s in allowedStatuses)
           ListTile(
             leading: Icon(
               _statusIcon(s),
@@ -530,8 +1070,11 @@ class TaskActionHandler {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Icon(Icons.image_outlined,
-                        size: 18, color: Colors.grey.shade600,),
+                    Icon(
+                      Icons.image_outlined,
+                      size: 18,
+                      color: Colors.grey.shade600,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       '${t.attachments.length + pending.length} '
@@ -545,8 +1088,11 @@ class TaskActionHandler {
                     const Spacer(),
                     TextButton.icon(
                       onPressed: () => _addScreenshot(t),
-                      icon: const Icon(Icons.add_a_photo_outlined,
-                          size: 18, color: _green,),
+                      icon: const Icon(
+                        Icons.add_a_photo_outlined,
+                        size: 18,
+                        color: _green,
+                      ),
                       label: const Text(
                         'Add',
                         style: TextStyle(
@@ -568,7 +1114,8 @@ class TaskActionHandler {
                       if (notes.isEmpty) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
                           const SnackBar(
-                              content: Text('Please describe the work done'),),
+                            content: Text('Please describe the work done'),
+                          ),
                         );
                         return;
                       }
@@ -577,7 +1124,8 @@ class TaskActionHandler {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _green,
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
                     child: const Text(
                       'Submit & Close',
@@ -676,7 +1224,8 @@ class TaskActionHandler {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _green,
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                   child: const Text(
                     'Submit',
@@ -706,6 +1255,94 @@ class TaskActionHandler {
     );
   }
 
+  /// "Confirm Work" dialog for Super Admin, Manager, or Client Admin
+  /// to confirm that work has been completed satisfactorily.
+  /// This moves the task from "completed" to "closed/confirmed".
+  Future<void> _confirmWorkDialog(TaskItem t) async {
+    final noteController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.4),
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: _green.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.verified_outlined, color: _green, size: 24),
+            ),
+            const SizedBox(width: 14),
+            const Expanded(
+              child: Text(
+                'Confirm Work',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Confirm that the work on "${t.title}" (Ticket ${t.ticketNo}) '
+              'has been completed satisfactorily?\n\n'
+              'This will close the task and notify all parties.',
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 13.5,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: noteController,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 300,
+              textCapitalization: TextCapitalization.sentences,
+              style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+              decoration: InputDecoration(
+                labelText: 'Confirmation note (optional)',
+                hintText: 'Any remarks about the completed work...',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+        actions: [
+          TaskDialogButtons([
+            TaskDialogButton.cancel(onPressed: () => Navigator.pop(ctx, false)),
+            TaskDialogButton(
+              label: 'Confirm',
+              icon: Icons.check,
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ]),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final note = noteController.text.trim();
+    await runTaskAction(
+      context,
+      () => _actions.confirmWork(t, note: note.isEmpty ? null : note),
+      success: 'Work confirmed for "${t.title}"',
+    );
+  }
+
   // ---- Helpers ----
 
   static const _sheetShape = RoundedRectangleBorder(
@@ -720,6 +1357,9 @@ class TaskActionHandler {
   Future<T?> _pickSheet<T>({
     required String title,
     required List<Widget> Function(BuildContext ctx) tiles,
+    double? width,
+    double maxWidth = 380,
+    double maxHeight = 500,
   }) {
     // On web, show as a dialog for better UX
     if (kIsWeb) {
@@ -728,46 +1368,56 @@ class TaskActionHandler {
         barrierColor: Colors.black.withValues(alpha: 0.4),
         builder: (ctx) => Dialog(
           backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380, maxHeight: 500),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: const TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: SizedBox(
+            width: width,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: maxWidth,
+                maxHeight: maxHeight,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        icon: const Icon(Icons.close, color: Color(0xFF8A988E)),
-                        tooltip: 'Close',
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: tiles(ctx),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(
+                            Icons.close,
+                            color: Color(0xFF8A988E),
+                          ),
+                          tooltip: 'Close',
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-              ],
+                  const Divider(height: 1),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: tiles(ctx),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
             ),
           ),
         ),

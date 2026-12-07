@@ -35,19 +35,22 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     with WebHeaderActionsMixin {
   static const Color _green = Color(0xFF106220);
   QueueTab _tab = QueueTab.unassigned;
+  bool _webHeaderActionsCleared = false;
+  String? _selectedTicketId;
 
   TaskActionHandler get _handler => TaskActionHandler(context, ref);
 
   @override
   Widget build(BuildContext context) {
     // Clear header actions on web - this screen has no header buttons
-    if (kIsWeb) {
+    if (kIsWeb && !_webHeaderActionsCleared) {
+      _webHeaderActionsCleared = true;
       setHeaderActions([]);
     }
     final async = ref.watch(taskItemsProvider);
     final all = ref.watch(taskProvider);
     final tabs = ref.watch(queueTabsProvider);
-    final noEngineer = ref.watch(unassignedCountProvider);
+    final noEngineer = tabs[QueueTab.unassigned]!.length;
 
     final list = tabs[_tab]!;
     final overdueOpen =
@@ -177,86 +180,104 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
 
     Widget content;
     if (all.isEmpty && async.isLoading) {
-      content = const Center(
-        child: Padding(
-          padding: EdgeInsets.only(top: 100),
-          child: CircularProgressIndicator(color: _green),
-        ),
+      content = ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: const [
+          SizedBox(height: 120),
+          Center(child: CircularProgressIndicator(color: _green)),
+        ],
       );
     } else if (all.isEmpty && async.hasError) {
-      content = _error(async.error);
+      content = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: _error(async.error),
+      );
     } else if (list.isEmpty) {
-      content = _empty();
+      content = ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          const SizedBox(height: 100),
+          _empty(),
+        ],
+      );
     } else {
       content = _webGrid(list);
     }
 
     return Scaffold(
       backgroundColor: cream,
-      body: RefreshIndicator(
-        color: _green,
-        onRefresh: () async {
-          ref.invalidate(tasksProvider);
-          await ref.read(tasksProvider.future);
-        },
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(28, 20, 28, 36),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1400),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Header with unassigned count
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: noEngineer > 0
-                              ? const Color(0xFFD32F2F)
-                              : _green,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '$noEngineer unassigned',
-                          style: const TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1400),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 20, 28, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color:
+                            noEngineer > 0 ? const Color(0xFF6B7280) : _green,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        '$noEngineer unassigned',
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  // Overdue banner
-                  if (_tab == QueueTab.unassigned && overdueOpen > 0)
-                    _webOverdueBanner(
-                      '$overdueOpen open ticket${overdueOpen == 1 ? '' : 's'} past SLA',
                     ),
-                  if (_tab == QueueTab.awaiting && awaitingCount > 0)
-                    _webOverdueBanner(
-                      '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no Service Engineer for over ${TaskItem.unassignedWaitMinutes} min — assign now',
-                    ),
-                  if (_tab == QueueTab.escalation && escalationCount > 0)
-                    _webOverdueBanner(
-                      '$escalationCount ticket${escalationCount == 1 ? '' : 's'} escalated or stuck in the same status for ${TaskItem.staleStatusHours}h+',
-                    ),
-                  // Filter tiles
-                  _webTabs(tabs),
-                  const SizedBox(height: 22),
-                  // Content
-                  content,
-                ],
+                  ],
+                ),
               ),
-            ),
+              const SizedBox(height: 16),
+              if (_tab == QueueTab.unassigned && overdueOpen > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: _webOverdueBanner(
+                    '$overdueOpen open ticket${overdueOpen == 1 ? '' : 's'} past SLA',
+                  ),
+                ),
+              if (_tab == QueueTab.awaiting && awaitingCount > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: _webOverdueBanner(
+                    '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no Service Engineer for over ${TaskItem.unassignedWaitMinutes} min — assign now',
+                  ),
+                ),
+              if (_tab == QueueTab.escalation && escalationCount > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: _webOverdueBanner(
+                    '$escalationCount ticket${escalationCount == 1 ? '' : 's'} escalated or stuck in the same status for ${TaskItem.staleStatusHours}h+',
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: _webTabs(tabs),
+              ),
+              const SizedBox(height: 22),
+              Expanded(
+                child: RefreshIndicator(
+                  color: _green,
+                  onRefresh: () async {
+                    ref.invalidate(tasksProvider);
+                    await ref.read(tasksProvider.future);
+                  },
+                  child: content,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -269,15 +290,15 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         decoration: BoxDecoration(
-          color: const Color(0xFFFDE8E8),
+          color: const Color(0xFFFFF4E5),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFD32F2F)),
+          border: Border.all(color: const Color(0xFFE08600)),
         ),
         child: Row(
           children: [
             const Icon(
               Icons.warning_amber_rounded,
-              color: Color(0xFFD32F2F),
+              color: Color(0xFFE08600),
               size: 22,
             ),
             const SizedBox(width: 12),
@@ -288,7 +309,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                   fontFamily: 'Montserrat',
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF8A1A1A),
+                  color: Color(0xFF8A5A00),
                 ),
               ),
             ),
@@ -326,7 +347,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: unassignedCount > 0 ? const Color(0xFFD32F2F) : _green,
+              color: unassignedCount > 0 ? const Color(0xFF6B7280) : _green,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
@@ -350,13 +371,13 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: const Color(0xFFFDE8E8),
+          color: const Color(0xFFFFF4E5),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFD32F2F)),
+          border: Border.all(color: const Color(0xFFE08600)),
         ),
         child: Row(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: Color(0xFFD32F2F)),
+            const Icon(Icons.warning_amber_rounded, color: Color(0xFFE08600)),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -365,7 +386,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                   fontFamily: 'Montserrat',
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF8A1A1A),
+                  color: Color(0xFF8A5A00),
                 ),
               ),
             ),
@@ -379,12 +400,12 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     QueueTab.unassigned: (
       'Unassigned',
       Icons.person_off_outlined,
-      Color(0xFFD32F2F),
+      Color(0xFF106220),
     ),
     QueueTab.awaiting: (
       'Awaiting',
       Icons.hourglass_top_rounded,
-      Color(0xFFE08600),
+      Color(0xFF106220),
     ),
     QueueTab.assigned: (
       'Assigned',
@@ -394,7 +415,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     QueueTab.escalation: (
       'Escalation',
       Icons.trending_up,
-      Color(0xFF6A1B9A),
+      Color(0xFF106220),
     ),
   };
 
@@ -402,6 +423,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: WebFilterTiles(
+        unselectedColor: const Color(0xFFE8F5E9),
         options: [
           for (final tab in QueueTab.values)
             WebFilterOption(
@@ -494,13 +516,13 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
       behavior: HitTestBehavior.opaque,
       onTap: () => context.push('${Routes.taskDetails}/${t.id}'),
       child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(14),
+        margin: const EdgeInsets.only(bottom: kIsWeb ? 8 : 12),
+        padding: const EdgeInsets.all(kIsWeb ? 10 : 14),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: alert ? const Color(0xFFD32F2F) : Colors.grey.shade200,
+            color: alert ? const Color(0xFF6B7280) : Colors.grey.shade200,
             width: alert ? 1.4 : 1,
           ),
           boxShadow: [
@@ -549,19 +571,25 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                 color: Color(0xFF6B6B6B),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: kIsWeb ? 4 : 8),
             Wrap(
               spacing: 6,
               runSpacing: 6,
               children: [
                 _tag('Ticket #${t.ticketNo}', const Color(0xFFEBF0EA), _green),
-                _tag(_statusLabel(t), const Color(0xFFF1F1F1),
-                    const Color(0xFF545454),),
+                _tag(
+                  _statusLabel(t),
+                  const Color(0xFFF1F1F1),
+                  const Color(0xFF545454),
+                ),
                 if (t.isIndividual)
                   _tag('Individual', const Color(0xFFEBF0EA), _green),
                 if (t.escalated)
-                  _tag('Escalated', const Color(0xFFFDE8E8),
-                      const Color(0xFFD32F2F),),
+                  _tag(
+                    'Escalated',
+                    const Color(0xFFFFF4E5),
+                    const Color(0xFFE08600),
+                  ),
                 if (t.clientName.isNotEmpty)
                   _tag(
                     'Raised by ${t.clientName}',
@@ -576,10 +604,10 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                   ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: kIsWeb ? 4 : 8),
             _timeRow(t),
             if (canAct) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: kIsWeb ? 6 : 12),
               if (!t.hasAssignee)
                 _primaryButton(
                   'Assign to Service Engineer',
@@ -605,37 +633,36 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
   Widget _webGrid(List<TaskItem> list) {
     return LayoutBuilder(
       builder: (context, c) {
-        final cols = c.maxWidth >= 1000 ? 3 : (c.maxWidth >= 640 ? 2 : 1);
         const gap = 18.0;
-        final rows = (list.length + cols - 1) ~/ cols;
-        return Column(
-          children: [
-            for (var r = 0; r < rows; r++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: gap),
-                child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var j = 0; j < cols; j++) ...[
-                        if (j > 0) const SizedBox(width: gap),
-                        Expanded(
-                          child: (r * cols + j) < list.length
-                              ? _WebQueueHover(child: _webCard(list[r * cols + j]))
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ],
-                  ),
+        final availableWidth = (c.maxWidth - 56).clamp(0.0, double.infinity);
+        final cols =
+            availableWidth >= 1000 ? 3 : (availableWidth >= 640 ? 2 : 1);
+        final cardWidth = (availableWidth - gap * (cols - 1)) / cols;
+        final cardHeight = cardWidth < 380 ? 330.0 : 290.0;
+        return GridView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(28, 0, 28, 36),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            mainAxisSpacing: gap,
+            crossAxisSpacing: gap,
+            mainAxisExtent: cardHeight,
+          ),
+          itemCount: list.length,
+          itemBuilder: (_, index) =>
+              _WebQueueHover(
+                selected: _selectedTicketId == list[index].id,
+                child: _webCard(
+                  list[index],
+                  selected: _selectedTicketId == list[index].id,
                 ),
               ),
-          ],
         );
       },
     );
   }
 
-  Widget _webCard(TaskItem t) {
+  Widget _webCard(TaskItem t, {bool selected = false}) {
     final overdue = t.isOverdue();
     final alert =
         _tab == QueueTab.awaiting || _tab == QueueTab.escalation || overdue;
@@ -680,16 +707,15 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => context.push('${Routes.taskDetails}/${t.id}'),
+      onTap: () {
+        setState(() => _selectedTicketId = t.id);
+        context.push('${Routes.taskDetails}/${t.id}');
+      },
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: selected ? const Color(0xFFF1F8F2) : Colors.white,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: alert ? red.withValues(alpha: 0.6) : const Color(0xFFE2E8E3),
-            width: alert ? 1.4 : 1,
-          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -774,8 +800,11 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        _tag(_statusLabel(t), const Color(0xFFF1F1F1),
-                            const Color(0xFF545454),),
+                        _tag(
+                          _statusLabel(t),
+                          const Color(0xFFF1F1F1),
+                          const Color(0xFF545454),
+                        ),
                         if (t.isIndividual)
                           _tag('Individual', const Color(0xFFEBF0EA), _green),
                         if (t.escalated)
@@ -924,9 +953,10 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
   }
 
   Widget _outlineButton(String label, VoidCallback onTap) {
-    return SizedBox(
-      height: 42,
-      child: OutlinedButton(
+    return IntrinsicWidth(
+      child: SizedBox(
+        height: 42,
+        child: OutlinedButton(
         onPressed: onTap,
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -946,6 +976,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -961,7 +992,8 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
         barrierColor: Colors.black.withValues(alpha: 0.4),
         builder: (dialogContext) => Dialog(
           backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 450, maxHeight: 550),
             child: Column(
@@ -1123,7 +1155,9 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                                 Navigator.pop(sheetContext);
                                 if (overloaded) {
                                   final ok = await _confirmOverload(
-                                      tech.name, s.active,);
+                                    tech.name,
+                                    s.active,
+                                  );
                                   if (ok != true || !mounted) return;
                                 }
                                 _doAssign(t, tech, isReassign);
@@ -1175,14 +1209,16 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
           style: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 12,
-            color: overloaded ? const Color(0xFFD32F2F) : const Color(0xFF6B6B6B),
+            color:
+                overloaded ? const Color(0xFFD32F2F) : const Color(0xFF6B6B6B),
           ),
         ),
         trailing: isCurrent
             ? const Icon(Icons.check, color: _green)
             : overloaded
                 ? Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFDE8E8),
                       borderRadius: BorderRadius.circular(12),
@@ -1381,9 +1417,10 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
 }
 
 class _WebQueueHover extends StatefulWidget {
-  const _WebQueueHover({required this.child});
+  const _WebQueueHover({required this.child, this.selected = false});
 
   final Widget child;
+  final bool selected;
 
   @override
   State<_WebQueueHover> createState() => _WebQueueHoverState();
@@ -1394,6 +1431,12 @@ class _WebQueueHoverState extends State<_WebQueueHover> {
 
   @override
   Widget build(BuildContext context) {
+    final borderColor = widget.selected
+        ? const Color(0xFF106220)
+        : (_hover
+            ? const Color(0xFF106220).withValues(alpha: 0.45)
+            : const Color(0xFFDCE8DE));
+    final borderWidth = widget.selected ? 2.0 : 1.0;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -1402,6 +1445,7 @@ class _WebQueueHoverState extends State<_WebQueueHover> {
         transform: Matrix4.translationValues(0, _hover ? -3 : 0, 0),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: borderColor, width: borderWidth),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: _hover ? 0.09 : 0.04),
@@ -1437,13 +1481,14 @@ class _TicketActionsMenu extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
     final actions = taskButtonsFor(task, user);
     // Filter out serviceReport since we'll show it separately
-    final menuActions = actions
-        .where((b) => b.action != TaskAction.serviceReport)
-        .toList();
+    final menuActions =
+        actions.where((b) => b.action != TaskAction.serviceReport).toList();
 
-    // Add delete action if user can delete (Super Admin / Manager)
+    // Delete is only allowed for Super Admin / Manager AND only for Open tasks
+    // Tasks in Hold, In Progress, Completed, or Closed cannot be deleted
     final role = user?.role ?? UserRole.client;
-    final canDelete = role == UserRole.superAdmin || role == UserRole.manager;
+    final isManagerial = role == UserRole.superAdmin || role == UserRole.manager;
+    final canDelete = isManagerial && canDeleteTask(task);
 
     return PopupMenuButton<TaskAction>(
       icon: const Icon(
@@ -1492,7 +1537,7 @@ class _TicketActionsMenu extends ConsumerWidget {
         const PopupMenuItem<TaskAction>(
           value: TaskAction.serviceReport,
           height: 44,
-          child: const _ActionMenuItem(
+          child: _ActionMenuItem(
             icon: Icons.description_outlined,
             label: 'Service Report',
           ),
@@ -1515,7 +1560,7 @@ class _TicketActionsMenu extends ConsumerWidget {
           const PopupMenuItem<TaskAction>(
             value: TaskAction.delete,
             height: 44,
-            child: const _ActionMenuItem(
+            child: _ActionMenuItem(
               icon: Icons.delete_outline,
               label: 'Delete Task',
               color: _danger,

@@ -1,8 +1,10 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
+import 'package:printing/printing.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
@@ -184,7 +186,7 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
           onChanged: (v) => setState(() => selectedBranch = v),
         ),
         const SizedBox(height: 19),
-        _buildDownloadQrCard(),
+        _buildDownloadQrCard(company),
         const SizedBox(height: 24),
         _buildDownloadButton(company),
       ],
@@ -358,54 +360,76 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
     );
   }
 
-  Widget _buildDownloadQrCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: _lavender,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.qr_code_2, color: Colors.black87, size: 26),
+  Widget _buildDownloadQrCard(Company? company) {
+    return GestureDetector(
+      onTap: isDownloading
+          ? null
+          : company == null
+              ? () => _snack(
+                    'Please select the company and branch',
+                    error: true,
+                  )
+              : () => _downloadQr(company),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: _lavender,
+            borderRadius: BorderRadius.circular(16),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Download QR',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black,
-                  ),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Scan QR  to get the Template',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.black.withValues(alpha: 0.5),
-                  ),
+                child: const Icon(Icons.qr_code_2, color: Colors.black87, size: 26),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Download QR',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Scan QR  to get the Template',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.black.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              isDownloading
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        color: Colors.black54,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Icons.download, color: Colors.black, size: 24),
+            ],
           ),
-          const Icon(Icons.download, color: Colors.black, size: 24),
-        ],
+        ),
       ),
     );
   }
@@ -466,14 +490,23 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
       final bytes = await ref.read(equipmentApiProvider).qrStickerPdf(
             companyId: company.id,
           );
-      final savedPath = await FilePicker.saveFile(
-        dialogTitle: 'Save QR stickers PDF',
-        fileName: 'qr_${qrFileSlug(company.displayName)}.pdf',
-        type: FileType.custom,
-        allowedExtensions: const ['pdf'],
-        bytes: bytes,
-      );
-      if (savedPath != null) _snack('QR Code saved to your device');
+      final filename = 'qr_${qrFileSlug(company.displayName)}.pdf';
+      final isMobile = !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS);
+      if (isMobile) {
+        _snack('Choose a destination in the share menu to save the QR PDF');
+        await Printing.sharePdf(bytes: bytes, filename: filename);
+      } else {
+        final savedPath = await FilePicker.saveFile(
+          dialogTitle: 'Save QR stickers PDF',
+          fileName: filename,
+          type: FileType.custom,
+          allowedExtensions: const ['pdf'],
+          bytes: bytes,
+        );
+        if (savedPath != null) _snack('QR Code saved to your device');
+      }
     } catch (e) {
       _snack('$e', error: true);
     } finally {

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_form_kit.dart';
@@ -77,6 +78,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   bool _prefilledEdit = false;
   bool _preselectedEquipment = false;
+  bool _autoSelectedCompany = false;
   Company? _selectedCompany;
 
   String? get _editTaskId => widget.editTask?['taskId']?.toString();
@@ -124,6 +126,44 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   void _showImagePickerDialog() {
+    final l10n = AppLocalizations.of(context);
+    if (kIsWeb) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  l10n?.uploadImage ?? 'Upload Image',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                _buildImagePickerOption(
+                  icon: Icons.photo_library,
+                  label: l10n?.gallery ?? 'Gallery',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _addImage(ImageSource.gallery);
+                  },
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -144,9 +184,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
               ),
             ),
             const SizedBox(height: 20),
-            const Text(
-              'Upload Image',
-              style: TextStyle(
+            Text(
+              l10n?.uploadImage ?? 'Upload Image',
+              style: const TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
@@ -159,7 +199,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
               children: [
                 _buildImagePickerOption(
                   icon: Icons.camera_alt,
-                  label: 'Camera',
+                  label: l10n?.camera ?? 'Camera',
                   onTap: () {
                     Navigator.pop(context);
                     _addImage(ImageSource.camera);
@@ -167,7 +207,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                 ),
                 _buildImagePickerOption(
                   icon: Icons.photo_library,
-                  label: 'Gallery',
+                  label: l10n?.gallery ?? 'Gallery',
                   onTap: () {
                     Navigator.pop(context);
                     _addImage(ImageSource.gallery);
@@ -267,9 +307,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     ActiveEquipmentTask? activeTask,
   ) async {
     final subject = _subjectController.text.trim();
-    if (_companyName == null) return _snack('Please select a company');
-    if (_companyId == null) return _snack('Please select a branch');
-    if (_equipmentId == null) return _snack('Please select equipment');
+    final l10n = AppLocalizations.of(context);
+    if (_companyName == null) return _snack(l10n?.pleaseSelectCompany ?? 'Please select a company');
+    if (_companyId == null) return _snack(l10n?.pleaseSelectBranch ?? 'Please select a branch');
+    if (_equipmentId == null) return _snack(l10n?.pleaseSelectEquipment ?? 'Please select equipment');
     if (!widget.isEdit && activeTask != null) {
       return _snack(
         'Ticket ${activeTask.ticketNo} is still active on this equipment. '
@@ -280,16 +321,16 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     for (final it in issueTypes) {
       if (it.id == _issueTypeId) chosen = it;
     }
-    if (chosen == null) return _snack('Please choose an issue type');
+    if (chosen == null) return _snack(l10n?.pleaseChooseIssueType ?? 'Please choose an issue type');
     final issueType = chosen;
-    if (subject.isEmpty) return _snack('Please enter a subject');
+    if (subject.isEmpty) return _snack(l10n?.pleaseEnterSubject ?? 'Please enter a subject');
     final location = _locationController.text.trim();
 
     final actions = ref.read(taskActionsProvider);
     final description = _descriptionController.text.trim();
     final bool ok;
     if (widget.isEdit) {
-      if (editing == null) return _snack('This task is no longer available');
+      if (editing == null) return _snack(l10n?.taskNoLongerAvailable ?? 'This task is no longer available');
       ok = await runTaskAction(
         context,
         () => actions.update(
@@ -301,11 +342,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           location: location,
           imageFiles: List.of(_selectedImages),
         ),
-        success: 'Task updated successfully',
+        success: l10n?.taskUpdatedSuccessfully ?? 'Task updated successfully',
       );
     } else {
       final user = ref.read(currentUserProvider);
-      if (user == null) return _snack('Please sign in again');
+      if (user == null) return _snack(l10n?.pleaseSignInAgain ?? 'Please sign in again');
       ok = await runTaskAction(
         context,
         () => actions.create(
@@ -317,7 +358,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           location: location,
           imageFiles: List.of(_selectedImages),
         ),
-        success: 'Task created successfully',
+        success: l10n?.taskCreatedSuccessfully ?? 'Task created successfully',
       );
     }
     if (ok && mounted) context.pop();
@@ -325,6 +366,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final user = ref.watch(currentUserProvider);
     final role = ref.watch(currentUserRoleProvider);
     final tasksAsync = ref.watch(taskItemsProvider);
@@ -333,7 +375,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
     // Client roles may only raise tickets for their own companies.
     var companies = ref.watch(companiesProvider);
-    final ownIds = user?.companies.map((c) => c.id).toSet() ?? const <int>{};
+    final userCompanies = user?.companies ?? const <UserCompany>[];
+    final ownIds = userCompanies.map((c) => c.id).toSet();
     _allowedCompanyIds = role.isClientSide && ownIds.isNotEmpty ? ownIds : null;
     if (role.isClientSide && ownIds.isNotEmpty) {
       companies = companies.whenData(
@@ -341,11 +384,40 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       );
     }
     final companyList = companies.valueOrNull ?? const <Company>[];
-    _companyLocked = role.isClientSide && companyList.length == 1;
-    if (_companyLocked && _companyId != companyList.first.id) {
-      _companyId = companyList.first.id;
-      _equipmentId = null;
+    
+    // For POC/Company Manager users, auto-select their company when they have
+    // exactly one company available. Use companyList (filtered for client roles)
+    // since it reflects what the user can actually access.
+    // Group by company name to count unique companies (branches share the same name).
+    final uniqueCompanyNames = companyList.map((c) => c.name).toSet();
+    final isClientWithSingleCompany = role.isClientSide && 
+        companyList.isNotEmpty && 
+        uniqueCompanyNames.length == 1;
+    
+    // Auto-select flag to track if we've done auto-selection for this screen instance
+    if (isClientWithSingleCompany && !widget.isEdit && _companyName == null && !_autoSelectedCompany) {
+      _autoSelectedCompany = true;
+      final singleCompany = companyList.first;
+      _companyName = singleCompany.name;
+      _companyId = singleCompany.id;
+      
+      // Auto-populate location from company's location or user's location
+      if (!_locationEdited && _locationController.text.isEmpty) {
+        final companyLocation = singleCompany.location ?? '';
+        final userLocation = user?.location ?? '';
+        final locationToUse = companyLocation.isNotEmpty ? companyLocation : userLocation;
+        if (locationToUse.isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_locationEdited && _locationController.text.isEmpty) {
+              _locationController.text = locationToUse;
+            }
+          });
+        }
+      }
     }
+    
+    // Lock company selection for client roles with single company
+    _companyLocked = isClientWithSingleCompany;
     Company? selectedCompany;
     for (final c in companyList) {
       if (c.id == _companyId) selectedCompany = c;
@@ -476,7 +548,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                 )
                               else
                                 _buildInlineDropdownField<int>(
-                                  label: 'Issue Type',
+                                  label: l10n?.issueType ?? 'Issue Type',
                                   value: _issueTypeId,
                                   items: [
                                     for (final it in issueTypes)
@@ -543,16 +615,17 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     List<IssueType> issueTypes,
     ActiveEquipmentTask? activeTask,
   ) {
+    final l10n = AppLocalizations.of(context);
     // Register header actions for the page header bar
     setHeaderActions([
       WebHeaderAction(
-        label: 'Reset',
+        label: l10n?.reset ?? 'Reset',
         icon: Icons.refresh_rounded,
         onPressed: _resetForm,
         isPrimary: false,
       ),
       WebHeaderAction(
-        label: 'Save',
+        label: l10n?.save ?? 'Save',
         icon: Icons.check_rounded,
         onPressed: () => _saveTask(editing, issueTypes, activeTask),
         isPrimary: true,
@@ -582,23 +655,18 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                 )
               : SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: 960,
-                      ),
-                      child: WebForm.split(
+                  child: WebForm.split(
                         _webSection(
                           header: true,
                           children: [
                             _webLabelled(
-                              'Company',
+                              l10n?.company ?? 'Company',
                               _companyField(companies, _companyLocked),
                               Icons.apartment_rounded,
                             ),
                             const SizedBox(height: 18),
                             _webLabelled(
-                              'Branch',
+                              l10n?.branch ?? 'Branch',
                               _branchDropdown(
                                 companies,
                                 _companyLocked,
@@ -607,24 +675,22 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                             ),
                             const SizedBox(height: 18),
                             _webLabelled(
-                              'Location',
-                              ValueListenableBuilder<TextEditingValue>(
-                                valueListenable: _locationController,
-                                builder: (context, value, _) =>
-                                    _pickerField(
-                                  label:
-                                      'Location (e.g. Block B, 2nd floor)',
-                                  value: value.text.trim().isEmpty
-                                      ? null
-                                      : value.text.trim(),
-                                  onTap: _pickLocation,
+                              l10n?.location ?? 'Location',
+                              TextField(
+                                controller: _locationController,
+                                onChanged: (_) => _locationEdited = true,
+                                decoration: InputDecoration(
+                                  hintText: 'Enter location (e.g. Block B, 2nd Floor)',
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
                               ),
                               Icons.location_on_outlined,
                             ),
                             const SizedBox(height: 18),
                             _webLabelled(
-                              'Equipment',
+                              l10n?.equipment ?? 'Equipment',
                               _equipmentField(
                                 equipments,
                                 selectedEquipment,
@@ -648,15 +714,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   _webLabelled(
                                     'Issue Type',
                                     issueTypesAsync.hasError &&
-                                            issueTypes.isEmpty
+                                            issueTypesAsync.isLoading && issueTypes.isEmpty
+                                        ? _statusField('Loading issue types…', onTap: null)
+                                        : issueTypesAsync.hasError && issueTypes.isEmpty
                                         ? _statusField(
                                             'Couldn\'t load issue types — tap to retry',
                                             onTap: () => ref.invalidate(
                                               issueTypesProvider,
                                             ),
                                           )
+                                        : issueTypes.isEmpty
+                                        ? _statusField(l10n?.noIssueTypesAvailable ?? 'No issue types available', onTap: null)
                                         : _buildInlineDropdownField<int>(
-                                            label: 'Issue Type',
+                                            label: l10n?.issueType ?? 'Issue Type',
                                             value: _issueTypeId,
                                             items: [
                                               for (final it in issueTypes)
@@ -672,9 +742,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   _webLabelled(
                                     'Subject',
                                     _buildTextField(
-                                      label: 'Subject',
+                                      label: l10n?.subject ?? 'Subject',
                                       controller: _subjectController,
-                                      hintText: 'Enter subject',
+                                      hintText: l10n?.enterSubject ?? 'Enter subject',
                                     ),
                                     Icons.edit_outlined,
                                   ),
@@ -682,23 +752,22 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   _webLabelled(
                                     'Description',
                                     _buildTextField(
-                                      label: 'Description',
+                                      label: l10n?.description ?? 'Description',
                                       controller: _descriptionController,
-                                      hintText: 'Enter description',
+                                      hintText: l10n?.enterDescription ?? 'Enter description',
                                       maxLines: 4,
                                     ),
                                     Icons.notes_rounded,
                                   ),
                                   const SizedBox(height: 20),
                                   _buildImageUploadSection(),
+                                  // Note: Save/Reset buttons are in the header bar
                                 ],
                               ),
                               leftFlex: 2,
                               rightFlex: 3,
                             ),
                           ),
-                        ),
-                      ),
         ],
       ),
     );
@@ -707,6 +776,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   /// White section card; with [header], it opens with the Task Information
   /// badge, title and subtitle aligned to the left.
   Widget _webSection({bool header = false, required List<Widget> children}) {
+    final l10n = AppLocalizations.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(26, 24, 26, 26),
       decoration: BoxDecoration(
@@ -745,18 +815,18 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Task Information',
-                        style: TextStyle(
+                      Text(
+                        l10n?.taskInformation ?? 'Task Information',
+                        style: const TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFF14201A),
+                          color: const Color(0xFF14201A),
                         ),
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Provide basic details of the Task',
+                        l10n?.provideBasicDetailsOfTask ?? 'Provide basic details of the Task',
                         style: TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 13.5,
@@ -850,6 +920,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       label: 'Company',
       value: _companyName,
       onTap: locked ? null : _pickCompany,
+      locked: locked,
     );
   }
 
@@ -881,25 +952,37 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   Future<void> _pickEquipment() async {
     final companyId = _companyId;
     if (companyId == null) return;
+    // Refresh equipment list to ensure newly created equipment is visible
+    ref.invalidate(equipmentsProvider(companyId));
+    // Wait for the refresh to complete before showing picker
+    await ref.read(equipmentsProvider(companyId).future);
+    if (!mounted) return;
     final picked = await EquipmentPickerScreen.open(
       context,
       companyId: companyId,
       selectedId: _equipmentId,
     );
     if (picked == null || !mounted) return;
+    // Invalidate the active task check for the new equipment to ensure fresh data
+    ref.invalidate(activeTaskForEquipmentProvider(picked.id));
+    // Wait for the active task check to complete before updating state
+    // This ensures newly created equipment shows no active task
+    await ref.read(activeTaskForEquipmentProvider(picked.id).future);
+    if (!mounted) return;
     setState(() => _equipmentId = picked.id);
   }
 
   /// A pill field that opens a full-page picker; greyed out when [onTap] is
-  /// null.
+  /// null. Shows a lock icon when [locked] is true to indicate auto-selected value.
   Widget _pickerField({
     required String label,
     required String? value,
     required VoidCallback? onTap,
+    bool locked = false,
   }) {
     final enabled = onTap != null;
     return Material(
-      color: enabled ? Colors.white : const Color(0xFFF4F4F4),
+      color: enabled ? Colors.white : (locked ? const Color(0xFFF8FAF8) : const Color(0xFFF4F4F4)),
       elevation: enabled && !kIsWeb ? 2 : 0,
       shadowColor: Colors.black.withValues(alpha: 0.08),
       shape: _fieldShape(32),
@@ -921,17 +1004,24 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
                     color: value != null
-                        ? Colors.black
+                        ? (locked ? const Color(0xFF2E7D32) : Colors.black)
                         : Colors.black.withValues(alpha: 0.4),
                   ),
                 ),
               ),
-              Icon(
-                Icons.chevron_right,
-                color: enabled
-                    ? const Color(0xFF6B6B6B)
-                    : Colors.black.withValues(alpha: 0.2),
-              ),
+              if (locked)
+                const Icon(
+                  Icons.lock_outline,
+                  size: 18,
+                  color: Color(0xFF2E7D32),
+                )
+              else
+                Icon(
+                  Icons.chevron_right,
+                  color: enabled
+                      ? const Color(0xFF6B6B6B)
+                      : Colors.black.withValues(alpha: 0.2),
+                ),
             ],
           ),
         ),
@@ -940,9 +1030,35 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Widget _branchDropdown(AsyncValue<List<Company>> companies, bool locked) {
+    final l10n = AppLocalizations.of(context);
+    if (companies.isLoading && !companies.hasValue) {
+      return _statusField('Loading branches…', onTap: null);
+    }
+    if (companies.hasError && !companies.hasValue) {
+      return _statusField(
+        'Couldn\'t load branches — tap to retry',
+        onTap: () => ref.invalidate(companiesProvider),
+      );
+    }
     final branches = (companies.valueOrNull ?? const <Company>[])
         .where((c) => c.name == _companyName)
         .toList();
+    if (branches.isEmpty) {
+      return _statusField(l10n?.noBranchesAvailable ?? 'No branches available', onTap: null);
+    }
+    
+    // When locked, show a read-only field with lock icon instead of dropdown
+    if (locked && _companyId != null) {
+      final selectedBranch = branches.firstWhere(
+        (c) => c.id == _companyId,
+        orElse: () => branches.first,
+      );
+      final branchName = selectedBranch.branchName.isEmpty 
+          ? selectedBranch.displayName 
+          : selectedBranch.branchName;
+      return _lockedField(branchName);
+    }
+    
     return _buildInlineDropdownField<int>(
       label: 'Branch',
       value: _companyId,
@@ -956,6 +1072,41 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                 if (value != _companyId) _equipmentId = null;
                 _companyId = value;
               }),
+    );
+  }
+  
+  /// A read-only field showing a locked/auto-selected value with lock icon.
+  Widget _lockedField(String value) {
+    return Material(
+      color: const Color(0xFFF8FAF8),
+      elevation: 0,
+      shape: _fieldShape(32),
+      child: Container(
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFF2E7D32),
+                ),
+              ),
+            ),
+            const Icon(
+              Icons.lock_outline,
+              size: 18,
+              color: Color(0xFF2E7D32),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1016,6 +1167,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Widget _buildHeader() {
+    final l10n = AppLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
       child: Row(
@@ -1029,7 +1181,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             ),
           ),
           Text(
-            widget.isEdit ? 'Edit Task' : 'Add Task',
+            widget.isEdit ? (l10n?.editTaskTitle ?? 'Edit Task') : (l10n?.addTaskTitle ?? 'Add Task'),
             style: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 20,
@@ -1155,54 +1307,174 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     required T? value,
     required List<(T, String)> items,
     required ValueChanged<T?>? onChanged,
+    LayerLink? link,
   }) {
-    return Material(
-      color: Colors.white,
-      elevation: kIsWeb ? 0 : 2,
-      shadowColor: Colors.black.withValues(alpha: 0.08),
-      shape: _fieldShape(32),
-      child: Container(
-        height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<T>(
-            value: items.any((e) => e.$1 == value) ? value : null,
-            hint: Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: Colors.black.withValues(alpha: 0.4),
+    if (!kIsWeb) {
+      return Material(
+        color: Colors.white,
+        elevation: 2,
+        shadowColor: Colors.black.withValues(alpha: 0.08),
+        shape: _fieldShape(32),
+        child: Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<T>(
+              value: items.any((e) => e.$1 == value) ? value : null,
+              hint: Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.black.withValues(alpha: 0.4),
+                ),
               ),
+              isExpanded: true,
+              borderRadius: BorderRadius.circular(16),
+              icon: const Icon(
+                Icons.arrow_drop_down,
+                color: Color(0xFF6B6B6B),
+              ),
+              items: items.map((item) {
+                return DropdownMenuItem<T>(
+                  value: item.$1,
+                  child: Text(
+                    item.$2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.black,
+                    ),
+                  ),
+                );
+              }).toList(),
+              onChanged: onChanged,
             ),
-            isExpanded: true,
-            borderRadius: BorderRadius.circular(16),
-            icon: const Icon(
-              Icons.arrow_drop_down,
-              color: Color(0xFF6B6B6B),
-            ),
-            items: items.map((item) {
-              return DropdownMenuItem<T>(
-                value: item.$1,
-                child: Text(
-                  item.$2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.black,
+          ),
+        ),
+      );
+    }
+
+    // Web: anchor the popup to THIS field using a LayerLink so the
+    // coordinate space is handled by the framework (no manual global math).
+    final fieldLink = link ?? LayerLink();
+    final key = GlobalKey();
+    final selectedName = items
+        .where((e) => e.$1 == value)
+        .map((e) => e.$2)
+        .firstOrNull;
+    return CompositedTransformTarget(
+      link: fieldLink,
+      child: Material(
+        key: key,
+        color: Colors.white,
+        elevation: 0,
+        shape: _fieldShape(32),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          onTap: (onChanged == null || items.isEmpty)
+              ? null
+              : () {
+                  final renderBox =
+                      key.currentContext?.findRenderObject() as RenderBox?;
+                  final fieldWidth = renderBox?.size.width ?? 200.0;
+                  final overlay = Overlay.of(context, rootOverlay: true);
+                  late OverlayEntry oe;
+                  oe = OverlayEntry(
+                    builder: (_) => Stack(
+                      children: [
+                        Positioned.fill(
+                          child: GestureDetector(
+                            onTap: () => oe.remove(),
+                            behavior: HitTestBehavior.translucent,
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                        CompositedTransformFollower(
+                          link: fieldLink,
+                          showWhenUnlinked: false,
+                          offset: const Offset(0, 52),
+                          child: Material(
+                            elevation: 8,
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              width: fieldWidth,
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxHeight: 300),
+                                child: ListView(
+                                  shrinkWrap: true,
+                                  padding: EdgeInsets.zero,
+                                  children: [
+                                    for (final item in items)
+                                      InkWell(
+                                        onTap: () {
+                                          oe.remove();
+                                          onChanged(item.$1);
+                                        },
+                                        child: Padding(
+                                          padding:
+                                              const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 12,
+                                          ),
+                                          child: Text(
+                                            item.$2,
+                                            style: const TextStyle(
+                                              fontFamily: 'Montserrat',
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w500,
+                                              color: Colors.black,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                  overlay.insert(oe);
+                },
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    selectedName ?? label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: selectedName == null
+                          ? Colors.black.withValues(alpha: 0.4)
+                          : Colors.black,
+                    ),
                   ),
                 ),
-              );
-            }).toList(),
-            onChanged: onChanged,
+                const Icon(Icons.arrow_drop_down, color: Color(0xFF6B6B6B)),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
 
   Widget _buildEquipmentSpecifications(Equipment e) {
     String v(String? s) => (s == null || s.isEmpty) ? '-' : s;

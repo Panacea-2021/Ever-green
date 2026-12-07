@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../../../../l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -20,7 +21,8 @@ import '../../../../web/widgets/web_header_actions.dart';
 class UsersListScreen extends ConsumerStatefulWidget {
   const UsersListScreen({super.key, this.initialTab = 0});
 
-  /// Tab opened first: 0 Clients, 1 POCs, 2 Service Engineers, 3 Managers.
+  /// Tab opened first: 0 All Users, 1 Company Managers, 2 POCs,
+  /// 3 Service Engineers, 4 Managers.
   final int initialTab;
 
   @override
@@ -32,44 +34,66 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   late int _selectedTab = widget.initialTab.clamp(0, _tabs.length - 1);
+  String? _selectedUserId;
+  String? _hoveredUserId;
+  final ScrollController _tabsScrollController = ScrollController();
 
   /// User whose active flag / deletion is in flight.
   String? _busyId;
-
-  /// Ensures the list never opens silently empty: once the first batch of
-  /// users arrives, if the tab the screen opened on has no users but another
-  /// tab does, land on the first populated tab instead.
-  bool _autoSelectedTab = false;
 
   static const Color _green = Color(0xFF125420);
   static const Color _addGreen = Color(0xFF106220);
   static const Color _footerBg = Color(0xFFEBF0EA);
 
-  final List<String> _tabs = [
-    'Company Managers',
-    'POCs',
-    'Service Engineers',
-    'Managers',
-  ];
+  List<String> get _tabs {
+    final role = ref.read(currentUserRoleProvider);
+    if (role == UserRole.clientAdmin) {
+      return const ['POCs'];
+    }
+    return const [
+      'All Users',
+      'Super Admin',
+      'EG Managers',
+      'Company Managers',
+      'POCs',
+      'Service Engineers',
+    ];
+  }
 
   @override
   void dispose() {
     _searchController.dispose();
+    _tabsScrollController.dispose();
     super.dispose();
   }
 
   /// Company Managers = client admins, POCs = client users, Managers =
   /// EverGreen admins.
   bool _inTab(UserRole role) {
+    final currentUserRole = ref.read(currentUserRoleProvider);
+    if (currentUserRole == UserRole.clientAdmin) {
+      // Company Managers see only POC users.
+      return role == UserRole.client;
+    }
     switch (_selectedTab) {
+      case 0:
+        return role == UserRole.clientAdmin ||
+            role == UserRole.client ||
+            role.isTechnicianLevel ||
+            role == UserRole.superAdmin ||
+            role == UserRole.manager;
       case 1:
-        return role == UserRole.client;
+        return role == UserRole.superAdmin;
       case 2:
-        return role.isTechnicianLevel;
+        return role == UserRole.manager;
       case 3:
-        return role == UserRole.superAdmin || role == UserRole.manager;
-      default:
         return role == UserRole.clientAdmin;
+      case 4:
+        return role == UserRole.client;
+      case 5:
+        return role.isTechnicianLevel;
+      default:
+        return true;
     }
   }
 
@@ -85,30 +109,10 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     }).toList();
   }
 
-  /// The screen opens on the tab from [widget.initialTab] (Company Managers
-  /// by default). If that tab has no users but another one does — e.g. a
-  /// workspace that has no client-side users yet — land on the first
-  /// populated tab so the Users List is never silently empty.
-  void _maybeAutoSelectTab(List<User>? all) {
-    if (all == null || all.isEmpty || _autoSelectedTab) return;
-    _autoSelectedTab = true;
-    if (_webTabCount(all, _selectedTab) > 0) return;
-    for (var i = 0; i < _tabs.length; i++) {
-      if (_webTabCount(all, i) > 0) {
-        final tab = i;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _selectedTab = tab);
-        });
-        return;
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final usersAsync = ref.watch(usersListProvider);
     final users = _filterUsers(usersAsync.valueOrNull ?? const []);
-    _maybeAutoSelectTab(usersAsync.valueOrNull);
 
     if (kIsWeb) return _webBuild(usersAsync, users);
     return GestureDetector(
@@ -197,22 +201,34 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
   static const Color _webLine = Color(0xFFE2E8E3);
   static const Color _webInk = Color(0xFF14201A);
   static const _webTabMeta = [
+    (Icons.people_alt_outlined, Color(0xFF106220)),
+    (Icons.shield_outlined, Color(0xFF106220)),
+    (Icons.manage_accounts_outlined, Color(0xFF106220)),
     (Icons.business_center_outlined, Color(0xFF106220)),
-    (Icons.contact_phone_outlined, Color(0xFF1565C0)),
-    (Icons.engineering_outlined, Color(0xFFE08600)),
-    (Icons.manage_accounts_outlined, Color(0xFF6A4BC4)),
+    (Icons.contact_phone_outlined, Color(0xFF106220)),
+    (Icons.engineering_outlined, Color(0xFF106220)),
   ];
 
   bool _webInTab(UserRole role, int tab) {
     switch (tab) {
+      case 0:
+        return role == UserRole.clientAdmin ||
+            role == UserRole.client ||
+            role.isTechnicianLevel ||
+            role == UserRole.superAdmin ||
+            role == UserRole.manager;
       case 1:
-        return role == UserRole.client;
+        return role == UserRole.superAdmin;
       case 2:
-        return role.isTechnicianLevel;
+        return role == UserRole.manager;
       case 3:
-        return role == UserRole.superAdmin || role == UserRole.manager;
-      default:
         return role == UserRole.clientAdmin;
+      case 4:
+        return role == UserRole.client;
+      case 5:
+        return role.isTechnicianLevel;
+      default:
+        return true;
     }
   }
 
@@ -263,17 +279,99 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                 ),
               );
             }
-            const gap = 18.0;
-            final inner = c.maxWidth - 48;
-            final cols = inner >= 1250
-                ? 3
-                : inner >= 720
+            const gap = 24.0;
+            final inner = c.maxWidth - 32;
+            final cols = inner >= 1100
+                ? 2
+                : inner >= 640
                     ? 2
                     : 1;
             final w = (inner - gap * (cols - 1)) / cols;
+            if (_selectedTab == 0) {
+              final grouped = <String, List<AppUser>>{};
+              for (final u in users) {
+                String section;
+                if (u.role == UserRole.superAdmin) {
+                  section = AppLocalizations.of(context)?.superAdmins ?? 'Super Admins';
+                } else if (u.role == UserRole.manager) {
+                  section = AppLocalizations.of(context)?.egManagersSection ?? 'EG Managers';
+                } else if (u.role == UserRole.clientAdmin) {
+                  section = AppLocalizations.of(context)?.companyManagersSection ?? 'Company Managers';
+                } else if (u.role == UserRole.client) {
+                  section = AppLocalizations.of(context)?.pocsSection ?? 'POCs';
+                } else if (u.role.isTechnicianLevel) {
+                  section = AppLocalizations.of(context)?.serviceEngineersSection ?? 'Service Engineers';
+                } else {
+                  section = AppLocalizations.of(context)?.othersSection ?? 'Others';
+                }
+                grouped.putIfAbsent(section, () => []).add(u);
+              }
+              final l10n = AppLocalizations.of(context);
+              final sectionOrder = [
+                l10n?.superAdmins ?? 'Super Admins',
+                l10n?.egManagersSection ?? 'EG Managers',
+                l10n?.companyManagersSection ?? 'Company Managers',
+                l10n?.pocsSection ?? 'POCs',
+                l10n?.serviceEngineersSection ?? 'Service Engineers',
+                l10n?.othersSection ?? 'Others',
+              ];
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                children: [
+                  for (final section in sectionOrder)
+                    if (grouped.containsKey(section) &&
+                        grouped[section]!.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 10),
+                        child: Row(
+                          children: [
+                            Text(
+                              section,
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF14201A),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2,),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE8F5E9),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '${grouped[section]!.length}',
+                                style: const TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF106220),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: [
+                          for (final u in grouped[section]!)
+                            SizedBox(width: w, child: _webUserCard(u)),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                ],
+              );
+            }
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
               children: [
                 Wrap(
                   spacing: gap,
@@ -298,16 +396,21 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: _webToolbar(),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: WebFilterTiles(
+                unselectedColor: const Color(0xFFE8F5E9),
+                compact: true,
+                minTileWidth: _tabs.length > 1 ? 150 : null,
+                scrollController:
+                    _tabs.length > 1 ? _tabsScrollController : null,
                 options: [
                   for (var i = 0; i < _tabs.length; i++)
                     WebFilterOption(
-                      label: _tabs[i],
+                      label: _localizedTabLabel(context, _tabs[i]),
                       icon: _webTabMeta[i].$1,
                       color: _webTabMeta[i].$2,
                       selected: _selectedTab == i,
@@ -318,11 +421,12 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
               ),
             ),
             const SizedBox(height: 18),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: _buildResultHeader(users.length),
-            ),
-            const SizedBox(height: 12),
+            if (_selectedTab != 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _buildResultHeader(users.length),
+              ),
+            if (_selectedTab != 0) const SizedBox(height: 12),
             Expanded(child: body),
           ],
         ),
@@ -360,7 +464,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
           isDense: true,
           filled: true,
           fillColor: const Color(0xFFF7FAF8),
-          hintText: 'Search Users',
+          hintText: AppLocalizations.of(context)?.searchUsers ?? 'Search Users',
           hintStyle: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 14.5,
@@ -397,21 +501,35 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
   }
 
   Widget _webUserCard(AppUser user) {
-    return _WebUserHover(
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: _webLine),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
+    final selected = _selectedUserId == user.id;
+    final hovered = _hoveredUserId == user.id;
+    final bg = selected
+        ? const Color(0xFFE8F5E9)
+        : hovered
+            ? const Color(0xFFF1F8F1)
+            : Colors.white;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hoveredUserId = user.id),
+      onExit: (_) => setState(() => _hoveredUserId = null),
+      child: GestureDetector(
+        onTap: () => setState(() => _selectedUserId = user.id),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? const Color(0xFF106220) : _webLine,
             ),
-          ],
-        ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -495,7 +613,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                               ),
                               const SizedBox(width: 5),
                               Text(
-                                user.isActive ? 'Active' : 'Inactive',
+                                user.isActive ? (AppLocalizations.of(context)?.active ?? 'Active') : (AppLocalizations.of(context)?.inactive ?? 'Inactive'),
                                 style: TextStyle(
                                   fontFamily: 'Montserrat',
                                   fontSize: 11.5,
@@ -509,20 +627,20 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                         const SizedBox(height: 12),
                         _webInfoRow(
                           Icons.email_outlined,
-                          'Email',
+                          AppLocalizations.of(context)?.email ?? 'Email',
                           user.email.isEmpty ? '-' : user.email,
                         ),
                         const SizedBox(height: 7),
                         _webInfoRow(
                           Icons.phone_outlined,
-                          'Mobile',
+                          AppLocalizations.of(context)?.mobile ?? 'Mobile',
                           user.mobile,
                         ),
                         const SizedBox(height: 7),
                         _webInfoRow(
                           Icons.business_outlined,
-                          'Company',
-                          user.companyNames.isEmpty ? '-' : user.companyNames,
+                          AppLocalizations.of(context)?.company ?? 'Company',
+                          user.companyNames.isEmpty ? (AppLocalizations.of(context)?.notAssigned ?? 'Not Assigned') : user.companyNames,
                         ),
                       ],
                     ),
@@ -565,11 +683,48 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                       ],
                     ),
                   ),
+                  const Spacer(),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.person_add_alt_1_outlined,
+                        size: 14,
+                        color: _addGreen,
+                      ),
+                      const SizedBox(width: 6),
+                      RichText(
+                        text: TextSpan(
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: '${AppLocalizations.of(context)?.createdBy ?? 'Created By'}: ',
+                              style: TextStyle(
+                                color: Colors.black.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            TextSpan(
+                              text: _creatorName(user.createdBy) ?? 'null',
+                              style: const TextStyle(
+                                color: Color(0xFF1A1A1A),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -589,7 +744,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         const SizedBox(width: 9),
         Expanded(
           child: RichText(
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             text: TextSpan(
               style: const TextStyle(
@@ -711,7 +866,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
             isDense: true,
             filled: true,
             fillColor: Colors.white,
-            hintText: 'Search Users',
+            hintText: AppLocalizations.of(context)?.searchUsers ?? 'Search Users',
             hintStyle: TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 16,
@@ -746,15 +901,27 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
   // Tabs
   // ---------------------------------------------------------------------------
   Widget _buildTabs() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_tabsScrollController.hasClients) return;
+      _tabsScrollController.animateTo(
+        (_selectedTab * 110.0).clamp(
+          0.0,
+          _tabsScrollController.position.maxScrollExtent,
+        ),
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    });
     return SizedBox(
       height: 40,
       child: ListView.separated(
+        controller: _tabsScrollController,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: _tabs.length,
         separatorBuilder: (_, __) => const SizedBox(width: 10),
         itemBuilder: (context, index) {
-          final isSelected = _selectedTab == index;
+          final isSelected = _selectedTab.clamp(0, _tabs.length - 1) == index;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _selectedTab = index),
@@ -963,7 +1130,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
             child: _infoRow(
               Icons.business,
               'Company',
-              user.companyNames.isEmpty ? '-' : user.companyNames,
+              user.companyNames.isEmpty ? 'Not Assigned' : user.companyNames,
             ),
           ),
 
@@ -1238,11 +1405,54 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     );
   }
 
+  String _localizedTabLabel(BuildContext context, String label) {
+    final l10n = AppLocalizations.of(context);
+    switch (label) {
+      case 'All Users':
+        return l10n?.allUsersCount ?? label;
+      case 'Super Admin':
+        return l10n?.superAdmins ?? label;
+      case 'EG Managers':
+        return l10n?.egManagersSection ?? label;
+      case 'Company Managers':
+        return l10n?.companyManagersSection ?? label;
+      case 'POCs':
+        return l10n?.pocsSection ?? label;
+      case 'Service Engineers':
+        return l10n?.serviceEngineersSection ?? label;
+      default:
+        return label;
+    }
+  }
+
   String _formatDate(DateTime? date) {
     if (date == null) return '-';
     final d = date.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(d.day)}-${two(d.month)}-${d.year}';
+  }
+
+  /// Resolves a creator id to a display name using the already-loaded users.
+  /// Returns null when no creator id is available or it cannot be resolved,
+  /// so the caller can show "Not Available" instead of guessing.
+  String? _creatorName(String? createdBy) {
+    if (createdBy == null || createdBy.trim().isEmpty) return null;
+    final id = createdBy.trim();
+    // Resolve against the loaded users by id OR phone, since older records
+    // may store the creator's phone instead of an id.
+    final users = ref.read(userProvider);
+    for (final u in users) {
+      if (u.id == id || u.mobile == id) return u.name;
+    }
+    final async = ref.read(usersListProvider);
+    final list = async.valueOrNull;
+    if (list != null) {
+      for (final u in list) {
+        if (u.id == id || u.phone == id) return u.name;
+      }
+    }
+    // If it cannot be resolved to a known user, show the raw stored value.
+    return id;
   }
 
   Future<void> _toggleActive(AppUser user) async {

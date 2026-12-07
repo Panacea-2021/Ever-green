@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,7 @@ import '../../../../core/push/push_service.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
@@ -42,7 +44,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _refreshPushStatus();
+    _loadPushPreference();
+  }
+
+  Future<void> _loadPushPreference() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (kIsWeb) {
+      // Website: preference is stored locally; default OFF. No OS/Firebase
+      // permission auto-enable.
+      final saved = prefs.getBool('push_notifications_enabled') ?? false;
+      if (mounted) setState(() => _pushNotifications = saved);
+      return;
+    }
+    final saved = prefs.getBool('push_notifications_enabled');
+    if (saved == null) {
+      if (mounted) setState(() => _pushNotifications = false);
+      return;
+    }
+    await _refreshPushStatus();
+    if (mounted) {
+      await prefs.setBool('push_notifications_enabled', _pushNotifications);
+    }
   }
 
   @override
@@ -54,7 +76,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   /// The permission can change in system settings while the app is paused.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refreshPushStatus();
+    if (state == AppLifecycleState.resumed && !kIsWeb) _refreshPushStatus();
   }
 
   Future<void> _refreshPushStatus() async {
@@ -74,9 +96,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   /// Turning on asks for the permission and registers this device's token
   /// with the backend; the OS only lets the user revoke it in system settings.
   Future<void> _setPushNotifications(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (kIsWeb) {
+      await prefs.setBool('push_notifications_enabled', value);
+      if (mounted) setState(() => _pushNotifications = value);
+      _toast(value ? 'Notifications enabled' : 'Notifications turned off');
+      return;
+    }
     if (!value) {
+      await prefs.setBool('push_notifications_enabled', false);
+      if (mounted) setState(() => _pushNotifications = false);
       _toast(
-        'To turn off notifications, disable them for EverGreen in your '
+        'Notifications turned off. You can also revoke permission in your '
         'phone’s Settings',
       );
       return;
@@ -84,6 +115,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     await ref.read(pushServiceProvider).registerForUser();
     await _refreshPushStatus();
     if (!mounted) return;
+    await prefs.setBool('push_notifications_enabled', _pushNotifications);
     _toast(
       _pushNotifications
           ? 'Notifications enabled'
@@ -96,6 +128,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Widget build(BuildContext context) {
     final role = ref.watch(currentUserRoleProvider);
     final prefs = ref.watch(settingsPreferencesProvider);
+    final l10n = AppLocalizations.of(context);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
@@ -104,7 +137,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         statusBarBrightness: Brightness.light,
       ),
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: Stack(
           children: [
             // Same decorative background as the Home page: faint patterned
@@ -165,15 +198,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             )
           else
             const SizedBox(width: 48),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Settings',
+              AppLocalizations.of(context)?.settings ?? 'Settings',
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF1C2B20),
+                color: const Color(0xFF1C2B20),
               ),
             ),
           ),
@@ -187,21 +220,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Widget _body(UserRole role, SettingsPreferences prefs) {
     final canAnalytics = Permissions.canViewAnalytics(role);
     if (kIsWeb) return _webBody(role, prefs, canAnalytics);
+    final l10n = AppLocalizations.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel('Preferences'),
+        _sectionLabel(l10n?.preferences ?? 'Preferences'),
         _preferencesCard(prefs),
         const SizedBox(height: 22),
-        _sectionLabel('Account'),
+        _sectionLabel(l10n?.account ?? 'Account'),
         _accountCard(role),
         if (canAnalytics) ...[
           const SizedBox(height: 22),
-          _sectionLabel('Reports'),
+          _sectionLabel(l10n?.reports ?? 'Reports'),
           _reportsCard(),
         ],
         const SizedBox(height: 22),
-        _sectionLabel('Support'),
+        _sectionLabel(l10n?.support ?? 'Support'),
         _supportCard(),
         const SizedBox(height: 22),
         _logoutButton(),
@@ -212,28 +246,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   Widget _webBody(UserRole role, SettingsPreferences prefs, bool canAnalytics) {
+    final l10n = AppLocalizations.of(context);
     final preferences = _webSection(
-      'Preferences',
+      l10n?.preferences ?? 'Preferences',
       Icons.tune_rounded,
       const Color(0xFF106220),
       _preferencesCard(prefs),
     );
     final account = _webSection(
-      'Account',
+      l10n?.account ?? 'Account',
       Icons.manage_accounts_outlined,
       const Color(0xFF2563EB),
       _accountCard(role),
     );
     final reports = canAnalytics
         ? _webSection(
-            'Reports',
+            l10n?.reports ?? 'Reports',
             Icons.insert_chart_outlined_rounded,
             const Color(0xFF7C3AED),
             _reportsCard(),
           )
         : null;
     final support = _webSection(
-      'Support',
+      l10n?.support ?? 'Support',
       Icons.support_agent_rounded,
       const Color(0xFFD97706),
       _supportCard(),
@@ -383,27 +418,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   Widget _preferencesCard(SettingsPreferences prefs) {
+    final l10n = AppLocalizations.of(context);
     return _card([
       _switchTile(
-        Icons.dark_mode_outlined,
-        'Dark Mode',
-        prefs.darkMode,
-        (v) {
-          ref.read(settingsPreferencesProvider.notifier).setDarkMode(v);
-          _toast(v ? 'Dark mode on' : 'Dark mode off');
-        },
-      ),
-      _divider(),
-      _switchTile(
         Icons.notifications_outlined,
-        'Push Notifications',
+        l10n?.pushNotifications ?? 'Push Notifications',
         _pushNotifications,
         _setPushNotifications,
       ),
       _divider(),
       _navTile(
         Icons.language_outlined,
-        'Language',
+        l10n?.language ?? 'Language',
         trailing: prefs.language,
         onTap: _showLanguagePicker,
       ),
@@ -411,53 +437,50 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   Widget _accountCard(UserRole role) {
+    final l10n = AppLocalizations.of(context);
     return _card([
       _navTile(
         Icons.lock_outline,
-        'Change Password',
+        l10n?.changePassword ?? 'Change Password',
         onTap: _showChangePassword,
       ),
       if (Permissions.canManageUsers(role)) ...[
         _divider(),
         _navTile(
           Icons.admin_panel_settings_outlined,
-          'Manage Roles & Permissions',
+          l10n?.manageRoles ?? 'Manage Roles & Permissions',
           onTap: () => context.push(Routes.usersList),
-        ),
-        _divider(),
-        _navTile(
-          Icons.palette_outlined,
-          'Company Branding',
-          onTap: _showBranding,
         ),
       ],
     ]);
   }
 
   Widget _reportsCard() {
+    final l10n = AppLocalizations.of(context);
     return _card([
       _navTile(
         Icons.summarize_outlined,
-        'Export Service Report (CSV)',
+        l10n?.exportServiceReport ?? 'Export Service Report (CSV)',
         onTap: () => _exportServiceReport(context),
       ),
       _divider(),
       _navTile(
         Icons.cloud_done_outlined,
-        'Offline Data',
-        trailing: 'Cached',
+        l10n?.offlineData ?? 'Offline Data',
+        trailing: l10n?.cached ?? 'Cached',
         onTap: _showOfflineInfo,
       ),
     ]);
   }
 
   Widget _supportCard() {
+    final l10n = AppLocalizations.of(context);
     return _card([
       _navTile(
         Icons.help_outline,
-        'Help Center',
+        l10n?.helpCenter ?? 'Help Center',
         onTap: () => _showInfoDialog(
-          'Help Center',
+          l10n?.helpCenter ?? 'Help Center',
           Icons.help_outline,
           'Browse FAQs and how-to guides, or reach our support '
               'team at support@evergreen.com. Average response '
@@ -467,15 +490,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       _divider(),
       _navTile(
         Icons.feedback_outlined,
-        'Send Feedback',
+        l10n?.sendFeedback ?? 'Send Feedback',
         onTap: _showFeedbackSheet,
       ),
       _divider(),
       _navTile(
         Icons.description_outlined,
-        'Terms of Service',
+        l10n?.termsOfService ?? 'Terms of Service',
         onTap: () => _showInfoDialog(
-          'Terms of Service',
+          l10n?.termsOfService ?? 'Terms of Service',
           Icons.description_outlined,
           'By using EverGreen you agree to use the platform for '
               'legitimate equipment and maintenance management. '
@@ -485,9 +508,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       _divider(),
       _navTile(
         Icons.privacy_tip_outlined,
-        'Privacy Policy',
+        l10n?.privacyPolicy ?? 'Privacy Policy',
         onTap: () => _showInfoDialog(
-          'Privacy Policy',
+          l10n?.privacyPolicy ?? 'Privacy Policy',
           Icons.privacy_tip_outlined,
           'Your data is stored securely and never sold. Service '
               'records are retained for the life of the AMC '
@@ -522,9 +545,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(18),
-        border: kIsWeb ? Border.all(color: const Color(0xFFE3ECE5)) : null,
+        border: kIsWeb ? Border.all(color: Theme.of(context).dividerColor) : null,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -739,11 +762,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   void _showLanguagePicker() {
-    const langs = [
-      'English',
-      'हिन्दी (Hindi)',
-      'తెలుగు (Telugu)',
-      'தமிழ் (Tamil)',
+    const langs = <Map<String, String>>[
+      {'code': 'English', 'label': 'English'},
+      {'code': 'Hindi', 'label': 'हिन्दी (Hindi)'},
+      {'code': 'Telugu', 'label': 'తెలుగు (Telugu)'},
+      {'code': 'Tamil', 'label': 'தமிழ் (Tamil)'},
     ];
     if (kIsWeb) {
       showDialog(
@@ -759,19 +782,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   borderRadius: BorderRadius.circular(12),
                 ),
                 leading: Icon(
-                  l == ref.read(settingsPreferencesProvider).language
+                  l['code'] == ref.read(settingsPreferencesProvider).language
                       ? Icons.radio_button_checked
                       : Icons.radio_button_off,
                   color: _green,
                 ),
                 title: Text(
-                  l,
-                  style: const TextStyle(fontFamily: 'Montserrat'),
+                  l['label']!,
+                  // Do not force Montserrat: it has no Indic glyphs, which
+                  // causes box-glyphs until a fallback font loads. Let Flutter
+                  // pick a system font that supports the selected script.
                 ),
                 onTap: () {
-                  ref.read(settingsPreferencesProvider.notifier).setLanguage(l);
+                  ref.read(settingsPreferencesProvider.notifier)
+                      .setLanguage(l['code']!);
                   Navigator.pop(ctx);
-                  _toast('Language set to $l');
+                  _toast('Language set to ${l['label']}');
                 },
               ),
           ],
@@ -793,16 +819,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           for (final l in langs)
             ListTile(
               leading: Icon(
-                l == ref.read(settingsPreferencesProvider).language
+                l['code'] == ref.read(settingsPreferencesProvider).language
                     ? Icons.radio_button_checked
                     : Icons.radio_button_off,
                 color: _green,
               ),
-              title: Text(l, style: const TextStyle(fontFamily: 'Montserrat')),
+              title: Text(l['label']!),
               onTap: () {
-                ref.read(settingsPreferencesProvider.notifier).setLanguage(l);
+                ref.read(settingsPreferencesProvider.notifier)
+                    .setLanguage(l['code']!);
                 Navigator.pop(context);
-                _toast('Language set to $l');
+                _toast('Language set to ${l['label']}');
               },
             ),
           const SizedBox(height: 12),
@@ -1479,7 +1506,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
     if (confirmed == true && mounted) {
       await ref.read(authControllerProvider).logout();
-      if (mounted) context.go(Routes.login);
+      if (mounted) {
+        if (kIsWeb) {
+          context.go(Routes.home);
+        } else {
+          context.go(Routes.login);
+        }
+      }
     }
   }
 }

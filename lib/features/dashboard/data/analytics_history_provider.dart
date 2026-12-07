@@ -123,12 +123,17 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
     var opened = 0;
     var closed = 0;
     final stats = monthlyStats?.of(m);
-    if (stats != null) {
-      opened = stats.tasksCreated;
-      closed = stats.tasksClosed;
-    } else if (tasks != null) {
+    if (tasks != null) {
+      // Derive from the distinct task records so each task is counted once.
+      // Open = tasks created in this month that are still open (open/hold/
+      // in progress); Closed = tasks closed in this month.
       for (final t in tasks) {
-        if (_sameMonth(t.createdAt, m)) opened++;
+        if (_sameMonth(t.createdAt, m) &&
+            (t.status == TaskStatus.open ||
+                t.status == TaskStatus.hold ||
+                t.status == TaskStatus.inProgress)) {
+          opened++;
+        }
         final closedAt = t.closedAt ??
             t.resolvedAt ??
             (t.status == TaskStatus.closed || t.status == TaskStatus.completed
@@ -136,6 +141,9 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
                 : null);
         if (_sameMonth(closedAt, m)) closed++;
       }
+    } else if (stats != null) {
+      opened = stats.tasksCreated;
+      closed = stats.tasksClosed;
     }
 
     out.add(
@@ -169,20 +177,22 @@ Future<T?> _orNull<T>(Future<T> future) async {
 
 final analyticsHistoryProvider =
     FutureProvider.autoDispose<List<AnalyticsSnapshot>>((ref) async {
-  final monthly = await ref.watch(monthlyStatsProvider.future);
-  final usersF = _orNull(ref.watch(dashboardUsersProvider.future));
-  final tasksF = monthly == null
-      ? _orNull(ref.watch(tasksProvider.future))
-      : Future<List<ServiceTask>?>.value();
-  final companiesF = _orNull(ref.watch(companiesProvider.future));
-  final equipmentF = _orNull(ref.watch(equipmentsProvider(null).future));
+  cacheFor(ref, listCacheDuration);
+  final results = await Future.wait<dynamic>([
+    ref.watch(monthlyStatsProvider.future),
+    _orNull(ref.watch(dashboardUsersProvider.future)),
+    _orNull(ref.watch(tasksProvider.future)),
+    _orNull(ref.watch(companiesProvider.future)),
+    _orNull(ref.watch(equipmentsProvider(null).future)),
+  ]);
+  final monthly = results[0] as MonthlyStats?;
   return buildAnalyticsHistory(
     now: DateTime.now(),
-    users: await usersF,
+    users: results[1] as List<User>?,
     monthlyStats: monthly,
-    tasks: await tasksF,
-    companies: await companiesF,
-    equipment: await equipmentF,
+    tasks: results[2] as List<ServiceTask>?,
+    companies: results[3] as List<Company>?,
+    equipment: results[4] as List<Equipment>?,
   );
 });
 
@@ -232,7 +242,8 @@ final metricMonthsProvider = Provider.autoDispose<List<String>>((ref) {
 /// Years offered by the Reports year dropdown, oldest-first.
 final analyticsYearsProvider = Provider.autoDispose<List<int>>((ref) {
   final year = DateTime.now().year;
-  return [for (var y = year - analyticsYearsBack; y <= year; y++) y];
+  // Include one future year so empty/future years can be viewed as zero charts.
+  return [for (var y = year - analyticsYearsBack; y <= year + 1; y++) y];
 });
 
 /// Snapshots of one calendar year (up to the current month), oldest-first.

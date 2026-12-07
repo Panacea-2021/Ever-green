@@ -36,6 +36,17 @@ class _CreateIndividualTaskScreenState
   int? _issueTypeId;
   TaskPriority? _priority;
 
+  // Persistent keys so the dropdown overlay always anchors to THIS field's
+  // render box (a GlobalKey created inside build() changes identity on every
+  // rebuild and lets the anchor go stale).
+  final GlobalKey _issueTypeKey = GlobalKey();
+  final GlobalKey _priorityKey = GlobalKey();
+
+  // LayerLinks for robust overlay anchoring (CompositedTransformFollower
+  // converts coordinates automatically, avoiding manual global->overlay math).
+  final LayerLink _issueTypeLink = LayerLink();
+  final LayerLink _priorityLink = LayerLink();
+
   /// Locally picked images (uploaded on save).
   final List<XFile> _selectedImages = [];
 
@@ -123,6 +134,241 @@ class _CreateIndividualTaskScreenState
         ],
         onChanged: (v) => setState(() => _issueTypeId = v),
       );
+
+  Widget _webIssueTypeField() {
+    final async = ref.watch(issueTypesProvider);
+    final types = async.valueOrNull ?? const <IssueType>[];
+    final selectedName = types
+        .where((t) => t.id == _issueTypeId)
+        .map((t) => t.name)
+        .firstOrNull;
+
+    return CompositedTransformTarget(
+      link: _issueTypeLink,
+      child: Material(
+        key: _issueTypeKey,
+        color: Colors.white,
+        elevation: 0,
+        shape: WebForm.fieldShape(32),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          onTap: types.isEmpty
+              ? null
+              : () {
+                  final renderBox =
+                      _issueTypeKey.currentContext?.findRenderObject()
+                          as RenderBox?;
+                  final fieldWidth = renderBox?.size.width ?? 200.0;
+                  final overlay = Overlay.of(context, rootOverlay: true);
+                  late OverlayEntry oe;
+                  oe = OverlayEntry(
+                    builder: (_) => Stack(
+                      children: [
+                        Positioned.fill(
+                          child: GestureDetector(
+                            onTap: () => oe.remove(),
+                            behavior: HitTestBehavior.translucent,
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                        CompositedTransformFollower(
+                          link: _issueTypeLink,
+                          showWhenUnlinked: false,
+                          offset: const Offset(0, 52),
+                          child: Material(
+                            elevation: 8,
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              width: fieldWidth,
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxHeight: 300),
+                                child: ListView(
+                                  shrinkWrap: true,
+                                  padding: EdgeInsets.zero,
+                                  children: [
+                                    for (final t in types)
+                                      InkWell(
+                                        onTap: () {
+                                          oe.remove();
+                                          setState(() => _issueTypeId = t.id);
+                                        },
+                                        child: Padding(
+                                          padding:
+                                              const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 12,
+                                          ),
+                                          child: Text(
+                                            t.name,
+                                            style: const TextStyle(
+                                              fontFamily: 'Montserrat',
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w500,
+                                              color: Colors.black,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                  overlay.insert(oe);
+                },
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: async.isLoading
+                      ? const Align(
+                          alignment: Alignment.centerLeft,
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : Text(
+                          selectedName ?? 'Issue Type',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: selectedName == null
+                                ? Colors.black.withValues(alpha: 0.4)
+                                : Colors.black,
+                          ),
+                        ),
+                ),
+                const Icon(Icons.arrow_drop_down, color: Color(0xFF6B6B6B)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _webPriorityField() {
+    final selectedName = _priority?.label;
+    final overlay = Overlay.of(context, rootOverlay: true);
+
+    return CompositedTransformTarget(
+      link: _priorityLink,
+      child: Material(
+        key: _priorityKey,
+        color: Colors.white,
+        elevation: 0,
+        shape: WebForm.fieldShape(32),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          onTap: () {
+            final renderBox =
+                _priorityKey.currentContext?.findRenderObject() as RenderBox?;
+            final fieldWidth = renderBox?.size.width ?? 200.0;
+            late OverlayEntry oe;
+            oe = OverlayEntry(
+              builder: (_) => Stack(
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(
+                      onTap: () => oe.remove(),
+                      behavior: HitTestBehavior.translucent,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  CompositedTransformFollower(
+                    link: _priorityLink,
+                    showWhenUnlinked: false,
+                    offset: const Offset(0, 52),
+                    child: Material(
+                      elevation: 8,
+                      borderRadius: BorderRadius.circular(12),
+                      child: SizedBox(
+                        width: fieldWidth,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 300),
+                          child: ListView(
+                            shrinkWrap: true,
+                            padding: EdgeInsets.zero,
+                            children: [
+                              for (final p in TaskPriority.values)
+                                InkWell(
+                                  onTap: () {
+                                    oe.remove();
+                                    setState(() => _priority = p);
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
+                                    child: Text(
+                                      p.label,
+                                      style: const TextStyle(
+                                        fontFamily: 'Montserrat',
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w500,
+                                        color: Colors.black,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+            overlay.insert(oe);
+          },
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    selectedName ?? 'Priority',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: selectedName == null
+                          ? Colors.black.withValues(alpha: 0.4)
+                          : Colors.black,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down, color: Color(0xFF6B6B6B)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _priorityField() => _buildDropdownField<TaskPriority>(
         label: 'Priority',
@@ -230,7 +476,7 @@ class _CreateIndividualTaskScreenState
                   ),
                   _individualTaskSection(
                     children: [
-                      WebForm.row(_issueTypeField(), _priorityField()),
+                      WebForm.row(_webIssueTypeField(), _webPriorityField()),
                       const SizedBox(height: WebForm.gap),
                       _buildTextField(
                         controller: _titleController,
@@ -248,6 +494,52 @@ class _CreateIndividualTaskScreenState
                   ),
                   leftFlex: 2,
                   rightFlex: 3,
+                ),
+                const SizedBox(height: 16),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: SizedBox(
+                    height: 40,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF106220),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF106220).withValues(alpha: 0.25),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: _save,
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 18),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.add_task, color: Colors.white, size: 18),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Create Individual Task',
+                                  style: TextStyle(
+                                    fontFamily: 'Montserrat',
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ],
               maxWidth: 1120,
@@ -374,26 +666,9 @@ class _CreateIndividualTaskScreenState
                       children: [
                         _buildContactCard(),
                         const SizedBox(height: 16),
-                        _buildDropdownField<int>(
-                          label: 'Issue Type',
-                          value: _issueTypeId,
-                          items: [
-                            for (final it
-                                in ref.watch(issueTypesProvider).valueOrNull ??
-                                    const <IssueType>[])
-                              (it.id, it.name),
-                          ],
-                          onChanged: (v) => setState(() => _issueTypeId = v),
-                        ),
+                        _webIssueTypeField(),
                         const SizedBox(height: 16),
-                        _buildDropdownField<TaskPriority>(
-                          label: 'Priority',
-                          value: _priority,
-                          items: [
-                            for (final p in TaskPriority.values) (p, p.label),
-                          ],
-                          onChanged: (v) => setState(() => _priority = v),
-                        ),
+                        _webPriorityField(),
                         const SizedBox(height: 16),
                         _buildTextField(
                           controller: _titleController,
@@ -633,6 +908,39 @@ class _CreateIndividualTaskScreenState
   }
 
   void _showImagePickerDialog() {
+    if (kIsWeb) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Upload Image',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                _imagePickerOption(Icons.photo_library, 'Gallery', () {
+                  Navigator.pop(ctx);
+                  _addImage(ImageSource.gallery);
+                }),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
