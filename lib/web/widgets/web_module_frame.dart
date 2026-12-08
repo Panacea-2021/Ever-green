@@ -321,8 +321,10 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
                   title: title,
                   router: widget.router,
                   onBack: _goBack,
-                  showBackButton: _location != Routes.webDashboard,
+                  // Module pages use the side nav; no circular back control.
+                  showBackButton: false,
                   showUserInfo: _location == Routes.webDashboard,
+                  location: _location,
                 ),
                 Expanded(
                   child: LayoutBuilder(
@@ -597,6 +599,7 @@ class _WebTopBar extends ConsumerWidget {
     required this.onBack,
     required this.showBackButton,
     this.showUserInfo = true,
+    this.location = '',
   });
 
   final String title;
@@ -604,6 +607,7 @@ class _WebTopBar extends ConsumerWidget {
   final VoidCallback onBack;
   final bool showBackButton;
   final bool showUserInfo;
+  final String location;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -611,7 +615,12 @@ class _WebTopBar extends ConsumerWidget {
     final userName = user?.name ?? '';
     final unreadCount =
         ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
-    final headerActions = ref.watch(webHeaderActionsProvider).actions;
+    // Never show list-page actions (e.g. Users List "+ Add") on Add User.
+    final onAddUser = location == Routes.addUser ||
+        location.startsWith('${Routes.addUser}/');
+    final headerActions = onAddUser
+        ? const <WebHeaderAction>[]
+        : ref.watch(webHeaderActionsProvider).actions;
 
     final compact = MediaQuery.sizeOf(context).width < 600;
 

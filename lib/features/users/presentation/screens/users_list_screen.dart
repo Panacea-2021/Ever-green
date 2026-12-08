@@ -245,21 +245,27 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
   }
 
   Widget _webBuild(AsyncValue<List<User>> usersAsync, List<AppUser> users) {
-    // Set "+ Add" button in header
-    setHeaderActions([
-      WebHeaderAction(
-        label: 'Add',
-        icon: Icons.add_rounded,
-        isPrimary: true,
-        onPressed: () async {
-          final result = await context.push<String>(Routes.addUser);
-          // Re-register this page's header actions after coming back.
-          if (!mounted) return;
-          setState(() {});
-          _showCreateResult(result);
-        },
-      ),
-    ]);
+    // Only while Users List is the visible route. If Add User was pushed on
+    // top, this screen stays mounted and must not re-show "+ Add".
+    final path = GoRouterState.of(context).uri.path;
+    final onUsersList = path == Routes.usersList ||
+        path.startsWith('${Routes.usersList}/');
+    if (onUsersList) {
+      setHeaderActions([
+        WebHeaderAction(
+          label: 'Add',
+          icon: Icons.add_rounded,
+          isPrimary: true,
+          onPressed: () async {
+            final result = await context.push<String>(Routes.addUser);
+            // Re-register this page's header actions after coming back.
+            if (!mounted) return;
+            setState(() {});
+            _showCreateResult(result);
+          },
+        ),
+      ]);
+    }
 
     final all = usersAsync.valueOrNull;
     Widget body;
@@ -1568,10 +1574,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     if (result == 'created') {
       _snack('User created successfully');
     } else if (result == 'email_failed') {
-      _snack(
-        'User created, but the login email could not be sent',
-        warning: true,
-      );
+      _snack('User created, but the login email could not be sent');
     }
   }
 

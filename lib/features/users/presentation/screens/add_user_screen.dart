@@ -260,6 +260,95 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         return true;
       }).toList();
 
+  /// Company Manager (client admin) may only create POCs for their own company.
+  bool get _isClientAdminActor =>
+      ref.read(currentUserRoleProvider) == UserRole.clientAdmin;
+
+  /// Locks Access Type = POC and the actor's company for Company Managers.
+  void _applyClientAdminDefaults({
+    required User? user,
+    required List<Company> companies,
+  }) {
+    if (!_isClientAdminActor) return;
+
+    _selectedRole = UserRole.client;
+    if (_accessTypeController.text != UserRole.client.label) {
+      _accessTypeController.text = UserRole.client.label;
+    }
+
+    final ownIds = {for (final c in user?.companies ?? const <UserCompany>[]) c.id};
+    final scoped = ownIds.isEmpty
+        ? companies
+        : companies.where((c) => ownIds.contains(c.id)).toList();
+
+    Company? pick;
+    if (_selectedCompanyId != null) {
+      for (final c in scoped) {
+        if (c.id == _selectedCompanyId) {
+          pick = c;
+          break;
+        }
+      }
+    }
+    pick ??= scoped.length == 1 ? scoped.first : null;
+    if (pick == null && user?.primaryCompany != null) {
+      final primary = user!.primaryCompany!;
+      for (final c in scoped) {
+        if (c.id == primary.id) {
+          pick = c;
+          break;
+        }
+      }
+      if (pick == null) {
+        _selectedCompanyId = primary.id;
+        final label = primary.branchName.isEmpty
+            ? primary.name
+            : '${primary.name} - ${primary.branchName}';
+        if (_companyController.text != label) {
+          _companyController.text = label;
+        }
+        return;
+      }
+    }
+    if (pick != null) {
+      _selectedCompanyId = pick.id;
+      if (_companyController.text != pick.displayName) {
+        _companyController.text = pick.displayName;
+      }
+    }
+  }
+
+  /// Read-only field for auto-filled Access Type / Company (client admin).
+  Widget _buildLockedValueField(String value) {
+    return Container(
+      height: kIsWeb ? 48 : 52,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAF8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFDCE5DE)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF2E7D32),
+              ),
+            ),
+          ),
+          const Icon(Icons.lock_outline, size: 18, color: Color(0xFF2E7D32)),
+        ],
+      ),
+    );
+  }
+
   /// Client-side users must belong to an AMC (company); technicians never do.
   bool get _needsCompany => _selectedRole?.isClientSide ?? false;
 
@@ -402,6 +491,12 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   Widget _buildFormCard() {
     final actorRole = ref.watch(currentUserRoleProvider);
+    final user = ref.watch(currentUserProvider);
+    final companies =
+        ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    if (actorRole == UserRole.clientAdmin) {
+      _applyClientAdminDefaults(user: user, companies: companies);
+    }
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -647,7 +742,10 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                           ),
                         ),
                         const SizedBox(height: 6),
-                        _buildAccessTypeField(actorRole),
+                        if (actorRole == UserRole.clientAdmin)
+                          _buildLockedValueField(UserRole.client.label)
+                        else
+                          _buildAccessTypeField(actorRole),
                       ],
                     ),
                   ),
@@ -656,7 +754,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (!_hideCompanyField) ...[
+                        if (!_hideCompanyField ||
+                            actorRole == UserRole.clientAdmin) ...[
                           const Text(
                             'Company / AMC',
                             style: TextStyle(
@@ -667,7 +766,14 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                             ),
                           ),
                           const SizedBox(height: 6),
-                          _buildCompanyField(),
+                          if (actorRole == UserRole.clientAdmin)
+                            _buildLockedValueField(
+                              _companyController.text.isEmpty
+                                  ? '—'
+                                  : _companyController.text,
+                            )
+                          else
+                            _buildCompanyField(),
                         ],
                       ],
                     ),

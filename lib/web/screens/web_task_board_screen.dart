@@ -53,9 +53,24 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
   static const Color _red = Color(0xFFD32F2F);
   static const Color _orange = Color(0xFFE08600);
   static const Color _blue = Color(0xFF1565C0);
+  static const int _pageSize = 10;
 
   late _BoardFilter _filter = _initialFilter();
+  int _page = 0;
   final ScrollController _filterScrollController = ScrollController();
+
+  void _setFilter(_BoardFilter filter) {
+    if (_filter == filter) return;
+    setState(() {
+      _filter = filter;
+      _page = 0;
+    });
+  }
+
+  void _setPage(int page) {
+    if (page == _page) return;
+    setState(() => _page = page);
+  }
 
   _BoardFilter _initialFilter() {
     if (widget.initialStatus == null) return _BoardFilter.all;
@@ -185,12 +200,28 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
         return 0;
       });
 
+    final listForPaging =
+        _filter == _BoardFilter.deleted ? deletedItems : visible;
+    final totalCount = listForPaging.length;
+    final totalPages =
+        totalCount == 0 ? 1 : ((totalCount + _pageSize - 1) ~/ _pageSize);
+    final safePage = _page.clamp(0, totalPages - 1);
+    if (safePage != _page) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _page = safePage);
+      });
+    }
+    final pageItems = listForPaging
+        .skip(safePage * _pageSize)
+        .take(_pageSize)
+        .toList();
+
     Widget body;
     if (_filter == _BoardFilter.deleted) {
       if (deletedItems.isEmpty) {
         body = _empty();
       } else {
-        body = _cardGrid(deletedItems, role);
+        body = _cardGrid(pageItems, role);
       }
     } else if (all.isEmpty && async.isLoading) {
       body = const Padding(
@@ -202,7 +233,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     } else if (visible.isEmpty) {
       body = _empty();
     } else {
-      body = _grid(visible, role);
+      body = _grid(pageItems, role);
     }
 
     return Scaffold(
@@ -226,11 +257,71 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                   _filters(scopedList, deletedItems.length),
                   const SizedBox(height: 22),
                   body,
+                  if (totalCount > _pageSize) ...[
+                    const SizedBox(height: 18),
+                    _paginationBar(
+                      totalCount: totalCount,
+                      page: safePage,
+                      totalPages: totalPages,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _paginationBar({
+    required int totalCount,
+    required int page,
+    required int totalPages,
+  }) {
+    final from = page * _pageSize + 1;
+    final to = ((page + 1) * _pageSize).clamp(0, totalCount);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: WebTokens.line),
+      ),
+      child: Row(
+        children: [
+          Text(
+            'Showing $from–$to of $totalCount',
+            style: const TextStyle(
+              fontFamily: WebTokens.fontFamily,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF5F6B66),
+            ),
+          ),
+          const Spacer(),
+          _PagerButton(
+            icon: Icons.chevron_left,
+            enabled: page > 0,
+            onTap: () => _setPage(page - 1),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Page ${page + 1} of $totalPages',
+            style: const TextStyle(
+              fontFamily: WebTokens.fontFamily,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF1A2E24),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _PagerButton(
+            icon: Icons.chevron_right,
+            enabled: page < totalPages - 1,
+            onTap: () => _setPage(page + 1),
+          ),
+        ],
       ),
     );
   }
@@ -261,7 +352,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                 ? deletedCount 
                 : _countFor(chip.$1, scoped),
             selected: _filter == chip.$1,
-            onTap: () => setState(() => _filter = chip.$1),
+            onTap: () => _setFilter(chip.$1),
           ),
       ],
     );
@@ -830,6 +921,39 @@ class _SmallButton extends StatelessWidget {
               fontWeight: FontWeight.w700,
               color: filled ? Colors.white : _green,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PagerButton extends StatelessWidget {
+  const _PagerButton({
+    required this.icon,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: enabled ? const Color(0xFFE8F5E9) : const Color(0xFFF3F5F4),
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 34,
+          height: 34,
+          child: Icon(
+            icon,
+            size: 20,
+            color: enabled ? const Color(0xFF106220) : const Color(0xFFB0B8B4),
           ),
         ),
       ),

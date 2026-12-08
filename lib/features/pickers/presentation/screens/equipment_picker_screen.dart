@@ -51,12 +51,18 @@ class EquipmentPickerScreen extends ConsumerWidget {
     );
   }
 
-  /// Open / hold / in-progress / completed tickets block a new raise.
+  /// Only open / hold / in-progress tickets block a new raise.
+  /// Completed (awaiting confirm) and closed/confirmed do not.
   static TaskItem? _activeFor(List<TaskItem> tasks, int equipmentId) {
     for (final t in tasks) {
       if (t.equipmentId != equipmentId) continue;
-      if (t.isDeleted || t.isClosed) continue;
-      return t;
+      if (t.isDeleted) continue;
+      final s = t.serviceStatus;
+      if (s == ServiceStatus.open ||
+          s == ServiceStatus.hold ||
+          s == ServiceStatus.inProgress) {
+        return t;
+      }
     }
     return null;
   }
@@ -68,12 +74,12 @@ class EquipmentPickerScreen extends ConsumerWidget {
   ) async {
     if (active != null) {
       final ticket = active.ticketNo.isEmpty ? '#${active.id}' : active.ticketNo;
-      final proceed = await showDialog<bool>(
+      await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text(
-            'Active task on this equipment',
+            'Task already present',
             style: TextStyle(
               fontFamily: 'Montserrat',
               fontWeight: FontWeight.w700,
@@ -81,24 +87,20 @@ class EquipmentPickerScreen extends ConsumerWidget {
             ),
           ),
           content: Text(
-            'Ticket $ticket (${active.status.label}) is still open on '
-            '"${e.name.isEmpty ? 'Equipment #${e.id}' : e.name}". '
-            'A new task can be raised only after it is closed.',
+            'A task is already present on this equipment '
+            '(Ticket $ticket — ${active.status.label}). '
+            'Finish or close it before raising another.',
             style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Choose another'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Select anyway'),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
             ),
           ],
         ),
       );
-      if (proceed != true || !context.mounted) return;
+      return;
     }
     Navigator.of(context).pop(e);
   }

@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../l10n/app_localizations.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
+import '../../../../core/router/routes.dart';
 
 /// Standalone Equipment List for Company Manager: aggregates equipment across
 /// all companies assigned to the logged-in user. Backend scopes the result.
@@ -48,23 +50,25 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(equipmentsProvider(null));
+    // On web the module frame already shows "Equipment List" in the top bar,
+    // so skip the in-page green AppBar + duplicate title block.
     return Scaffold(
       backgroundColor: kIsWeb ? const Color(0xFFF7F9F6) : Colors.white,
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context)?.equipmentListTitle ?? 'Equipment List'),
-        backgroundColor: _green,
-        foregroundColor: Colors.white,
-        elevation: 0,
-      ),
+      appBar: kIsWeb
+          ? null
+          : AppBar(
+              title: Text(
+                AppLocalizations.of(context)?.equipmentListTitle ??
+                    'Equipment List',
+              ),
+              backgroundColor: _green,
+              foregroundColor: Colors.white,
+              elevation: 0,
+            ),
       body: Column(
         children: [
           if (kIsWeb) ...[
             const SizedBox(height: 18),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: _webHeader(),
-            ),
-            const SizedBox(height: 14),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: _webSearchField(),
@@ -131,6 +135,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
                           '${e.company?.name ?? ''} • ${e.serialNumber ?? e.egSerialNumber}',
                         ),
                         trailing: Text(e.location ?? ''),
+                        onTap: () => _openEquipmentDetails(e),
                       );
                     },
                   ),
@@ -140,50 +145,6 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _webHeader() {
-    return Row(
-      children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: _green.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: const Icon(Icons.precision_manufacturing,
-              color: _green, size: 22,),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                AppLocalizations.of(context)?.equipmentListTitle ?? 'Equipment List',
-                style: const TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF14201A),
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                AppLocalizations.of(context)?.equipmentListSubtitle ?? 'All equipment assigned to your companies',
-                style: const TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF6B6B6B),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 
@@ -229,6 +190,23 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
     );
   }
 
+  void _openEquipmentDetails(Equipment e) {
+    final companyName = e.company?.displayName ?? e.company?.name;
+    context.push(
+      '${Routes.equipmentDetails}/${e.id}',
+      extra: {
+        'equipmentName': e.name,
+        'location': e.location,
+        'imageUrl': e.imageUrl,
+        'make': e.make,
+        'model': e.model,
+        'serialNumber': e.serialNumber,
+        'companyId': (e.companyId ?? e.company?.id)?.toString(),
+        'companyName': companyName,
+      },
+    );
+  }
+
   Widget _webCard(Equipment e) {
     final company = e.company?.name ?? '';
     final branch = e.company?.branchName ?? '';
@@ -238,7 +216,12 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
     final displayName = e.name.trim().isNotEmpty
         ? e.name
         : (serial.isNotEmpty ? serial : 'Equipment #${e.id}');
-    return Container(
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _openEquipmentDetails(e),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -410,6 +393,8 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
               ),
             ),
           ],
+        ),
+      ),
         ),
       ),
     );
