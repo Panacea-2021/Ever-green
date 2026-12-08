@@ -22,7 +22,8 @@ const _chunkSize = 20;
 /// One search box over companies, equipment, tasks and service engineers.
 /// Each tab lists the items matching the query (all items when it is blank)
 /// and its label carries the match count. Every list is already scoped to the
-/// signed-in user by the backend; tabs are limited by [searchTabsFor].
+/// signed-in user by the backend; tabs are limited by [searchTabsFor], and
+/// technician roles get a Tasks-only module on web.
 class GlobalSearchScreen extends ConsumerStatefulWidget {
   const GlobalSearchScreen({super.key});
 
@@ -313,14 +314,13 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
         } else {
           var taskList = src.valueOrNull ?? const <ServiceTask>[];
           if (role.isTechnicianLevel) {
+            // `tasksProvider` already calls the token-scoped
+            // `user/getAllTasks` endpoint; keep the same owner rule as
+            // My Tasks so another technician's tickets can never appear.
             final uid = user?.backendId ?? 0;
-            taskList = taskList.where((s) {
-              final ownerId = s.acceptedBy?.id ?? s.technician?.id;
-              if (ownerId == null) {
-                return s.status == TaskStatus.open;
-              }
-              return ownerId == uid;
-            }).toList();
+            taskList = taskList
+                .where((s) => taskVisibleToTechnician(s, uid))
+                .toList();
           }
           final items = filterByQuery(
             taskList,
@@ -388,7 +388,9 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(currentUserRoleProvider);
-    final tabs = searchTabsFor(role);
+    // Web technician roles get a Tasks-only Search module; every other role
+    // and the mobile app keep the existing tab set.
+    final tabs = kIsWeb ? webSearchTabsFor(role) : searchTabsFor(role);
     final selected = tabs.contains(_selected) ? _selected! : tabs.first;
     
     // Mark the selected tab as visited for lazy loading

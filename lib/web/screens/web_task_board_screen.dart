@@ -57,6 +57,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
   late _BoardFilter _filter = _initialFilter();
   final ScrollController _filterScrollController = ScrollController();
 
+  /// My Tasks pagination. Defaults to 10 tasks per page.
+  static const List<int> _pageSizeOptions = [10, 20, 50];
+  int _pageSize = 10;
+  int _page = 1;
+
   _BoardFilter _initialFilter() {
     if (widget.initialStatus == null) return _BoardFilter.all;
     switch (widget.initialStatus!) {
@@ -180,12 +185,33 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
         return 0;
       });
 
+    // Pagination applies to the list after scoping, filtering and sorting, so
+    // every view (including Deleted) gets the same page controls.
+    final totalItems = _filter == _BoardFilter.deleted
+        ? deletedItems.length
+        : visible.length;
+    final totalPages =
+        totalItems == 0 ? 1 : (totalItems + _pageSize - 1) ~/ _pageSize;
+    final currentPage = _page.clamp(1, totalPages).toInt();
+    final pageStart = (currentPage - 1) * _pageSize;
+    final pageEnd = pageStart + _pageSize < totalItems
+        ? pageStart + _pageSize
+        : totalItems;
+    final paged = _filter == _BoardFilter.deleted
+        ? deletedItems.sublist(pageStart, pageEnd)
+        : visible.sublist(pageStart, pageEnd);
+
     Widget body;
     if (_filter == _BoardFilter.deleted) {
       if (deletedItems.isEmpty) {
         body = _empty();
       } else {
-        body = _cardGrid(deletedItems, role);
+        body = _pagedBody(
+          _cardGrid(paged, role),
+          totalItems,
+          currentPage,
+          totalPages,
+        );
       }
     } else if (all.isEmpty && async.isLoading) {
       body = const Padding(
@@ -197,7 +223,12 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     } else if (visible.isEmpty) {
       body = _empty();
     } else {
-      body = _grid(visible, role);
+      body = _pagedBody(
+        _grid(paged, role),
+        totalItems,
+        currentPage,
+        totalPages,
+      );
     }
 
     return Scaffold(
@@ -230,6 +261,33 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     );
   }
 
+  Widget _pagedBody(
+    Widget content,
+    int totalItems,
+    int currentPage,
+    int totalPages,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        content,
+        const SizedBox(height: 14),
+        _TasksPagination(
+          totalItems: totalItems,
+          pageSize: _pageSize,
+          currentPage: currentPage,
+          totalPages: totalPages,
+          pageSizeOptions: _pageSizeOptions,
+          onPageChanged: (page) => setState(() => _page = page),
+          onPageSizeChanged: (size) => setState(() {
+            _pageSize = size;
+            _page = 1;
+          }),
+        ),
+      ],
+    );
+  }
+
   Widget _filters(List<TaskItem> scoped, int deletedCount) {
     // Filter chips with icons and colors
     const chips = <(_BoardFilter, String, IconData, Color)>[
@@ -256,7 +314,10 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                 ? deletedCount 
                 : _countFor(chip.$1, scoped),
             selected: _filter == chip.$1,
-            onTap: () => setState(() => _filter = chip.$1),
+            onTap: () => setState(() {
+              _filter = chip.$1;
+              _page = 1;
+            }),
           ),
       ],
     );
@@ -1567,6 +1628,237 @@ class _WebAssignmentDialog extends ConsumerWidget {
                 )
               : const Icon(Icons.chevron_right, color: Color(0xFFB0B0B0)),
       onTap: isCurrent ? null : () => Navigator.pop(context, (tech, stats)),
+    );
+  }
+}
+
+/// Compact pagination footer shown below the My Tasks list.
+class _TasksPagination extends StatelessWidget {
+  const _TasksPagination({
+    required this.totalItems,
+    required this.pageSize,
+    required this.currentPage,
+    required this.totalPages,
+    required this.pageSizeOptions,
+    required this.onPageChanged,
+    required this.onPageSizeChanged,
+  });
+
+  final int totalItems;
+  final int pageSize;
+  final int currentPage;
+  final int totalPages;
+  final List<int> pageSizeOptions;
+  final ValueChanged<int> onPageChanged;
+  final ValueChanged<int> onPageSizeChanged;
+
+  static const Color _green = Color(0xFF106220);
+
+  /// Up to five numbered buttons around the current page.
+  List<int> get _pageWindow {
+    const maxButtons = 5;
+    if (totalPages <= maxButtons) {
+      return [for (var page = 1; page <= totalPages; page++) page];
+    }
+    var start = currentPage - 2;
+    if (start < 1) start = 1;
+    final maxStart = totalPages - maxButtons + 1;
+    if (start > maxStart) start = maxStart;
+    return [for (var page = start; page < start + maxButtons; page++) page];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final first = totalItems == 0 ? 0 : (currentPage - 1) * pageSize + 1;
+    final last = totalItems == 0
+        ? 0
+        : (first + pageSize - 1 > totalItems
+            ? totalItems
+            : first + pageSize - 1);
+    final info = Text(
+      totalItems == 0
+          ? 'Showing 0 of 0 tasks'
+          : 'Showing $first–$last of $totalItems tasks',
+      style: WebTokens.bodyText(
+        13,
+        color: WebTokens.body,
+        weight: FontWeight.w600,
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: WebTokens.line),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 16,
+        runSpacing: 10,
+        children: [
+          info,
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _sizeSelector(),
+              _arrowButton(
+                icon: Icons.first_page_rounded,
+                tooltip: 'First page',
+                enabled: currentPage > 1,
+                onTap: () => onPageChanged(1),
+              ),
+              _arrowButton(
+                icon: Icons.chevron_left_rounded,
+                tooltip: 'Previous page',
+                enabled: currentPage > 1,
+                onTap: () => onPageChanged(currentPage - 1),
+              ),
+              for (final page in _pageWindow) _pageButton(page),
+              _arrowButton(
+                icon: Icons.chevron_right_rounded,
+                tooltip: 'Next page',
+                enabled: currentPage < totalPages,
+                onTap: () => onPageChanged(currentPage + 1),
+              ),
+              _arrowButton(
+                icon: Icons.last_page_rounded,
+                tooltip: 'Last page',
+                enabled: currentPage < totalPages,
+                onTap: () => onPageChanged(totalPages),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sizeSelector() {
+    return PopupMenuButton<int>(
+      initialValue: pageSize,
+      tooltip: 'Tasks per page',
+      onSelected: onPageSizeChanged,
+      position: PopupMenuPosition.under,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      itemBuilder: (context) => [
+        for (final size in pageSizeOptions)
+          PopupMenuItem<int>(
+            value: size,
+            child: Text(
+              '$size per page',
+              style: WebTokens.bodyText(
+                13,
+                color: WebTokens.ink,
+                weight: FontWeight.w600,
+              ),
+            ),
+          ),
+      ],
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: WebTokens.line),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$pageSize per page',
+              style: WebTokens.bodyText(
+                12.5,
+                color: WebTokens.ink,
+                weight: FontWeight.w600,
+                h: 1.1,
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 18,
+              color: WebTokens.body,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _arrowButton({
+    required IconData icon,
+    required String tooltip,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    // Stronger surfaces for the page navigation arrows so they read clearly
+    // against the white footer, while disabled arrows stay legible.
+    final background =
+        enabled ? WebTokens.mintSoft : const Color(0xFFF4F6F4);
+    final borderColor = enabled
+        ? WebTokens.green.withValues(alpha: 0.38)
+        : const Color(0xFFC4CFC6);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          borderRadius: BorderRadius.circular(9),
+          hoverColor: WebTokens.green.withValues(alpha: 0.10),
+          splashColor: WebTokens.green.withValues(alpha: 0.12),
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: borderColor),
+            ),
+            child: Icon(
+              icon,
+              size: 18,
+              color: enabled ? WebTokens.greenDark : const Color(0xFF6F7E74),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pageButton(int page) {
+    final selected = page == currentPage;
+    return Material(
+      color: selected ? _green : Colors.white,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        onTap: selected ? null : () => onPageChanged(page),
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: selected ? _green : WebTokens.line),
+          ),
+          child: Text(
+            '$page',
+            style: TextStyle(
+              fontFamily: WebTokens.fontFamily,
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? Colors.white : WebTokens.ink,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

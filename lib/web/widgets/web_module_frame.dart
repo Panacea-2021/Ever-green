@@ -303,6 +303,11 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
     final bannered = WebModuleFrame._bannerPaths
         .any((p) => _location == p || _location.startsWith('$p/'));
     final title = _titleFor(role);
+    // Technician top-level pages navigate through the sidebar and browser
+    // history, so their header back arrow is redundant. Forms, detail pages
+    // and other workflows keep it.
+    final onTechnicianMainPage =
+        role.isTechnicianLevel && _entryFor(role) != null;
 
     return Material(
       color: Theme.of(context).scaffoldBackgroundColor,
@@ -321,7 +326,10 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
                   title: title,
                   router: widget.router,
                   onBack: _goBack,
-                  showBackButton: _location != Routes.webDashboard,
+                  // Technician main pages drop the redundant header back
+                  // arrow; other roles and detail/workflow pages keep it.
+                  showBackButton: !onTechnicianMainPage &&
+                      _location != Routes.webDashboard,
                   showUserInfo: _location == Routes.webDashboard,
                 ),
                 Expanded(

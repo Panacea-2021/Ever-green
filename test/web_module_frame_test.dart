@@ -26,14 +26,17 @@ class _PendingAuthRepository implements AuthRepository {
 }
 
 class _AuthenticatedStateNotifier extends AuthStateNotifier {
-  _AuthenticatedStateNotifier(super.ref) {
-    state = const AuthState(
+  _AuthenticatedStateNotifier(
+    super.ref, {
+    UserRole role = UserRole.superAdmin,
+  }) {
+    state = AuthState(
       status: AuthStatus.authenticated,
       user: User(
         id: '1',
         email: 'admin@example.com',
         name: 'Admin User',
-        role: UserRole.superAdmin,
+        role: role,
       ),
     );
   }
@@ -156,5 +159,89 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('web-profile-button')));
     await tester.pumpAndSettle();
     expect(find.text('Profile page'), findsOneWidget);
+  });
+
+  testWidgets('technician main pages hide only the header back arrow',
+      (tester) async {
+    const mainPages = [
+      Routes.tasks,
+      Routes.globalSearch,
+      Routes.announcements,
+      Routes.auditLog,
+      Routes.settings,
+    ];
+    final router = GoRouter(
+      initialLocation: Routes.tasks,
+      routes: [
+        for (final path in mainPages)
+          GoRoute(
+            path: path,
+            builder: (context, state) =>
+                const Scaffold(body: Text('Main page body')),
+          ),
+        GoRoute(
+          path: '${Routes.taskDetails}/:taskId',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Detail page body')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    Future<void> pumpFor(UserRole role) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: ValueKey(role),
+          overrides: [
+            authRepositoryProvider.overrideWithValue(_PendingAuthRepository()),
+            authStateProvider.overrideWith(
+              (ref) => _AuthenticatedStateNotifier(ref, role: role),
+            ),
+            unreadNotificationsCountProvider.overrideWith((ref) async => 0),
+          ],
+          child: MaterialApp.router(
+            routerConfig: router,
+            builder: (context, child) => WebModuleFrame(
+              router: router,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    for (final role in const [
+      UserRole.technician,
+      UserRole.seniorTechnician,
+      UserRole.coldRoomTechnician,
+    ]) {
+      for (final path in mainPages) {
+        router.go(path);
+        await pumpFor(role);
+        expect(
+          find.byKey(const ValueKey('web-module-back-button')),
+          findsNothing,
+          reason: '${role.name} should not show the header back arrow on $path',
+        );
+      }
+
+      // Detail pages keep their header back navigation.
+      router.go('${Routes.taskDetails}/1');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('web-module-back-button')),
+        findsOneWidget,
+        reason: '${role.name} detail pages keep back navigation',
+      );
+    }
+
+    // Other roles keep the header back arrow on main pages.
+    router.go(Routes.tasks);
+    await pumpFor(UserRole.manager);
+    expect(
+      find.byKey(const ValueKey('web-module-back-button')),
+      findsOneWidget,
+    );
   });
 }
