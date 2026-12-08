@@ -17,11 +17,7 @@ class WebDownloadSection extends StatelessWidget {
       background: WebTokens.cream,
       child: Column(
         children: [
-          Text(
-            'Download our app\nfor the kitchen',
-            textAlign: TextAlign.center,
-            style: WebTokens.display(mobile ? 30 : 46),
-          ),
+          const _DownloadAppHeading(),
           const SizedBox(height: 24),
           const Wrap(
             alignment: WrapAlignment.center,
@@ -43,6 +39,59 @@ class WebDownloadSection extends StatelessWidget {
           const SizedBox(height: 44),
           _Stage(mobile: mobile),
         ],
+      ),
+    );
+  }
+}
+
+class _DownloadAppHeading extends StatelessWidget {
+  const _DownloadAppHeading();
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final fontSize = width < WebTokens.mobileMax
+        ? 30.0
+        : width < WebTokens.tabletMax
+            ? 38.0
+            : 46.0;
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
+      child: RichText(
+        textAlign: TextAlign.center,
+        textHeightBehavior: const TextHeightBehavior(
+          applyHeightToFirstAscent: false,
+          applyHeightToLastDescent: true,
+        ),
+        text: TextSpan(
+          style: TextStyle(
+            fontFamily: WebTokens.fontFamily,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w800,
+            height: 1.08,
+            letterSpacing: -1.2,
+            color: WebTokens.ink,
+          ),
+          children: const [
+            TextSpan(text: 'Download '),
+            TextSpan(
+              text: 'our app',
+              style: TextStyle(
+                color: WebTokens.greenDark,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            TextSpan(text: '\nfor the '),
+            TextSpan(
+              text: 'kitchen',
+              style: TextStyle(
+                color: WebTokens.green,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
