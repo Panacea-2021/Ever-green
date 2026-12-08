@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,9 +10,15 @@ import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../core/utils/file_download.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../auth/domain/models/user_model.dart';
 import '../../../qr/data/qr_pdf.dart';
 import '../../../scanner/presentation/widgets/foreign_equipment_notice.dart';
+import '../../../tasks/data/service_report_service.dart';
+import '../../../tasks/data/task_provider.dart';
+import '../../../tasks/domain/models/task_event.dart';
+import '../../../tasks/domain/models/task_item.dart' hide TaskStatus;
 import '../../data/equipment_provider.dart';
 
 class EquipmentDetailsScreen extends ConsumerStatefulWidget {
@@ -108,13 +117,45 @@ class _EquipmentDetailsScreenState
     if (_reportTaskId != null) return;
     setState(() => _reportTaskId = task.id);
     try {
-      final bytes =
-          await ref.read(equipmentApiProvider).serviceReportPdf(task.id);
+      final item = TaskItem.fromService(task);
+      final role = ref.read(currentUserRoleProvider);
+      Uint8List? bytes;
+
+      // Backend PDF is admin-only; fall back to a locally built report for
+      // client admin / client / manager and when the API fails.
+      if (role == UserRole.superAdmin || role == UserRole.manager) {
+        try {
+          bytes =
+              await ref.read(equipmentApiProvider).serviceReportPdf(task.id);
+        } catch (_) {
+          bytes = null;
+        }
+      }
+
+      var events = const <TaskEvent>[];
+      if (bytes == null && item.taskId > 0) {
+        try {
+          events = await ref.read(taskTimelineProvider(item.taskId).future);
+        } catch (_) {}
+        bytes = await ServiceReportService.build(item, events: events);
+      }
+      if (bytes == null) {
+        throw const RepositoryException(
+          'The service report could not be generated',
+        );
+      }
+
       final name = task.ticketNo.isEmpty ? '${task.id}' : task.ticketNo;
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: 'service_report_${qrFileSlug(name)}.pdf',
-      );
+      final filename = 'service_report_${qrFileSlug(name)}.pdf';
+      if (kIsWeb) {
+        await downloadBytes(
+          bytes,
+          filename,
+          mimeType: 'application/pdf',
+        );
+      } else {
+        await Printing.sharePdf(bytes: bytes, filename: filename);
+      }
     } catch (err) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

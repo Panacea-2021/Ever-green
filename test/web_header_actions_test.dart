@@ -192,7 +192,7 @@ void main() {
     expect(find.text('Home destination'), findsOneWidget);
   });
 
-  testWidgets('module back button returns to the previous module',
+  testWidgets('module pages never show the circular back button',
       (tester) async {
     await _mountDashboard(
       tester,
@@ -204,18 +204,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('web-profile-button')));
     await tester.pumpAndSettle();
     expect(find.text('Profile destination'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('web-module-back-button')),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.byKey(const ValueKey('web-module-back-button')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Dashboard content'), findsOneWidget);
+    expect(find.byKey(const ValueKey('web-module-back-button')), findsNothing);
   });
 
-  testWidgets('module back button falls back to Dashboard on a direct load',
+  testWidgets('direct module load also hides the circular back button',
       (tester) async {
     await _mountDashboard(
       tester,
@@ -224,10 +216,8 @@ void main() {
       initialLocation: Routes.profile,
     );
 
-    await tester.tap(find.byKey(const ValueKey('web-module-back-button')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Dashboard content'), findsOneWidget);
+    expect(find.text('Profile destination'), findsOneWidget);
+    expect(find.byKey(const ValueKey('web-module-back-button')), findsNothing);
   });
 
   testWidgets('Task Board omits the empty frame bar above its own header',
