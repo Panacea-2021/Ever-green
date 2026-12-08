@@ -49,34 +49,42 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   DateTime? _startDate;
   DateTime? _endDate;
 
-  // Service classification.
-  CompanyServiceType _serviceType = CompanyServiceType.amc;
+  // Service classification. Null until the user picks (create), so the field
+  // can show the light hint listing options — same pattern as AMC Category.
+  CompanyServiceType? _serviceType;
   AmcType? _amcType;
 
   // Branch selection for web dropdown
   String? _selectedBranch;
   static const List<String> _branchOptions = ['Hyderabad', 'Bangalore'];
 
+  /// Main service type options only. NC-AMC / C-AMC live in a second field
+  /// that appears beside this one when AMC is selected.
+  static const List<String> _serviceTypeOptions = [
+    'AMC',
+    'Non-AMC',
+    'Regular',
+  ];
+
+  static const List<String> _amcCategoryOptions = [
+    'NC-AMC',
+    'C-AMC',
+  ];
+
+  /// Light field hint that mirrors the category field style.
+  static const String _serviceTypeHint = 'AMC (AMC / Non-AMC / Regular)';
+
   /// Only AMC companies (including NC/C AMC) carry a contract date range.
   bool get _isAmc => _serviceType == CompanyServiceType.amc;
 
-  /// Field label: NC-AMC / C-AMC when set, otherwise AMC / Non-AMC / Regular.
-  String get _classificationLabel {
-    if (_serviceType == CompanyServiceType.amc) {
-      return _amcType?.label ?? CompanyServiceType.amc.label;
-    }
-    return _serviceType.label;
-  }
-
-  void _setClassification(String value) {
+  void _setServiceType(String? value) {
+    if (value == null) return;
     setState(() {
       switch (value) {
-        case 'NC-AMC':
+        case 'AMC':
           _serviceType = CompanyServiceType.amc;
-          _amcType = AmcType.ncAmc;
-        case 'C-AMC':
-          _serviceType = CompanyServiceType.amc;
-          _amcType = AmcType.cAmc;
+          // Keep an existing category when editing; otherwise leave unset
+          // until the user picks NC-AMC / C-AMC.
         case 'Non-AMC':
           _serviceType = CompanyServiceType.nonAmc;
           _amcType = null;
@@ -91,140 +99,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     });
   }
 
-  /// Main options are AMC / Non-AMC / Regular. Tapping AMC expands NC-AMC and
-  /// C-AMC in the same menu (not a second field).
-  void _openServiceTypeMenu({
-    required LayerLink link,
-    required double fieldWidth,
-    double offsetY = 56,
-  }) {
-    late OverlayEntry entry;
-    var amcExpanded = _isAmc;
-    entry = OverlayEntry(
-      builder: (overlayContext) {
-        return StatefulBuilder(
-          builder: (context, setOverlayState) {
-            Widget row({
-              required String label,
-              required VoidCallback onTap,
-              bool indent = false,
-              bool selected = false,
-              Widget? trailing,
-            }) {
-              return InkWell(
-                onTap: onTap,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(indent ? 28 : 16, 12, 16, 12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 14,
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.w500,
-                            color: Colors.black87,
-                          ),
-                        ),
-                      ),
-                      if (trailing != null) trailing,
-                      if (selected)
-                        const Icon(
-                          Icons.check,
-                          size: 18,
-                          color: Color(0xFF106220),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            }
-
-            void pick(String value) {
-              entry.remove();
-              _setClassification(value);
-            }
-
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: GestureDetector(
-                    onTap: () => entry.remove(),
-                    behavior: HitTestBehavior.translucent,
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-                CompositedTransformFollower(
-                  link: link,
-                  showWhenUnlinked: false,
-                  offset: Offset(0, offsetY),
-                  child: Material(
-                    elevation: 8,
-                    borderRadius: BorderRadius.circular(12),
-                    color: Colors.white,
-                    child: SizedBox(
-                      width: fieldWidth,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 320),
-                        child: ListView(
-                          shrinkWrap: true,
-                          padding: EdgeInsets.zero,
-                          children: [
-                            row(
-                              label: 'AMC',
-                              selected: _isAmc && _amcType == null,
-                              trailing: Icon(
-                                amcExpanded
-                                    ? Icons.expand_less
-                                    : Icons.expand_more,
-                                size: 20,
-                                color: Colors.black54,
-                              ),
-                              onTap: () => setOverlayState(
-                                () => amcExpanded = !amcExpanded,
-                              ),
-                            ),
-                            if (amcExpanded) ...[
-                              row(
-                                label: 'NC-AMC',
-                                indent: true,
-                                selected: _amcType == AmcType.ncAmc,
-                                onTap: () => pick('NC-AMC'),
-                              ),
-                              row(
-                                label: 'C-AMC',
-                                indent: true,
-                                selected: _amcType == AmcType.cAmc,
-                                onTap: () => pick('C-AMC'),
-                              ),
-                            ],
-                            row(
-                              label: 'Non-AMC',
-                              selected:
-                                  _serviceType == CompanyServiceType.nonAmc,
-                              onTap: () => pick('Non-AMC'),
-                            ),
-                            row(
-                              label: 'Regular',
-                              selected:
-                                  _serviceType == CompanyServiceType.regular,
-                              onTap: () => pick('Regular'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-    Overlay.of(context, rootOverlay: true).insert(entry);
+  void _setAmcCategory(String? value) {
+    if (value == null) return;
+    setState(() {
+      _serviceType = CompanyServiceType.amc;
+      _amcType = AmcType.values.where((t) => t.label == value).firstOrNull;
+    });
   }
 
   // Client Details
@@ -383,6 +263,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
       return 'Please enter a valid GST number';
     }
+    if (_serviceType == null) return 'Please select AMC / Non-AMC / Regular';
     if (_isAmc &&
         _startDate != null &&
         _endDate != null &&
@@ -457,7 +338,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         email: _companyEmailController.text,
         gstNumber: _gstController.text,
         address: _addressController.text,
-        serviceType: _serviceType,
+        serviceType: _serviceType!,
         amcType: _isAmc ? _amcType : null,
         startDate: _isAmc ? _startDate : null,
         endDate: _isAmc ? _endDate : null,
@@ -991,7 +872,24 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         keyboardType: TextInputType.streetAddress,
       ),
       const SizedBox(height: 18),
-      _webServiceTypeField(),
+      _webPair(
+        _webDropdown(
+          hint: _serviceTypeHint,
+          icon: Icons.design_services_outlined,
+          value: _serviceType?.label,
+          items: _serviceTypeOptions,
+          onChanged: _setServiceType,
+        ),
+        _isAmc
+            ? _webDropdown(
+                hint: 'AMC Category (NC-AMC / C-AMC)',
+                icon: Icons.category_outlined,
+                value: _amcType?.label,
+                items: _amcCategoryOptions,
+                onChanged: _setAmcCategory,
+              )
+            : const SizedBox.shrink(),
+      ),
       if (_isAmc) ...[
         const SizedBox(height: 18),
         _webPair(
@@ -1115,102 +1013,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         enabledBorder: border(_webFieldBorder),
         border: border(_webFieldBorder),
         focusedBorder: border(AppColors.primary, 1.5),
-      ),
-    );
-  }
-
-  Widget _webServiceTypeField() {
-    final key = GlobalKey();
-    final link = LayerLink();
-    return CompositedTransformTarget(
-      link: link,
-      child: Container(
-        key: key,
-        height: 52,
-        padding: const EdgeInsets.only(left: 13, right: 12),
-        decoration: _webBoxDecoration,
-        child: Row(
-          children: [
-            _webIcon(Icons.design_services_outlined),
-            const SizedBox(width: 12),
-            Expanded(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () {
-                  final box =
-                      key.currentContext?.findRenderObject() as RenderBox?;
-                  if (box == null || !box.attached) return;
-                  _openServiceTypeMenu(
-                    link: link,
-                    fieldWidth: box.size.width,
-                  );
-                },
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _classificationLabel,
-                    style: _webValueStyle,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-            ),
-            Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: Colors.black.withValues(alpha: 0.55),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _pillServiceTypeField() {
-    final key = GlobalKey();
-    final link = LayerLink();
-    return CompositedTransformTarget(
-      link: link,
-      child: Material(
-        color: Colors.white,
-        elevation: 2,
-        shadowColor: Colors.black.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(32),
-        child: InkWell(
-          key: key,
-          borderRadius: BorderRadius.circular(32),
-          onTap: () {
-            final box = key.currentContext?.findRenderObject() as RenderBox?;
-            if (box == null || !box.attached) return;
-            _openServiceTypeMenu(
-              link: link,
-              fieldWidth: box.size.width,
-              offsetY: 52,
-            );
-          },
-          child: Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _classificationLabel,
-                    style: const TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.black,
-                    ),
-                  ),
-                ),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: Colors.black.withValues(alpha: 0.55),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -1697,10 +1499,22 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 19),
 
-            _pillServiceTypeField(),
+            _pillDropdown(
+              hint: _serviceTypeHint,
+              value: _serviceType?.label,
+              items: _serviceTypeOptions,
+              onChanged: _setServiceType,
+            ),
 
-            // Contract dates only for AMC / NC-AMC / C-AMC.
+            // Category + dates only when AMC is selected.
             if (_isAmc) ...[
+              const SizedBox(height: 19),
+              _pillDropdown(
+                hint: 'AMC Category (NC-AMC / C-AMC)',
+                value: _amcType?.label,
+                items: _amcCategoryOptions,
+                onChanged: _setAmcCategory,
+              ),
               const SizedBox(height: 19),
               _pillDateField(
                 hint: 'Start Date',

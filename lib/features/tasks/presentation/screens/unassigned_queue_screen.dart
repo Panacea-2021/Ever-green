@@ -17,10 +17,11 @@ import '../widgets/task_workflow.dart';
 
 /// Super Admin / Manager view for triaging tickets (membership:
 /// [TaskItem.inQueueTab]; a ticket can be in several tabs):
-/// - "Unassigned": open tickets with no Service Engineer.
-/// - "Awaiting": status unchanged for 6+ hours (reassign from here).
+/// - "Unassigned": every open ticket.
+/// - "Awaiting": open with no Service Engineer for 15+ minutes.
 /// - "Assigned": every unclosed ticket with a Service Engineer.
-/// - "Escalation": unclosed and marked escalated.
+/// - "Escalation": unclosed and escalated, or the status hasn't moved for
+///   24 hours.
 /// Tapping a card opens the ticket's details.
 class UnassignedQueueScreen extends ConsumerStatefulWidget {
   const UnassignedQueueScreen({super.key});
@@ -102,11 +103,11 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                     ),
                   if (_tab == QueueTab.awaiting && awaitingCount > 0)
                     _overdueBanner(
-                      '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no status change for ${TaskItem.awaitingStaleHours}h+ — reassign now',
+                      '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no Service Engineer for over ${TaskItem.unassignedWaitMinutes} min — assign now',
                     ),
                   if (_tab == QueueTab.escalation && escalationCount > 0)
                     _overdueBanner(
-                      '$escalationCount ticket${escalationCount == 1 ? '' : 's'} escalated',
+                      '$escalationCount ticket${escalationCount == 1 ? '' : 's'} escalated or stuck in the same status for ${TaskItem.staleStatusHours}h+',
                     ),
                   _tabs(tabs),
                   const SizedBox(height: 16),
@@ -223,14 +224,14 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
                   child: _webOverdueBanner(
-                    '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no status change for ${TaskItem.awaitingStaleHours}h+ — reassign now',
+                    '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no Service Engineer for over ${TaskItem.unassignedWaitMinutes} min — assign now',
                   ),
                 ),
               if (_tab == QueueTab.escalation && escalationCount > 0)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
                   child: _webOverdueBanner(
-                    '$escalationCount ticket${escalationCount == 1 ? '' : 's'} escalated',
+                    '$escalationCount ticket${escalationCount == 1 ? '' : 's'} escalated or stuck in the same status for ${TaskItem.staleStatusHours}h+',
                   ),
                 ),
               Padding(
@@ -479,12 +480,9 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     final overdue = t.isOverdue();
     final alert =
         _tab == QueueTab.awaiting || _tab == QueueTab.escalation || overdue;
-    // Awaiting is for stuck tickets — always allow assign/reassign there.
-    final canAct = !t.isFinal &&
-        (t.serviceStatus == ServiceStatus.open ||
-            t.serviceStatus == ServiceStatus.inProgress ||
-            t.serviceStatus == ServiceStatus.hold ||
-            _tab == QueueTab.awaiting);
+    final canAct = t.serviceStatus == ServiceStatus.open ||
+        t.serviceStatus == ServiceStatus.inProgress ||
+        t.serviceStatus == ServiceStatus.hold;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -640,12 +638,9 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     final overdue = t.isOverdue();
     final alert =
         _tab == QueueTab.awaiting || _tab == QueueTab.escalation || overdue;
-    // Awaiting is for stuck tickets — always allow assign/reassign there.
-    final canAct = !t.isFinal &&
-        (t.serviceStatus == ServiceStatus.open ||
-            t.serviceStatus == ServiceStatus.inProgress ||
-            t.serviceStatus == ServiceStatus.hold ||
-            _tab == QueueTab.awaiting);
+    final canAct = t.serviceStatus == ServiceStatus.open ||
+        t.serviceStatus == ServiceStatus.inProgress ||
+        t.serviceStatus == ServiceStatus.hold;
     final accent = _webTabMeta[_tab]!.$3;
     const red = Color(0xFFD32F2F);
 
@@ -855,8 +850,8 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     );
   }
 
-  /// Awaiting: time since last status change. Escalation: escalated /
-  /// stale status. Otherwise: age, flagged when past SLA.
+  /// Awaiting: time with no engineer. Escalation: time in the current
+  /// status. Otherwise: age, flagged when past SLA.
   Widget _timeRow(TaskItem t) {
     const red = Color(0xFFD32F2F);
     const grey = Color(0xFF6B6B6B);
@@ -866,9 +861,9 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     final Color color;
     switch (_tab) {
       case QueueTab.awaiting:
-        icon = Icons.hourglass_empty;
-        text =
-            '${_statusLabel(t)} unchanged for ${_span(t.statusAge(now))}';
+        icon = Icons.person_off_outlined;
+        text = 'No Service Engineer for '
+            '${_span(Duration(minutes: t.unassignedMinutes(now)))}';
         color = red;
       case QueueTab.escalation:
         icon = Icons.trending_up;
@@ -1359,7 +1354,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
           Text(
             switch (_tab) {
               QueueTab.unassigned => 'No open tickets',
-              QueueTab.awaiting => 'Nothing awaiting action',
+              QueueTab.awaiting => 'Nothing awaiting assignment',
               QueueTab.assigned => 'No assigned tickets',
               QueueTab.escalation => 'No escalations',
             },
@@ -1375,11 +1370,11 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
             switch (_tab) {
               QueueTab.unassigned => 'Every ticket has been picked up.',
               QueueTab.awaiting =>
-                'No ticket has stayed in the same status for ${TaskItem.awaitingStaleHours}h.',
+                'No ticket has waited ${TaskItem.unassignedWaitMinutes} min for an engineer.',
               QueueTab.assigned =>
                 'No Service Engineer is working a ticket right now.',
               QueueTab.escalation =>
-                'No escalated tickets right now.',
+                'Every ticket moved status in the last ${TaskItem.staleStatusHours}h.',
             },
             style: const TextStyle(
               fontFamily: 'Montserrat',

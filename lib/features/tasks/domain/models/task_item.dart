@@ -508,16 +508,12 @@ class TaskItem {
   /// Assigned to someone but they haven't accepted yet (still open).
   bool get isAwaitingAcceptance => !isClosed && hasAssignee && !isAccepted;
 
-  /// Minutes used when describing how long an open ticket has had no
-  /// Service Engineer (Unassigned tab timing copy).
+  /// Minutes an open ticket may sit with no Service Engineer before it shows
+  /// in the queue's "Awaiting" tab.
   static const int unassignedWaitMinutes = 15;
 
   /// Hours a ticket may keep the same status before it shows in the queue's
-  /// "Awaiting" tab (admin/manager can reassign from there).
-  static const int awaitingStaleHours = 6;
-
-  /// Hours a ticket may keep the same status before it is considered stale
-  /// for Escalation messaging helpers.
+  /// "Escalation" tab.
   static const int staleStatusHours = 24;
 
   /// Backend `closed`: the only state that never needs another move.
@@ -550,10 +546,6 @@ class TaskItem {
   bool isStatusStale([DateTime? now]) =>
       !isFinal && statusAge(now).inHours >= staleStatusHours;
 
-  /// Not closed and the status hasn't moved for [awaitingStaleHours].
-  bool isAwaitingStale([DateTime? now]) =>
-      !isFinal && statusAge(now).inHours >= awaitingStaleHours;
-
   /// Minutes an open ticket has had no Service Engineer (0 otherwise).
   int unassignedMinutes([DateTime? now]) {
     if (hasAssignee || serviceStatus != ServiceStatus.open) return 0;
@@ -563,15 +555,17 @@ class TaskItem {
 
   /// Ticket queue membership:
   /// - unassigned: open tickets with no Service Engineer assigned;
-  /// - awaiting: not closed, and status unchanged for [awaitingStaleHours]+;
+  /// - awaiting: open with no engineer for [unassignedWaitMinutes] or more;
   /// - assigned: any ticket with an engineer that isn't closed;
-  /// - escalation: not closed and marked escalated.
+  /// - escalation: not closed, and escalated or [isStatusStale].
   bool inQueueTab(QueueTab tab, [DateTime? now]) {
     switch (tab) {
       case QueueTab.unassigned:
         return serviceStatus == ServiceStatus.open && !hasAssignee;
       case QueueTab.awaiting:
-        return isAwaitingStale(now);
+        return serviceStatus == ServiceStatus.open &&
+            !hasAssignee &&
+            unassignedMinutes(now) >= unassignedWaitMinutes;
       case QueueTab.assigned:
         return hasAssignee && !isFinal;
       case QueueTab.escalation:

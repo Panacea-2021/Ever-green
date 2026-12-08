@@ -609,9 +609,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final companyId = state.pathParameters['companyId'] ?? '';
           final extra = state.extra;
           final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
+          final rawEquipmentId = extraMap?['preselectEquipmentId'];
+          final preselectEquipmentId = rawEquipmentId is int
+              ? rawEquipmentId
+              : int.tryParse('$rawEquipmentId');
           return AddTaskScreen(
             companyId: companyId,
             companyName: extraMap?['companyName'] as String?,
+            preselectEquipmentId: preselectEquipmentId,
             preselectEquipment: extraMap?['preselectEquipment'] as String?,
             preselectEquipmentSpecs: (extraMap?['preselectEquipmentSpecs'] as Map?)
                 ?.map((k, v) => MapEntry(k.toString(), v.toString())),

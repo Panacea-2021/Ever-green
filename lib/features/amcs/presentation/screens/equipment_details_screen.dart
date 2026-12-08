@@ -89,6 +89,7 @@ class _EquipmentDetailsScreenState
       '${Routes.addTask}/$companyId',
       extra: {
         'companyName': e.company?.displayName ?? widget.companyName,
+        'preselectEquipmentId': e.id,
         'preselectEquipment': e.name,
         'preselectEquipmentSpecs': <String, String>{
           'make': e.make ?? '',

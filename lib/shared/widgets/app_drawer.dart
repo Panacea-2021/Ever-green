@@ -240,7 +240,7 @@ class AppDrawer extends ConsumerWidget {
                               context.push(Routes.usersList);
                             },
                           ),
-                        if (Permissions.canAssignTasks(role))
+                        if (Permissions.canViewTicketQueue(role))
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_assign_tasks.svg',

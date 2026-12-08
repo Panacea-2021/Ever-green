@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -49,21 +50,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
   Future<void> _loadPushPreference() async {
     final prefs = await SharedPreferences.getInstance();
-    if (kIsWeb) {
-      // Website: preference is stored locally; default OFF. No OS/Firebase
-      // permission auto-enable.
-      final saved = prefs.getBool('push_notifications_enabled') ?? false;
-      if (mounted) setState(() => _pushNotifications = saved);
-      return;
-    }
-    final saved = prefs.getBool('push_notifications_enabled');
-    if (saved == null) {
+    // Default OFF until the user explicitly enables push in Settings.
+    final saved = prefs.getBool('push_notifications_enabled') ?? false;
+    if (!saved) {
       if (mounted) setState(() => _pushNotifications = false);
       return;
     }
+    if (kIsWeb) {
+      if (mounted) setState(() => _pushNotifications = true);
+      return;
+    }
+    // Preference is on — mirror OS permission; if revoked, turn preference off.
     await _refreshPushStatus();
-    if (mounted) {
-      await prefs.setBool('push_notifications_enabled', _pushNotifications);
+    if (mounted && !_pushNotifications) {
+      await prefs.setBool('push_notifications_enabled', false);
     }
   }
 
@@ -76,7 +76,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   /// The permission can change in system settings while the app is paused.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !kIsWeb) _refreshPushStatus();
+    if (state != AppLifecycleState.resumed || kIsWeb) return;
+    // Only re-check OS permission when the user has already opted in.
+    unawaited(_reloadIfOptedIn());
+  }
+
+  Future<void> _reloadIfOptedIn() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('push_notifications_enabled') != true) return;
+    await _refreshPushStatus();
+    if (mounted && !_pushNotifications) {
+      await prefs.setBool('push_notifications_enabled', false);
+    }
   }
 
   Future<void> _refreshPushStatus() async {
