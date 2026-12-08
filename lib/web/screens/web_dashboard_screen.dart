@@ -60,8 +60,10 @@ class WebDashboardScreen extends ConsumerWidget {
     }
 
     final openStatusCount = statusCounts['Open'] ?? 0;
-    // Completed tasks are displayed as Closed for simplicity
-    final closedCount = (statusCounts['Closed'] ?? 0) + (statusCounts['Completed'] ?? 0);
+    // Same stages as the Task Board: "Completed" = work done, awaiting
+    // confirmation; "Confirmed" = fully closed.
+    final completedCount = statusCounts['Completed'] ?? 0;
+    final confirmedCount = statusCounts['Closed'] ?? 0;
     final inProgressCount = statusCounts['In Progress'] ?? 0;
     final holdCount = statusCounts['Hold'] ?? 0;
 
@@ -121,7 +123,8 @@ class WebDashboardScreen extends ConsumerWidget {
                       open: openStatusCount,
                       inProgress: inProgressCount,
                       hold: holdCount,
-                      closed: closedCount,
+                      completed: completedCount,
+                      confirmed: confirmedCount,
                       loading: taskCountsLoading,
                     ),
                     const SizedBox(height: 20),
@@ -1418,25 +1421,28 @@ class _TaskStatusChart extends StatelessWidget {
     required this.open,
     required this.inProgress,
     required this.hold,
-    required this.closed,
+    required this.completed,
+    required this.confirmed,
     required this.loading,
   });
 
   final int open;
   final int inProgress;
   final int hold;
-  final int closed;
+  final int completed;
+  final int confirmed;
   final bool loading;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final total = open + inProgress + hold + closed;
+    final total = open + inProgress + hold + completed + confirmed;
     final data = [
       _ChartData('Open', open, WebDashboardScreen._orange),
       _ChartData('In Progress', inProgress, WebDashboardScreen._blue),
       _ChartData('Hold', hold, const Color(0xFF9E9E9E)),
-      _ChartData('Closed', closed, WebDashboardScreen._green),
+      _ChartData('Completed', completed, const Color(0xFF00897B)),
+      _ChartData('Confirmed', confirmed, WebDashboardScreen._green),
     ];
 
     final rawMax = data.isEmpty
@@ -1528,7 +1534,7 @@ class _TaskStatusChart extends StatelessWidget {
             )
           else
             SizedBox(
-              height: 220,
+              height: 270,
               child: Row(
                 children: [
                   Expanded(
@@ -1562,7 +1568,8 @@ class _TaskStatusChart extends StatelessWidget {
                                   l10n?.openLabel ?? 'Open',
                                   l10n?.taskStatusInProgress ?? 'In Progress',
                                   l10n?.taskStatusHold ?? 'Hold',
-                                  l10n?.taskStatusClosed ?? 'Closed',
+                                  'Completed',
+                                  'Confirmed',
                                 ];
                                 return Padding(
                                   padding: const EdgeInsets.only(top: 8),

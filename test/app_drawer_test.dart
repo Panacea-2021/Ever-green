@@ -89,11 +89,12 @@ void main() {
     expect(titles, contains('Change Password'));
   });
 
-  testWidgets('Client Admin drawer keeps users + renewals, adds password',
+  testWidgets('Client Admin drawer keeps users but no renewals, adds password',
       (tester) async {
     final titles = await _drawerTitles(tester, UserRole.clientAdmin);
     expect(titles, contains('Users List'));
-    expect(titles, contains('AMC Renewals'));
+    // AMC Renewals is admin-only
+    expect(titles, isNot(contains('AMC Renewals')));
     expect(titles, contains('Activity History'));
     expect(titles, contains('Change Password'));
   });

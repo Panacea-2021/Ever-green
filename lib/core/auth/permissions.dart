@@ -78,7 +78,6 @@ class Permissions {
       // Company List (amcs) intentionally hidden for Company Manager.
       Routes.equipmentList,
       Routes.tasks,
-      Routes.amcRenewals,
       Routes.usersList,
       Routes.addUser,
       Routes.addTask,
@@ -154,9 +153,7 @@ class Permissions {
   /// Renewals are only visible to EG Super Admin and Manager (EG Admin).
   /// POC, Company Manager, and Technicians do not see renewals.
   static bool canViewRenewals(UserRole role) =>
-      role == UserRole.superAdmin ||
-      role == UserRole.manager ||
-      role == UserRole.clientAdmin;
+      role == UserRole.superAdmin || role == UserRole.manager;
 
   // ---- Bottom navigation / home layout ----
 

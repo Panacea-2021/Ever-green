@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../../auth/domain/models/user_model.dart';
@@ -140,11 +141,15 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         : ImageSource.gallery;
     final XFile? file;
     try {
-      file = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 800,
-        imageQuality: 80,
-      );
+      // Browsers can't open a camera through ImagePicker (it only shows a file
+      // chooser), so on web use a live webcam capture dialog instead.
+      file = (kIsWeb && source == ImageSource.camera)
+          ? await captureWebPhoto(context)
+          : await ImagePicker().pickImage(
+              source: source,
+              maxWidth: 800,
+              imageQuality: 80,
+            );
     } catch (e) {
       if (mounted) _snack('Could not open ${source.name}: $e', error: true);
       return;

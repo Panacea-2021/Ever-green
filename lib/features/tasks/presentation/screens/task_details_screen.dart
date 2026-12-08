@@ -234,6 +234,7 @@ class TaskDetailsScreen extends ConsumerWidget {
             techMobile: resolvedTechMob,
             acceptedBy: acceptedBy,
             technicianLabel: technicianLabel,
+            raisedBy: raisedByName.trim().isNotEmpty ? raisedByName.trim() : null,
             imageUrl: mediaUrl(task?.source?.company?.imageUrl),
           ),
         const SizedBox(height: kIsWeb ? 14 : 20),
@@ -447,7 +448,7 @@ class TaskDetailsScreen extends ConsumerWidget {
   }
 
   Widget _buildCompanyCard(String company, String client, String mobile,
-      {String? imageUrl, String techMobile = '', String? acceptedBy, String technicianLabel = 'Accepted By',}) {
+      {String? imageUrl, String techMobile = '', String? acceptedBy, String technicianLabel = 'Accepted By', String? raisedBy,}) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
       padding: const EdgeInsets.fromLTRB(15, 18, 15, 20),
@@ -497,14 +498,14 @@ class TaskDetailsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
 
-          // Name / Raised By / Mobile on the left, Assigned To/Accepted By + Mobile on the
-          // right.
+          // Name / Mobile on the left; Raised By, then Assigned To/Accepted By
+          // + Mobile on the right.
           _buildContactRow(
             left: [
               _infoField('Name', company.isEmpty ? '-' : company),
-              _infoField('Raised By', client.isEmpty ? '-' : client),
               _infoField('Mobile', mobile.isEmpty ? '-' : mobile),
             ],
+            raisedBy: raisedBy ?? (client.isEmpty ? '' : client),
             acceptedBy: acceptedBy,
             techMobile: techMobile,
             technicianLabel: technicianLabel,
@@ -588,15 +589,14 @@ class TaskDetailsScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
-              _infoField(
-                'Raised By',
-                (task.clientName.isNotEmpty
-                        ? task.clientName
-                        : (task.contactName.isNotEmpty
-                            ? task.contactName
-                            : 'Not Available')),
-              ),
             ],
+            raisedBy: (task.raisedByName ?? '').trim().isNotEmpty
+                ? task.raisedByName!.trim()
+                : (task.clientName.isNotEmpty
+                    ? task.clientName
+                    : (task.contactName.isNotEmpty
+                        ? task.contactName
+                        : 'Not Available')),
             acceptedBy: acceptedBy,
             techMobile: techMobile,
             technicianLabel: technicianLabel,
@@ -614,6 +614,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     required String techMobile,
     String? acceptedBy,
     String technicianLabel = 'Accepted By',
+    String? raisedBy,
   }) {
     final leftColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -627,6 +628,11 @@ class TaskDetailsScreen extends ConsumerWidget {
     final rightColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Who raised the ticket, shown above Assigned To / Accepted By.
+        if (raisedBy != null) ...[
+          _infoField('Raised By', raisedBy.isEmpty ? '-' : raisedBy),
+          const SizedBox(height: 14),
+        ],
         _infoField(
           technicianLabel,
           (acceptedBy == null || acceptedBy.isEmpty) ? '-' : acceptedBy,

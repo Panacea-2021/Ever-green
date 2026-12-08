@@ -62,6 +62,7 @@ void main() {
         ),
         isTrue,
       );
+      // Technicians cannot access AMC Renewals
       expect(
         Permissions.canAccessRoute(
           UserRole.technician,
@@ -94,10 +95,11 @@ void main() {
       );
     });
 
-    test('Client Admin keeps renewals and their users list', () {
+    test('Client Admin can access their users list but not renewals', () {
+      // Client Admins cannot view AMC Renewals (admin-only)
       expect(
         Permissions.canAccessRoute(UserRole.clientAdmin, Routes.amcRenewals),
-        isTrue,
+        isFalse,
       );
       expect(
         Permissions.canAccessRoute(UserRole.clientAdmin, Routes.usersList),
@@ -165,10 +167,11 @@ void main() {
       expect(Permissions.canManageTasks(UserRole.client), isFalse);
     });
 
-    test('renewals visible to admins and client admins only', () {
+    test('renewals visible to admins only', () {
       expect(Permissions.canViewRenewals(UserRole.superAdmin), isTrue);
       expect(Permissions.canViewRenewals(UserRole.manager), isTrue);
-      expect(Permissions.canViewRenewals(UserRole.clientAdmin), isTrue);
+      // Client admins, clients, and all technicians cannot view renewals
+      expect(Permissions.canViewRenewals(UserRole.clientAdmin), isFalse);
       expect(Permissions.canViewRenewals(UserRole.client), isFalse);
       expect(Permissions.canViewRenewals(UserRole.technician), isFalse);
       expect(Permissions.canViewRenewals(UserRole.seniorTechnician), isFalse);
@@ -281,8 +284,9 @@ void main() {
       expect(Permissions.canManageAmcs(UserRole.clientAdmin), isFalse);
     });
 
-    test('Client Admin can view renewals and audit log', () {
-      expect(Permissions.canViewRenewals(UserRole.clientAdmin), isTrue);
+    test('Client Admin can view audit log but not renewals', () {
+      // Client Admins cannot view AMC Renewals (admin-only)
+      expect(Permissions.canViewRenewals(UserRole.clientAdmin), isFalse);
       expect(Permissions.canViewAuditLog(UserRole.clientAdmin), isTrue);
     });
 

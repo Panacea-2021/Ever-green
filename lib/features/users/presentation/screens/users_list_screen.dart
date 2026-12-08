@@ -251,7 +251,11 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         label: 'Add',
         icon: Icons.add_rounded,
         isPrimary: true,
-        onPressed: () => context.push(Routes.addUser),
+        onPressed: () async {
+          await context.push(Routes.addUser);
+          // Re-register this page's header actions after coming back.
+          if (mounted) setState(() {});
+        },
       ),
     ]);
 

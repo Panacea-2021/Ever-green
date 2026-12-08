@@ -12,6 +12,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../web/widgets/web_header_actions.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../../features/users/data/user_provider.dart';
 import '../../data/users_repository.dart';
@@ -23,7 +24,8 @@ class AddUserScreen extends ConsumerStatefulWidget {
   ConsumerState<AddUserScreen> createState() => _AddUserScreenState();
 }
 
-class _AddUserScreenState extends ConsumerState<AddUserScreen> {
+class _AddUserScreenState extends ConsumerState<AddUserScreen>
+    with WebHeaderActionsMixin {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _mobileController = TextEditingController();
@@ -362,6 +364,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
   }
 
   Widget _buildWebScaffold() {
+    // We are already on the Add User form: hide the Users List "+ Add" button.
+    setHeaderActions(const []);
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(

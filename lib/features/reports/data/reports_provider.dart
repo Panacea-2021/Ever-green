@@ -178,16 +178,18 @@ final reportsApiProvider = Provider<ReportsApi>((ref) {
   return ReportsApi(ref.watch(apiClientProvider));
 });
 
-/// Available report years from the backend.
+/// Report years shown on the dashboard: the current year only. The backend
+/// also returns the next two years, which are filtered out here.
 final reportYearsProvider = FutureProvider<List<int>>((ref) async {
+  final now = DateTime.now().year;
   try {
     final years = await ref.watch(reportsApiProvider).getReportYears();
-    if (years.isNotEmpty) return years;
+    final current = years.where((y) => y == now).toList();
+    if (current.isNotEmpty) return current;
   } catch (_) {
-    // Fall back to locally generated years if the endpoint is unavailable.
+    // Fall back to the current year if the endpoint is unavailable.
   }
-  final now = DateTime.now().year;
-  return [for (var y = now - 2; y <= now; y++) y];
+  return [now];
 });
 
 /// Dashboard provider
