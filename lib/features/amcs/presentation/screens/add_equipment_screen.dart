@@ -423,11 +423,11 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: WebForm.pairs([
               if (_needsCompany) _buildCompanyPicker(),
-              _pillField(_equipmentNameController, 'Fridge'),
+              _pillField(_equipmentNameController, 'Equipment Name'),
               _pillField(_makeController, 'Make'),
               _pillField(_modelController, 'Model Number'),
               _pillField(_serialNumberController, 'Serial Number'),
-              _pillField(_locationController, 'Hyderabad'),
+              _pillField(_locationController, 'Location'),
               _keyboardClearable(
                 focusNode: _yearFocus,
                 onClear: () => setState(() => _selectedYear = null),
