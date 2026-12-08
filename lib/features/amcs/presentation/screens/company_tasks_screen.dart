@@ -525,25 +525,35 @@ class _CompanyTasksScreenState extends ConsumerState<CompanyTasksScreen> {
               ),
             ),
             Positioned(
-              right: 12,
-              top: 10,
-              child: Builder(
-                builder: (_) {
-                  Offset tapPos = Offset.zero;
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapDown: (d) => tapPos = d.globalPosition,
-                    onTap: () => _showTaskMenu(task, tapPos),
-                    child: const Padding(
-                      padding: EdgeInsets.all(10),
-                      child: Icon(
-                        Icons.more_vert,
-                        color: Colors.black54,
-                        size: 18,
-                      ),
-                    ),
-                  );
+              right: 4,
+              top: 2,
+              child: PopupMenuButton<String>(
+                padding: EdgeInsets.zero,
+                offset: const Offset(0, 8),
+                color: Colors.white,
+                elevation: 10,
+                constraints: const BoxConstraints(minWidth: 200, maxWidth: 240),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                icon: const Icon(
+                  Icons.more_vert,
+                  color: Colors.black54,
+                  size: 18,
+                ),
+                onSelected: (choice) {
+                  switch (choice) {
+                    case 'view':
+                      _navigateToTaskDetails(task);
+                    case 'edit':
+                      _editTask(task);
+                  }
                 },
+                itemBuilder: (_) => [
+                  _popupItem('view', Icons.visibility_outlined, 'View Details'),
+                  if (_canManage)
+                    _popupItem('edit', Icons.edit_outlined, 'Edit'),
+                ],
               ),
             ),
             const Positioned(
@@ -701,37 +711,6 @@ class _CompanyTasksScreenState extends ConsumerState<CompanyTasksScreen> {
         ),
       ],
     );
-  }
-
-  Future<void> _showTaskMenu(ServiceTask task, Offset at) async {
-    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-    final size = overlay.size;
-    final position = RelativeRect.fromLTRB(
-      (at.dx - 200).clamp(8.0, size.width - 8),
-      at.dy + 8,
-      size.width - at.dx,
-      size.height - at.dy,
-    );
-    final canManage = _canManage;
-    final choice = await showMenu<String>(
-      context: context,
-      position: position,
-      color: Colors.white,
-      elevation: 10,
-      constraints: const BoxConstraints(minWidth: 200, maxWidth: 240),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      items: [
-        _popupItem('view', Icons.visibility_outlined, 'View Details'),
-        if (canManage) _popupItem('edit', Icons.edit_outlined, 'Edit'),
-      ],
-    );
-    if (choice == null || !mounted) return;
-    switch (choice) {
-      case 'view':
-        _navigateToTaskDetails(task);
-      case 'edit':
-        _editTask(task);
-    }
   }
 
   PopupMenuItem<String> _popupItem(

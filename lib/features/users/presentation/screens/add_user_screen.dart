@@ -319,23 +319,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         ref.invalidate(usersListProvider);
         if (role.isTechnicianLevel) ref.invalidate(repo.techniciansProvider);
         final emailFailed = message.contains('could not be sent');
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('User created successfully'),
-            backgroundColor: _green,
-          ),
-        );
-        if (emailFailed) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text(
-                'User created, but the login email could not be sent',
-              ),
-              backgroundColor: Colors.orange.shade800,
-            ),
-          );
-        }
-        context.pop();
+        // Return a result so Users List can show the green success snackbar
+        // after this route is popped (snackbars on this page are cleared on pop).
+        context.pop(emailFailed ? 'email_failed' : 'created');
       },
     );
   }

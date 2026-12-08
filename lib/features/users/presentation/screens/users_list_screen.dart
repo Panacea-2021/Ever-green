@@ -252,9 +252,11 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         icon: Icons.add_rounded,
         isPrimary: true,
         onPressed: () async {
-          await context.push(Routes.addUser);
+          final result = await context.push<String>(Routes.addUser);
           // Re-register this page's header actions after coming back.
-          if (mounted) setState(() {});
+          if (!mounted) return;
+          setState(() {});
+          _showCreateResult(result);
         },
       ),
     ]);
@@ -837,7 +839,11 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
           ),
           const Spacer(),
           GestureDetector(
-            onTap: () => context.push(Routes.addUser),
+            onTap: () async {
+              final result = await context.push<String>(Routes.addUser);
+              if (!mounted) return;
+              _showCreateResult(result);
+            },
             child: Container(
               padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
               decoration: BoxDecoration(
@@ -1558,11 +1564,29 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     );
   }
 
-  void _snack(String message, {bool error = false}) {
+  void _showCreateResult(String? result) {
+    if (result == 'created') {
+      _snack('User created successfully');
+    } else if (result == 'email_failed') {
+      _snack(
+        'User created, but the login email could not be sent',
+        warning: true,
+      );
+    }
+  }
+
+  void _snack(String message, {bool error = false, bool warning = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
-        backgroundColor: error ? AppColors.error : _addGreen,
+        content: Text(
+          message,
+          style: const TextStyle(color: Colors.white),
+        ),
+        backgroundColor: error
+            ? AppColors.error
+            : warning
+                ? Colors.orange.shade800
+                : _addGreen,
       ),
     );
   }
