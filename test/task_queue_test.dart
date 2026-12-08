@@ -104,43 +104,13 @@ void main() {
       );
     });
 
-    test('Awaiting lists tickets whose status has not changed for 6h', () {
-      // Raised / last status move 2026-10-01T10:00Z.
+    test('Awaiting lists open tickets with no engineer after 15 min', () {
+      // Raised 2026-10-01T10:00Z.
       expect(
-        ids(QueueTab.awaiting, DateTime.utc(2026, 10, 1, 15, 59)),
-        isEmpty,
-      );
-      final atSixHours = DateTime.utc(2026, 10, 1, 16);
+          ids(QueueTab.awaiting, DateTime.utc(2026, 10, 1, 10, 14)), isEmpty,);
       expect(
-        item(row(id: 1)).inQueueTab(QueueTab.awaiting, atSixHours),
-        isTrue,
-      );
-      // Assigned later → clock restarts from assigned_at.
-      expect(
-        item(
-          row(
-            id: 3,
-            technician: _tech,
-            assignedAt: '2026-10-01T11:50:00Z',
-          ),
-        ).inQueueTab(QueueTab.awaiting, atSixHours),
-        isFalse,
-      );
-      expect(
-        item(
-          row(
-            id: 3,
-            technician: _tech,
-            assignedAt: '2026-10-01T11:50:00Z',
-          ),
-        ).inQueueTab(QueueTab.awaiting, DateTime.utc(2026, 10, 1, 17, 50)),
-        isTrue,
-      );
-      // Closed tickets never appear in Awaiting.
-      expect(
-        item(row(id: 10, status: 'closed', technician: _tech))
-            .inQueueTab(QueueTab.awaiting, DateTime.utc(2026, 10, 2)),
-        isFalse,
+        ids(QueueTab.awaiting, DateTime.utc(2026, 10, 1, 10, 15)),
+        unorderedEquals(['1', '2']),
       );
     });
 

@@ -70,9 +70,6 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   String _query = '';
   SearchTab? _selected;
 
-  // Track which tabs have been visited to enable lazy loading.
-  final Set<SearchTab> _visitedTabs = {};
-
   // Track the number of items to display for progressive rendering.
   final Map<SearchTab, int> _displayCount = {};
 
@@ -215,22 +212,11 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   // Data
   // ---------------------------------------------------------------------------
 
-  /// Returns results for a tab. If [lazyLoad] is true and the tab hasn't been
-  /// visited, returns a placeholder loading state without triggering the fetch.
-  _TabResult _results(SearchTab tab, List<SearchTab> tabs, {bool lazyLoad = true}) {
-    // For lazy loading: only fetch data for visited tabs
-    final shouldFetch = !lazyLoad || _visitedTabs.contains(tab);
-    
+  /// Returns results for a tab. Always watches the provider so tab counts are
+  /// available as soon as Search opens (not only after the tab is selected).
+  _TabResult _results(SearchTab tab, List<SearchTab> tabs) {
     switch (tab) {
       case SearchTab.companies:
-        if (!shouldFetch) {
-          return _TabResult(
-            const AsyncLoading<List<Company>>(),
-            const [],
-            () {},
-            () async {},
-          );
-        }
         final src = ref.watch(companiesProvider);
         final srcKey = src;
         final cached = _searchCache[tab];
@@ -255,14 +241,6 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           () => ref.refresh(companiesProvider.future),
         );
       case SearchTab.equipments:
-        if (!shouldFetch) {
-          return _TabResult(
-            const AsyncLoading<List<Equipment>>(),
-            const [],
-            () {},
-            () async {},
-          );
-        }
         final src = ref.watch(equipmentsProvider(null));
         final companies = tabs.contains(SearchTab.companies)
             ? ref.watch(companiesProvider).valueOrNull ?? const <Company>[]
@@ -293,14 +271,6 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           () => ref.refresh(equipmentsProvider(null).future),
         );
       case SearchTab.tasks:
-        if (!shouldFetch) {
-          return _TabResult(
-            const AsyncLoading<List<ServiceTask>>(),
-            const [],
-            () {},
-            () async {},
-          );
-        }
         final src = ref.watch(tasksProvider);
         final user = ref.read(currentUserProvider);
         final role = user?.role ?? UserRole.client;
@@ -337,14 +307,6 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           () => ref.refresh(tasksProvider.future),
         );
       case SearchTab.serviceEngineers:
-        if (!shouldFetch) {
-          return _TabResult(
-            const AsyncLoading<List<User>>(),
-            const [],
-            () {},
-            () async {},
-          );
-        }
         final src = ref.watch(techniciansProvider);
         final srcKey = src;
         final cached = _searchCache[tab];
@@ -392,17 +354,14 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     // and the mobile app keep the existing tab set.
     final tabs = kIsWeb ? webSearchTabsFor(role) : searchTabsFor(role);
     final selected = tabs.contains(_selected) ? _selected! : tabs.first;
-    
-    // Mark the selected tab as visited for lazy loading
-    _visitedTabs.add(selected);
-    
+
     // Initialize display count for progressive rendering
     _displayCount.putIfAbsent(selected, () => _chunkSize);
-    
-    // Only fetch data for visited tabs (lazy loading)
+
+    // Fetch every tab up front so Equipments / Tasks / … counts show on open.
     final results = <SearchTab, _TabResult>{};
     for (final t in tabs) {
-      results[t] = _results(t, tabs, lazyLoad: true);
+      results[t] = _results(t, tabs);
     }
 
     if (kIsWeb) return _webLayout(tabs, selected, results);

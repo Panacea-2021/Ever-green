@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -29,11 +30,13 @@ class AddTaskScreen extends ConsumerStatefulWidget {
   final String companyId;
   final String? companyName;
 
-  /// When opened from an equipment's detail screen, the equipment to
-  /// pre-select by name.
+  /// When opened from an equipment's detail screen, prefer this id.
+  final int? preselectEquipmentId;
+
+  /// Fallback label when id is missing (legacy callers).
   final String? preselectEquipment;
 
-  /// Kept for callers; specs now come from the selected backend equipment.
+  /// Optional make/model/serial/EG serial used to disambiguate same-name units.
   final Map<String, String>? preselectEquipmentSpecs;
 
   /// Edit mode: `{'taskId': <backend task id>}`.
@@ -46,6 +49,7 @@ class AddTaskScreen extends ConsumerStatefulWidget {
     super.key,
     required this.companyId,
     this.companyName,
+    this.preselectEquipmentId,
     this.preselectEquipment,
     this.preselectEquipmentSpecs,
     this.editTask,
@@ -312,10 +316,33 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (_companyId == null) return _snack(l10n?.pleaseSelectBranch ?? 'Please select a branch');
     if (_equipmentId == null) return _snack(l10n?.pleaseSelectEquipment ?? 'Please select equipment');
     if (!widget.isEdit && activeTask != null) {
-      return _snack(
-        'Ticket ${activeTask.ticketNo} is still active on this equipment. '
-        'Close it before raising another.',
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text(
+            'Task already present',
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontWeight: FontWeight.w700,
+              fontSize: 18,
+            ),
+          ),
+          content: Text(
+            'A task is already present on this equipment '
+            '(Ticket ${activeTask.ticketNo} — ${activeTask.status.label}). '
+            'Finish or close it before raising another.',
+            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
       );
+      return;
     }
     IssueType? chosen;
     for (final it in issueTypes) {
@@ -361,7 +388,30 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         success: l10n?.taskCreatedSuccessfully ?? 'Task created successfully',
       );
     }
-    if (ok && mounted) context.pop();
+    if (ok && mounted) {
+      ref.invalidate(tasksProvider);
+      if (!widget.isEdit) {
+        // Drop local selection so a stuck Create Task page cannot show the
+        // banner for the ticket that was just raised.
+        final raisedOn = _equipmentId;
+        setState(() {
+          _equipmentId = null;
+          _preselectedEquipment = false;
+          _selectedImages.clear();
+          _subjectController.clear();
+          _descriptionController.clear();
+        });
+        if (raisedOn != null) {
+          ref.invalidate(activeTaskForEquipmentProvider(raisedOn));
+        }
+        // Sidebar opens Create Task with go(), so pop often fails — leave.
+        context.go(Routes.tasks);
+      } else if (context.canPop()) {
+        context.pop(true);
+      } else {
+        context.go(Routes.tasks);
+      }
+    }
   }
 
   @override
@@ -384,38 +434,111 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       );
     }
     final companyList = companies.valueOrNull ?? const <Company>[];
-    // Do not auto-select the company even for single-company (client-side)
-    // users; the user must explicitly choose it. Access restrictions are
-    // still enforced via the filtered companyList below.
-    _companyLocked = false;
     Company? selectedCompany;
     for (final c in companyList) {
       if (c.id == _companyId) selectedCompany = c;
     }
+
+    // Company Manager / POC only raise tickets for their own company — fill
+    // and lock the company name so they never have to pick it.
+    if (role.isClientSide && companyList.isNotEmpty && !widget.isEdit) {
+      final uniqueNames = {for (final c in companyList) c.name};
+      _companyLocked = uniqueNames.length == 1 || companyList.length == 1;
+
+      if (selectedCompany == null) {
+        if (companyList.length == 1) {
+          selectedCompany = companyList.first;
+        } else if (uniqueNames.length == 1) {
+          _companyName = uniqueNames.first;
+          final named = [
+            for (final c in companyList)
+              if (c.name == _companyName) c,
+          ];
+          if (named.length == 1) selectedCompany = named.first;
+        }
+      }
+      if (selectedCompany != null) {
+        _companyId = selectedCompany.id;
+        _companyName = selectedCompany.name;
+        _autoSelectedCompany = true;
+      }
+    } else {
+      _companyLocked = false;
+      if (selectedCompany != null) {
+        _companyName ??= selectedCompany.name;
+      } else if (_companyName == null && companyList.isNotEmpty) {
+        final pre = widget.companyName?.trim().toLowerCase();
+        if (pre != null && pre.isNotEmpty) {
+          for (final c in companyList) {
+            if (c.name.toLowerCase() == pre) _companyName = c.name;
+          }
+        }
+      }
+    }
     _selectedCompany = selectedCompany;
     if (selectedCompany != null) {
       _companyName ??= selectedCompany.name;
-    } else if (_companyName == null && companyList.isNotEmpty) {
-      final pre = widget.companyName?.trim().toLowerCase();
-      if (pre != null && pre.isNotEmpty) {
-        for (final c in companyList) {
-          if (c.name.toLowerCase() == pre) _companyName = c.name;
-        }
-      }
     }
 
     final equipments =
         _companyId == null ? null : ref.watch(equipmentsProvider(_companyId));
     final equipmentList = equipments?.valueOrNull ?? const <Equipment>[];
-    final preEquip = widget.preselectEquipment?.trim().toLowerCase();
     if (!_preselectedEquipment &&
         _equipmentId == null &&
-        preEquip != null &&
-        preEquip.isNotEmpty &&
         equipmentList.isNotEmpty) {
-      _preselectedEquipment = true;
-      for (final e in equipmentList) {
-        if (e.name.toLowerCase() == preEquip) _equipmentId = e.id;
+      final byId = widget.preselectEquipmentId;
+      final preName = widget.preselectEquipment?.trim().toLowerCase() ?? '';
+      final specs = widget.preselectEquipmentSpecs ?? const <String, String>{};
+      final preEg = (specs['egSerialNumber'] ?? '').trim().toLowerCase();
+      final preSerial = (specs['serialNumber'] ?? '').trim().toLowerCase();
+
+      Equipment? match;
+      if (byId != null) {
+        // Id was passed (equipment details / QR). Never fall back to name —
+        // a stale list can miss a brand-new unit and wrongly bind an older
+        // same-name machine that already has an open ticket.
+        for (final e in equipmentList) {
+          if (e.id == byId) {
+            match = e;
+            break;
+          }
+        }
+        if (match == null) {
+          // List is stale; refresh once and wait for the next build.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _preselectedEquipment) return;
+            ref.invalidate(equipmentsProvider(_companyId));
+          });
+        }
+      } else if (preName.isNotEmpty) {
+        // Legacy callers without an id: prefer EG / serial, then newest id.
+        final candidates = [
+          for (final e in equipmentList)
+            if (e.name.toLowerCase() == preName) e,
+        ];
+        if (preEg.isNotEmpty) {
+          for (final e in candidates) {
+            if (e.egSerialNumber.toLowerCase() == preEg) {
+              match = e;
+              break;
+            }
+          }
+        }
+        if (match == null && preSerial.isNotEmpty) {
+          for (final e in candidates) {
+            if ((e.serialNumber ?? '').toLowerCase() == preSerial) {
+              match = e;
+              break;
+            }
+          }
+        }
+        if (match == null && candidates.isNotEmpty) {
+          match = candidates.reduce((a, b) => a.id >= b.id ? a : b);
+        }
+      }
+      if (match != null) {
+        _preselectedEquipment = true;
+        _equipmentId = match.id;
       }
     }
     Equipment? selectedEquipment;
@@ -446,7 +569,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final activeAsync = !widget.isEdit && _equipmentId != null
         ? ref.watch(activeTaskForEquipmentProvider(_equipmentId!))
         : null;
-    final activeTask = activeAsync?.valueOrNull;
+    // Only show after a successful fetch for this equipment id. Loading /
+    // error must not reuse another unit's ticket.
+    final activeTask = activeAsync?.asData?.value;
 
     final waitingForEdit = widget.isEdit &&
         editing == null &&
@@ -668,10 +793,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                               ),
                               Icons.layers_outlined,
                             ),
-                            if (activeTask != null) ...[
-                              const SizedBox(height: 12),
-                              _activeTaskBanner(activeTask),
-                            ],
                             if (selectedEquipment != null) ...[
                               const SizedBox(height: 18),
                               _buildEquipmentSpecifications(
@@ -985,13 +1106,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       selectedId: _equipmentId,
     );
     if (picked == null || !mounted) return;
-    // Invalidate the active task check for the new equipment to ensure fresh data
+    // Bind the selected id first so the UI cannot keep a previous unit's
+    // active-task banner while the fresh check is in flight.
+    setState(() {
+      _equipmentId = picked.id;
+      _preselectedEquipment = true;
+    });
     ref.invalidate(activeTaskForEquipmentProvider(picked.id));
-    // Wait for the active task check to complete before updating state
-    // This ensures newly created equipment shows no active task
-    await ref.read(activeTaskForEquipmentProvider(picked.id).future);
-    if (!mounted) return;
-    setState(() => _equipmentId = picked.id);
+    ref.invalidate(tasksProvider);
   }
 
   /// A pill field that opens a full-page picker; greyed out when [onTap] is
@@ -1068,6 +1190,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (branches.isEmpty) {
       return _statusField(l10n?.noBranchesAvailable ?? 'No branches available', onTap: null);
     }
+    // Company may be locked for client roles; branch stays selectable when
+    // they have more than one linked branch.
+    final branchLocked = locked && branches.length <= 1;
     return _buildInlineDropdownField<int>(
       label: 'Branch',
       value: _companyId,
@@ -1075,7 +1200,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         for (final c in branches)
           (c.id, c.branchName.isEmpty ? c.displayName : c.branchName),
       ],
-      onChanged: locked || _companyName == null
+      onChanged: branchLocked || _companyName == null
           ? null
           : (value) => setState(() {
                 if (value != _companyId) _equipmentId = null;
@@ -1281,11 +1406,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           const SizedBox(height: 19),
 
           _equipmentField(equipments, selectedEquipment),
-
-          if (activeTask != null) ...[
-            const SizedBox(height: 12),
-            _activeTaskBanner(activeTask),
-          ],
 
           const SizedBox(height: 19),
 
@@ -1747,40 +1867,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           ),
         ],
       ],
-    );
-  }
-
-  Widget _activeTaskBanner(ActiveEquipmentTask t) {
-    return Container(
-      key: const Key('activeTaskBanner'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFDE8E8),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFD32F2F)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.warning_amber_rounded, color: Color(0xFFD32F2F)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'An active task already exists on this equipment: '
-              'Ticket ${t.ticketNo}'
-              '${t.name.isEmpty ? '' : ' — ${t.name}'} (${t.status.label}). '
-              'A new task can be raised once it is closed.',
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF8A1A1A),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 

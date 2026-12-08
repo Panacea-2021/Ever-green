@@ -101,6 +101,9 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     // an explicit scope instead of the role-based default.
     bool taskInScope(TaskItem t) {
       if (widget.scope == TaskBoardScope.assignedToMe) {
+        if (role.isTechnicianLevel) {
+          return t.visibleToTechnician(user?.backendId ?? 0);
+        }
         return t.technicianId != null && t.technicianId == user?.backendId;
       }
       if (widget.scope == TaskBoardScope.raisedByMe) {
@@ -112,8 +115,9 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     if (widget.scope != null) {
       scoped = all.where(taskInScope);
     } else if (role.isTechnicianLevel) {
+      // Own tickets plus open unassigned pool (Accept to claim).
       scoped = all.where(
-        (t) => t.technicianId != null && t.technicianId == user?.backendId,
+        (t) => t.visibleToTechnician(user?.backendId ?? 0),
       );
     } else if (role == UserRole.client) {
       scoped = all.where(

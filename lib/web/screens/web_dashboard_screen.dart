@@ -670,7 +670,6 @@ class _WebDashboardReports extends ConsumerStatefulWidget {
 
 class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
   _DashboardReportMetric _metric = _DashboardReportMetric.users;
-  int _selectedYear = DateTime.now().year;
 
   TrendMetric get _barMetric => switch (_metric) {
         _DashboardReportMetric.users => TrendMetric.technicians,
@@ -717,10 +716,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final yearOptions = ref.watch(reportYearsProvider).valueOrNull ?? const [];
-    final years = yearOptions.isEmpty ? [DateTime.now().year] : yearOptions;
-    final selectedYear =
-        years.contains(_selectedYear) ? _selectedYear : years.last;
+    final selectedYear = DateTime.now().year;
     final snapshots = ref.watch(yearSnapshotsProvider(selectedYear));
     final reportSnapshots = snapshots.length <= 7
         ? snapshots
@@ -795,17 +791,13 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
                   ),
                 ),
               ),
-              DropdownButton<int>(
-                value: selectedYear,
-                underline: const SizedBox.shrink(),
-                borderRadius: BorderRadius.circular(10),
-                items: [
-                  for (final year in years)
-                    DropdownMenuItem(value: year, child: Text('$year')),
-                ],
-                onChanged: (year) {
-                  if (year != null) setState(() => _selectedYear = year);
-                },
+              Text(
+                '$selectedYear',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF1A1A1A),
+                ),
               ),
             ],
           ),

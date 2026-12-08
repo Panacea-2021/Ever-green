@@ -162,19 +162,26 @@ void main() {
     expect(find.text('Profile page'), findsOneWidget);
   });
 
-  testWidgets('technician main pages hide only the header back arrow',
+  testWidgets('module pages never show the circular header back arrow',
       (tester) async {
-    const mainPages = [
+    const pages = [
       Routes.tasks,
       Routes.globalSearch,
       Routes.announcements,
       Routes.auditLog,
       Routes.settings,
+      '${Routes.taskDetails}/1',
     ];
     final router = GoRouter(
       initialLocation: Routes.tasks,
       routes: [
-        for (final path in mainPages)
+        for (final path in const [
+          Routes.tasks,
+          Routes.globalSearch,
+          Routes.announcements,
+          Routes.auditLog,
+          Routes.settings,
+        ])
           GoRoute(
             path: path,
             builder: (context, state) =>
@@ -216,8 +223,9 @@ void main() {
       UserRole.technician,
       UserRole.seniorTechnician,
       UserRole.coldRoomTechnician,
+      UserRole.manager,
     ]) {
-      for (final path in mainPages) {
+      for (final path in pages) {
         router.go(path);
         await pumpFor(role);
         expect(
@@ -226,24 +234,7 @@ void main() {
           reason: '${role.name} should not show the header back arrow on $path',
         );
       }
-
-      // Detail pages keep their header back navigation.
-      router.go('${Routes.taskDetails}/1');
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('web-module-back-button')),
-        findsOneWidget,
-        reason: '${role.name} detail pages keep back navigation',
-      );
     }
-
-    // Other roles keep the header back arrow on main pages.
-    router.go(Routes.tasks);
-    await pumpFor(UserRole.manager);
-    expect(
-      find.byKey(const ValueKey('web-module-back-button')),
-      findsOneWidget,
-    );
   });
 
   testWidgets('Add User suppresses list-page header actions', (tester) async {

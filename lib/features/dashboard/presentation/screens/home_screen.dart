@@ -48,7 +48,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  String _selectedYear = '${DateTime.now().year}';
   _ReportMetric _reportMetric = _ReportMetric.users;
 
   @override
@@ -810,7 +809,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildUnassignedAlert() {
     final role = ref.watch(currentUserRoleProvider);
-    if (!Permissions.canAssignTasks(role)) return const SizedBox.shrink();
+    if (!Permissions.canViewTicketQueue(role)) return const SizedBox.shrink();
     final unassigned = ref.watch(unassignedTasksProvider);
     if (unassigned.isEmpty) return const SizedBox.shrink();
     final overdue = unassigned.where((t) => t.isOverdue()).length;
@@ -1405,7 +1404,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                 ),
-                _yearDropdown(),
+                Text(
+                  '${DateTime.now().year}',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black,
+                    letterSpacing: -0.42,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 10),
@@ -1458,7 +1466,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   (List<double>, List<double>, List<String>, double) _reportSeries() {
-    final year = int.tryParse(_selectedYear) ?? DateTime.now().year;
+    final year = DateTime.now().year;
     final snapshots = ref.watch(yearSnapshotsProvider(year));
     final months = snapshots.map(snapshotMonthLabel).toList();
     final (barMetric, lineMetric) = switch (_reportMetric) {
@@ -1540,37 +1548,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
       ],
-    );
-  }
-
-  Widget _yearDropdown() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEBF0EA),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: _selectedYear,
-          isDense: true,
-          icon: const Icon(Icons.keyboard_arrow_down, size: 20),
-          style: const TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: Colors.black,
-            letterSpacing: -0.42,
-          ),
-          items: ref.watch(analyticsYearsProvider).map((y) {
-            final year = '$y';
-            return DropdownMenuItem(value: year, child: Text(year));
-          }).toList(),
-          onChanged: (value) {
-            if (value != null) setState(() => _selectedYear = value);
-          },
-        ),
-      ),
     );
   }
 

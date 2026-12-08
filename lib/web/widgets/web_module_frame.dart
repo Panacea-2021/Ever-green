@@ -303,11 +303,6 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
     final bannered = WebModuleFrame._bannerPaths
         .any((p) => _location == p || _location.startsWith('$p/'));
     final title = _titleFor(role);
-    // Technician top-level pages navigate through the sidebar and browser
-    // history, so their header back arrow is redundant. Forms, detail pages
-    // and other workflows keep it.
-    final onTechnicianMainPage =
-        role.isTechnicianLevel && _entryFor(role) != null;
 
     return Material(
       color: Theme.of(context).scaffoldBackgroundColor,
@@ -326,10 +321,8 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
                   title: title,
                   router: widget.router,
                   onBack: _goBack,
-                  // Technician main pages drop the redundant header back
-                  // arrow; other roles and detail/workflow pages keep it.
-                  showBackButton:
-                      !onTechnicianMainPage && _location != Routes.webDashboard,
+                  // Module pages use the side nav; no circular back control.
+                  showBackButton: false,
                   showUserInfo: _location == Routes.webDashboard,
                   location: _location,
                 ),
@@ -622,8 +615,9 @@ class _WebTopBar extends ConsumerWidget {
     final userName = user?.name ?? '';
     final unreadCount =
         ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
-    final onAddUser =
-        location == Routes.addUser || location.startsWith('${Routes.addUser}/');
+    // Never show list-page actions (e.g. Users List "+ Add") on Add User.
+    final onAddUser = location == Routes.addUser ||
+        location.startsWith('${Routes.addUser}/');
     final headerActions = onAddUser
         ? const <WebHeaderAction>[]
         : ref.watch(webHeaderActionsProvider).actions;
