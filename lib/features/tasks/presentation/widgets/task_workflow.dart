@@ -115,17 +115,21 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
     add(t.hasAssignee ? TaskAction.reassign : TaskAction.assign);
   }
 
-  // The backend only lets the assigned technician progress a ticket.
-  if (role.isTechnicianLevel && !t.isClosed && isMine) {
-    if (t.isAwaitingAcceptance) {
+  // Technicians: claim open unassigned tickets, or progress their own.
+  if (role.isTechnicianLevel && !t.isClosed) {
+    if (t.isUnassigned && t.status == TaskStatus.open) {
       add(TaskAction.accept, TaskButtonKind.filled);
-    } else if (t.status == TaskStatus.inProgress) {
-      add(TaskAction.addScreenshot);
-      add(TaskAction.complete, TaskButtonKind.filled);
-      add(TaskAction.hold);
-    } else {
-      add(TaskAction.startWork, TaskButtonKind.filled);
-      if (t.status != TaskStatus.hold) add(TaskAction.hold);
+    } else if (isMine) {
+      if (t.isAwaitingAcceptance) {
+        add(TaskAction.accept, TaskButtonKind.filled);
+      } else if (t.status == TaskStatus.inProgress) {
+        add(TaskAction.addScreenshot);
+        add(TaskAction.complete, TaskButtonKind.filled);
+        add(TaskAction.hold);
+      } else {
+        add(TaskAction.startWork, TaskButtonKind.filled);
+        if (t.status != TaskStatus.hold) add(TaskAction.hold);
+      }
     }
   }
 

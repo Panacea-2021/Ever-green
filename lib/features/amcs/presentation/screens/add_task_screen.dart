@@ -29,11 +29,13 @@ class AddTaskScreen extends ConsumerStatefulWidget {
   final String companyId;
   final String? companyName;
 
-  /// When opened from an equipment's detail screen, the equipment to
-  /// pre-select by name.
+  /// When opened from an equipment's detail screen, prefer this id.
+  final int? preselectEquipmentId;
+
+  /// Fallback label when id is missing (legacy callers).
   final String? preselectEquipment;
 
-  /// Kept for callers; specs now come from the selected backend equipment.
+  /// Optional make/model/serial/EG serial used to disambiguate same-name units.
   final Map<String, String>? preselectEquipmentSpecs;
 
   /// Edit mode: `{'taskId': <backend task id>}`.
@@ -46,6 +48,7 @@ class AddTaskScreen extends ConsumerStatefulWidget {
     super.key,
     required this.companyId,
     this.companyName,
+    this.preselectEquipmentId,
     this.preselectEquipment,
     this.preselectEquipmentSpecs,
     this.editTask,
@@ -361,7 +364,16 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         success: l10n?.taskCreatedSuccessfully ?? 'Task created successfully',
       );
     }
-    if (ok && mounted) context.pop();
+    if (ok && mounted) {
+      // Sidebar opens Create Task with go(), so there is often nothing to
+      // pop. Leaving the page avoids the "active task already exists"
+      // banner for the ticket that was just raised.
+      if (context.canPop()) {
+        context.pop(true);
+      } else {
+        context.go(Routes.tasks);
+      }
+    }
   }
 
   @override
@@ -407,15 +419,55 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final equipments =
         _companyId == null ? null : ref.watch(equipmentsProvider(_companyId));
     final equipmentList = equipments?.valueOrNull ?? const <Equipment>[];
-    final preEquip = widget.preselectEquipment?.trim().toLowerCase();
     if (!_preselectedEquipment &&
         _equipmentId == null &&
-        preEquip != null &&
-        preEquip.isNotEmpty &&
         equipmentList.isNotEmpty) {
-      _preselectedEquipment = true;
-      for (final e in equipmentList) {
-        if (e.name.toLowerCase() == preEquip) _equipmentId = e.id;
+      final byId = widget.preselectEquipmentId;
+      final preName = widget.preselectEquipment?.trim().toLowerCase() ?? '';
+      final specs = widget.preselectEquipmentSpecs ?? const <String, String>{};
+      final preEg = (specs['egSerialNumber'] ?? '').trim().toLowerCase();
+      final preSerial = (specs['serialNumber'] ?? '').trim().toLowerCase();
+
+      Equipment? match;
+      if (byId != null) {
+        for (final e in equipmentList) {
+          if (e.id == byId) {
+            match = e;
+            break;
+          }
+        }
+      }
+      // Name-only matching can hit an older unit with the same name that
+      // already has an active ticket — prefer EG / serial when provided.
+      if (match == null && preName.isNotEmpty) {
+        final candidates = [
+          for (final e in equipmentList)
+            if (e.name.toLowerCase() == preName) e,
+        ];
+        if (preEg.isNotEmpty) {
+          for (final e in candidates) {
+            if (e.egSerialNumber.toLowerCase() == preEg) {
+              match = e;
+              break;
+            }
+          }
+        }
+        if (match == null && preSerial.isNotEmpty) {
+          for (final e in candidates) {
+            if ((e.serialNumber ?? '').toLowerCase() == preSerial) {
+              match = e;
+              break;
+            }
+          }
+        }
+        // Newest unit with that name (highest id) as last resort.
+        if (match == null && candidates.isNotEmpty) {
+          match = candidates.reduce((a, b) => a.id >= b.id ? a : b);
+        }
+      }
+      if (match != null) {
+        _preselectedEquipment = true;
+        _equipmentId = match.id;
       }
     }
     Equipment? selectedEquipment;
@@ -985,13 +1037,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       selectedId: _equipmentId,
     );
     if (picked == null || !mounted) return;
-    // Invalidate the active task check for the new equipment to ensure fresh data
-    ref.invalidate(activeTaskForEquipmentProvider(picked.id));
-    // Wait for the active task check to complete before updating state
-    // This ensures newly created equipment shows no active task
-    await ref.read(activeTaskForEquipmentProvider(picked.id).future);
-    if (!mounted) return;
+    // Bind the selected id first so the UI cannot keep a previous unit's
+    // active-task banner while the fresh check is in flight.
     setState(() => _equipmentId = picked.id);
+    ref.invalidate(activeTaskForEquipmentProvider(picked.id));
   }
 
   /// A pill field that opens a full-page picker; greyed out when [onTap] is

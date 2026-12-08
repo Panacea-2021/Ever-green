@@ -151,9 +151,14 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
 
     Iterable<TaskItem> scoped = all;
     if (widget.scope == TaskBoardScope.assignedToMe) {
-      scoped = all.where(
-        (t) => t.ownerId != null && t.ownerId == user?.backendId,
-      );
+      // My Service Tasks: own work, and for technicians also the open
+      // unassigned pool they can Accept.
+      scoped = all.where((t) {
+        if (role.isTechnicianLevel) {
+          return t.visibleToTechnician(user?.backendId ?? 0);
+        }
+        return t.ownerId != null && t.ownerId == user?.backendId;
+      });
     } else if (widget.scope == TaskBoardScope.raisedByMe) {
       scoped = all.where(
         (t) => t.clientId != null && t.clientId == user?.backendId,

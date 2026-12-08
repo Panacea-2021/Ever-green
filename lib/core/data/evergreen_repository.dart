@@ -60,6 +60,7 @@ class EvergreenRepository {
   /// The equipment's ticket that is not closed or deleted, or null.
   Future<ActiveEquipmentTask?> getActiveTaskForEquipment(
       int equipmentId,) async {
+    if (equipmentId <= 0) return null;
     final body = unwrap(
       await api.post<dynamic>(
         'user/getActiveTaskForEquipment',
@@ -67,9 +68,13 @@ class EvergreenRepository {
       ),
     );
     final data = body is Map ? body['data'] : null;
-    return data is Map<String, dynamic>
-        ? ActiveEquipmentTask.fromJson(data)
-        : null;
+    if (data is! Map) return null;
+    final parsed = ActiveEquipmentTask.fromJson(
+      Map<String, dynamic>.from(data),
+    );
+    // Empty/malformed payloads must not block raising a ticket.
+    if (parsed.id <= 0 || parsed.ticketNo.trim().isEmpty) return null;
+    return parsed;
   }
 
   /// Active issue types, or every one when [includeInactive] (admins).
