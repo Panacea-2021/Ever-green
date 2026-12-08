@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -152,21 +151,18 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
       isLoading: false,
       user: user,
     );
-    unawaited(_ref.read(pushServiceProvider).registerForUser());
-    // Auto-enable push notifications preference for technicians (Junior/Cold Room)
-    // so they receive task assignments without needing to manually enable notifications.
-    if (!kIsWeb && user.role.isTechnicianLevel && user.role != UserRole.seniorTechnician) {
-      unawaited(_autoEnablePushForTechnician());
-    }
+    // Only register the device token when the user has turned push on in
+    // Settings — never auto-enable or prompt on login.
+    unawaited(_registerPushIfEnabled());
   }
 
-  /// Sets the push_notifications_enabled preference to true for technicians.
-  Future<void> _autoEnablePushForTechnician() async {
+  Future<void> _registerPushIfEnabled() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('push_notifications_enabled', true);
+      if (prefs.getBool('push_notifications_enabled') != true) return;
+      await _ref.read(pushServiceProvider).registerForUser();
     } catch (_) {
-      // Non-critical; the token registration already happened.
+      // Non-critical; user can retry from Settings.
     }
   }
 

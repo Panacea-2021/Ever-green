@@ -121,8 +121,12 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_company_list.svg',
-                            title: "Company's List",
-                            badge: companiesCount?.toString(),
+                            title: role.isClientSide
+                                ? 'My Company'
+                                : "Company's List",
+                            badge: role.isClientSide
+                                ? null
+                                : companiesCount?.toString(),
                             isSelected: location == Routes.amcs,
                             onTap: () {
                               Navigator.pop(context);
@@ -240,7 +244,7 @@ class AppDrawer extends ConsumerWidget {
                               context.push(Routes.usersList);
                             },
                           ),
-                        if (Permissions.canAssignTasks(role))
+                        if (Permissions.canViewTicketQueue(role))
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_assign_tasks.svg',

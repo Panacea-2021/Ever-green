@@ -66,10 +66,12 @@ class WebSideNav extends ConsumerWidget {
       ),
       if (Permissions.canAccessRoute(role, Routes.amcs))
         WebNavEntry(
-          label: l10n?.companyList ?? "Company's List",
+          label: role.isClientSide
+              ? 'My Company'
+              : (l10n?.companyList ?? "Company's List"),
           route: Routes.amcs,
           svgIcon: 'assets/images/menu_company_list.svg',
-          badge: companiesCount?.toString(),
+          badge: role.isClientSide ? null : companiesCount?.toString(),
         ),
       if (Permissions.canAccessEquipmentList(role))
         WebNavEntry(
@@ -86,7 +88,7 @@ class WebSideNav extends ConsumerWidget {
         route: Routes.tasks,
         svgIcon: 'assets/images/menu_tasks_list.svg',
       ),
-      if (Permissions.canAssignTasks(role))
+      if (Permissions.canViewTicketQueue(role))
         WebNavEntry(
           label: l10n?.ticketQueue ?? 'Ticket Queue',
           route: Routes.ticketQueue,

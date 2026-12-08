@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -365,10 +366,24 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       );
     }
     if (ok && mounted) {
-      // Sidebar opens Create Task with go(), so there is often nothing to
-      // pop. Leaving the page avoids the "active task already exists"
-      // banner for the ticket that was just raised.
-      if (context.canPop()) {
+      ref.invalidate(tasksProvider);
+      if (!widget.isEdit) {
+        // Drop local selection so a stuck Create Task page cannot show the
+        // banner for the ticket that was just raised.
+        final raisedOn = _equipmentId;
+        setState(() {
+          _equipmentId = null;
+          _preselectedEquipment = false;
+          _selectedImages.clear();
+          _subjectController.clear();
+          _descriptionController.clear();
+        });
+        if (raisedOn != null) {
+          ref.invalidate(activeTaskForEquipmentProvider(raisedOn));
+        }
+        // Sidebar opens Create Task with go(), so pop often fails — leave.
+        context.go(Routes.tasks);
+      } else if (context.canPop()) {
         context.pop(true);
       } else {
         context.go(Routes.tasks);
@@ -430,16 +445,24 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
       Equipment? match;
       if (byId != null) {
+        // Id was passed (equipment details / QR). Never fall back to name —
+        // a stale list can miss a brand-new unit and wrongly bind an older
+        // same-name machine that already has an open ticket.
         for (final e in equipmentList) {
           if (e.id == byId) {
             match = e;
             break;
           }
         }
-      }
-      // Name-only matching can hit an older unit with the same name that
-      // already has an active ticket — prefer EG / serial when provided.
-      if (match == null && preName.isNotEmpty) {
+        if (match == null) {
+          // List is stale; refresh once and wait for the next build.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _preselectedEquipment) return;
+            ref.invalidate(equipmentsProvider(_companyId));
+          });
+        }
+      } else if (preName.isNotEmpty) {
+        // Legacy callers without an id: prefer EG / serial, then newest id.
         final candidates = [
           for (final e in equipmentList)
             if (e.name.toLowerCase() == preName) e,
@@ -460,7 +483,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             }
           }
         }
-        // Newest unit with that name (highest id) as last resort.
         if (match == null && candidates.isNotEmpty) {
           match = candidates.reduce((a, b) => a.id >= b.id ? a : b);
         }
@@ -498,7 +520,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final activeAsync = !widget.isEdit && _equipmentId != null
         ? ref.watch(activeTaskForEquipmentProvider(_equipmentId!))
         : null;
-    final activeTask = activeAsync?.valueOrNull;
+    // Only show after a successful fetch for this equipment id. Loading /
+    // error must not reuse another unit's ticket.
+    final activeTask = activeAsync?.asData?.value;
 
     final waitingForEdit = widget.isEdit &&
         editing == null &&
@@ -1039,8 +1063,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (picked == null || !mounted) return;
     // Bind the selected id first so the UI cannot keep a previous unit's
     // active-task banner while the fresh check is in flight.
-    setState(() => _equipmentId = picked.id);
+    setState(() {
+      _equipmentId = picked.id;
+      _preselectedEquipment = true;
+    });
     ref.invalidate(activeTaskForEquipmentProvider(picked.id));
+    ref.invalidate(tasksProvider);
   }
 
   /// A pill field that opens a full-page picker; greyed out when [onTap] is

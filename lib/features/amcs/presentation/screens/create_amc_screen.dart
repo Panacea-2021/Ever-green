@@ -49,8 +49,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   DateTime? _startDate;
   DateTime? _endDate;
 
-  // Service classification.
-  CompanyServiceType _serviceType = CompanyServiceType.amc;
+  // Service classification. Null until the user picks (create), so the field
+  // can show the light hint listing options — same pattern as AMC Category.
+  CompanyServiceType? _serviceType;
   AmcType? _amcType;
 
   // Branch selection for web dropdown
@@ -69,6 +70,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     'NC-AMC',
     'C-AMC',
   ];
+
+  /// Light field hint that mirrors the category field style.
+  static const String _serviceTypeHint = 'AMC (AMC / Non-AMC / Regular)';
 
   /// Only AMC companies (including NC/C AMC) carry a contract date range.
   bool get _isAmc => _serviceType == CompanyServiceType.amc;
@@ -259,6 +263,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
       return 'Please enter a valid GST number';
     }
+    if (_serviceType == null) return 'Please select AMC / Non-AMC / Regular';
     if (_isAmc &&
         _startDate != null &&
         _endDate != null &&
@@ -333,7 +338,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         email: _companyEmailController.text,
         gstNumber: _gstController.text,
         address: _addressController.text,
-        serviceType: _serviceType,
+        serviceType: _serviceType!,
         amcType: _isAmc ? _amcType : null,
         startDate: _isAmc ? _startDate : null,
         endDate: _isAmc ? _endDate : null,
@@ -869,9 +874,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       const SizedBox(height: 18),
       _webPair(
         _webDropdown(
-          hint: 'Service Type',
+          hint: _serviceTypeHint,
           icon: Icons.design_services_outlined,
-          value: _serviceType.label,
+          value: _serviceType?.label,
           items: _serviceTypeOptions,
           onChanged: _setServiceType,
         ),
@@ -1495,8 +1500,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             const SizedBox(height: 19),
 
             _pillDropdown(
-              hint: 'Service Type',
-              value: _serviceType.label,
+              hint: _serviceTypeHint,
+              value: _serviceType?.label,
               items: _serviceTypeOptions,
               onChanged: _setServiceType,
             ),

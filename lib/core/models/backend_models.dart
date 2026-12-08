@@ -170,12 +170,14 @@ class ActiveEquipmentTask {
   final String ticketNo;
   final String name;
   final TaskStatus status;
+  final int? equipmentId;
 
   const ActiveEquipmentTask({
     required this.id,
     required this.ticketNo,
     required this.name,
     required this.status,
+    this.equipmentId,
   });
 
   factory ActiveEquipmentTask.fromJson(Map<String, dynamic> json) =>
@@ -184,6 +186,9 @@ class ActiveEquipmentTask {
         ticketNo: _str(json['ticket_no']),
         name: _str(json['name']),
         status: TaskStatus.fromKey(json['status']),
+        equipmentId: json['equipment_link'] == null
+            ? null
+            : _int(json['equipment_link']),
       );
 }
 

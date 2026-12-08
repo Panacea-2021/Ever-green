@@ -74,6 +74,10 @@ class EvergreenRepository {
     );
     // Empty/malformed payloads must not block raising a ticket.
     if (parsed.id <= 0 || parsed.ticketNo.trim().isEmpty) return null;
+    // Ignore a mismatched equipment_link if the API ever returns one.
+    if (parsed.equipmentId != null && parsed.equipmentId != equipmentId) {
+      return null;
+    }
     return parsed;
   }
 

@@ -56,13 +56,12 @@ class Permissions {
       Routes.addUser,
     ],
     // Senior Technician: a field lead — their own tasks plus the ability to
-    // assign/reassign to junior technicians and see technician performance.
+    // assign/reassign to junior technicians. Ticket Queue stays admin-only.
     UserRole.seniorTechnician: [
       Routes.tasks,
       Routes.technicianTasks,
       Routes.techniciansList,
       Routes.assignTasks,
-      Routes.ticketQueue,
     ],
     UserRole.technician: [
       Routes.tasks,
@@ -75,7 +74,8 @@ class Permissions {
     // Client Admin: a client-side administrator — same read scope as a client
     // plus managing their own company's POCs/users.
     UserRole.clientAdmin: [
-      // Company List (amcs) intentionally hidden for Company Manager.
+      // Own company profile (not the admin multi-company list).
+      Routes.amcs,
       Routes.equipmentList,
       Routes.tasks,
       Routes.usersList,
@@ -137,6 +137,10 @@ class Permissions {
       role == UserRole.superAdmin ||
       role == UserRole.manager ||
       role == UserRole.seniorTechnician;
+
+  /// Ticket Queue triage board — Super Admin and Manager only.
+  static bool canViewTicketQueue(UserRole role) =>
+      role == UserRole.superAdmin || role == UserRole.manager;
 
   static bool canBulkUpload(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
