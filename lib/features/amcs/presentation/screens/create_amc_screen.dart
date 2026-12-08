@@ -68,6 +68,14 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     return _serviceType.label;
   }
 
+  /// AMC sub-category shown in the AMC Category dropdown: 'NC AMC' / 'C AMC'
+  /// when the company is an AMC and a category is chosen, else null (shows the
+  /// placeholder).
+  String? get _amcCategoryValue {
+    if (_serviceType != CompanyServiceType.amc || _amcType == null) return null;
+    return _amcType!.label.replaceAll('-', ' ');
+  }
+
   void _setClassification(String value) {
     setState(() {
       switch (value) {
@@ -93,10 +101,19 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   /// Main options are AMC / Non-AMC / Regular. Tapping AMC expands NC-AMC and
   /// C-AMC in the same menu (not a second field).
+  ///
+  /// - `categoryOnly`: AMC Category menu -> NC-AMC / C-AMC only.
+  /// - `!categoryOnly && !amcEntry`: AMC dropdown menu -> Non-AMC / Regular only
+  ///   (plain AMC lives in the field display, categories in the category dropdown).
+  /// - `!categoryOnly && amcEntry`: legacy AMC menu -> AMC (expands to NC-AMC /
+  ///   C-AMC) / Non-AMC / Regular.
+
   void _openServiceTypeMenu({
     required LayerLink link,
     required double fieldWidth,
     double offsetY = 56,
+    bool categoryOnly = false,
+    bool amcEntry = true,
   }) {
     late OverlayEntry entry;
     var amcExpanded = _isAmc;
@@ -144,6 +161,14 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
             void pick(String value) {
               entry.remove();
+              if (categoryOnly) {
+                // AMC category pick: NC-AMC / C-AMC only, keeps the AMC type.
+                setState(() {
+                  _serviceType = CompanyServiceType.amc;
+                  _amcType = value == 'NC-AMC' ? AmcType.ncAmc : AmcType.cAmc;
+                });
+                return;
+              }
               _setClassification(value);
             }
 
@@ -172,21 +197,51 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           shrinkWrap: true,
                           padding: EdgeInsets.zero,
                           children: [
-                            row(
-                              label: 'AMC',
-                              selected: _isAmc && _amcType == null,
-                              trailing: Icon(
-                                amcExpanded
-                                    ? Icons.expand_less
-                                    : Icons.expand_more,
-                                size: 20,
-                                color: Colors.black54,
+                            if (!categoryOnly && amcEntry) ...[
+                              row(
+                                label: 'AMC',
+                                selected: _isAmc && _amcType == null,
+                                trailing: Icon(
+                                  amcExpanded
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                  size: 20,
+                                  color: Colors.black54,
+                                ),
+                                onTap: () => setOverlayState(
+                                  () => amcExpanded = !amcExpanded,
+                                ),
                               ),
-                              onTap: () => setOverlayState(
-                                () => amcExpanded = !amcExpanded,
+                              if (amcExpanded) ...[
+                                row(
+                                  label: 'NC-AMC',
+                                  indent: true,
+                                  selected: _amcType == AmcType.ncAmc,
+                                  onTap: () => pick('NC-AMC'),
+                                ),
+                                row(
+                                  label: 'C-AMC',
+                                  indent: true,
+                                  selected: _amcType == AmcType.cAmc,
+                                  onTap: () => pick('C-AMC'),
+                                ),
+                              ],
+                            ],
+                            if (!categoryOnly) ...[
+                              row(
+                                label: 'Non-AMC',
+                                selected:
+                                    _serviceType == CompanyServiceType.nonAmc,
+                                onTap: () => pick('Non-AMC'),
                               ),
-                            ),
-                            if (amcExpanded) ...[
+                              row(
+                                label: 'Regular',
+                                selected:
+                                    _serviceType == CompanyServiceType.regular,
+                                onTap: () => pick('Regular'),
+                              ),
+                            ],
+                            if (categoryOnly) ...[
                               row(
                                 label: 'NC-AMC',
                                 indent: true,
@@ -200,18 +255,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                                 onTap: () => pick('C-AMC'),
                               ),
                             ],
-                            row(
-                              label: 'Non-AMC',
-                              selected:
-                                  _serviceType == CompanyServiceType.nonAmc,
-                              onTap: () => pick('Non-AMC'),
-                            ),
-                            row(
-                              label: 'Regular',
-                              selected:
-                                  _serviceType == CompanyServiceType.regular,
-                              onTap: () => pick('Regular'),
-                            ),
                           ],
                         ),
                       ),
@@ -991,7 +1034,10 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         keyboardType: TextInputType.streetAddress,
       ),
       const SizedBox(height: 18),
-      _webServiceTypeField(),
+      _webPair(
+        _webServiceTypeField(),
+        _webAmcCategoryField(),
+      ),
       if (_isAmc) ...[
         const SizedBox(height: 18),
         _webPair(
@@ -1143,13 +1189,75 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                   _openServiceTypeMenu(
                     link: link,
                     fieldWidth: box.size.width,
+                    amcEntry: false,
+                  );
+                },
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text.rich(
+                    TextSpan(
+                      style: _webValueStyle,
+                      children: [
+                        TextSpan(
+                          text:
+                              _isAmc && _amcType == null ? 'AMC' : _classificationLabel,
+                          style: _webValueStyle,
+                        ),
+                        if (_isAmc && _amcType == null)
+                          TextSpan(
+                            text: ' (Non-AMC / Regular)',
+                            style: _webHintStyle,
+                          ),
+                      ],
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: Colors.black.withValues(alpha: 0.55),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _webAmcCategoryField() {
+    final key = GlobalKey();
+    final link = LayerLink();
+    return CompositedTransformTarget(
+      link: link,
+      child: Container(
+        key: key,
+        height: 52,
+        padding: const EdgeInsets.only(left: 13, right: 12),
+        decoration: _webBoxDecoration,
+        child: Row(
+          children: [
+            _webIcon(Icons.category_outlined),
+            const SizedBox(width: 12),
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  final box =
+                      key.currentContext?.findRenderObject() as RenderBox?;
+                  if (box == null || !box.attached) return;
+                  _openServiceTypeMenu(
+                    link: link,
+                    fieldWidth: box.size.width,
+                    categoryOnly: true,
                   );
                 },
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    _classificationLabel,
-                    style: _webValueStyle,
+                    _amcCategoryValue ?? 'AMC Category (NC AMC / C AMC)',
+                    style:
+                        _amcCategoryValue == null ? _webHintStyle : _webValueStyle,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
