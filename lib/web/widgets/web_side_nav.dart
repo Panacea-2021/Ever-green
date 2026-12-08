@@ -66,12 +66,10 @@ class WebSideNav extends ConsumerWidget {
       ),
       if (Permissions.canAccessRoute(role, Routes.amcs))
         WebNavEntry(
-          label: role.isClientSide
-              ? 'My Company'
-              : (l10n?.companyList ?? "Company's List"),
+          label: l10n?.companyList ?? "Company's List",
           route: Routes.amcs,
           svgIcon: 'assets/images/menu_company_list.svg',
-          badge: role.isClientSide ? null : companiesCount?.toString(),
+          badge: companiesCount?.toString(),
         ),
       if (Permissions.canAccessEquipmentList(role))
         WebNavEntry(

@@ -12,7 +12,6 @@ import '../../../../core/router/routes.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/app_drawer.dart';
-import '../../../auth/domain/models/user_model.dart';
 import '../../../../shared/widgets/count_badge.dart';
 import '../../../../shared/widgets/custom_menu_icon.dart';
 import '../../data/amc_provider.dart';
@@ -91,9 +90,8 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
   @override
   Widget build(BuildContext context) {
     final companiesAsync = ref.watch(companiesProvider);
-    final role = ref.watch(currentUserRoleProvider);
-    final canManage = Permissions.canManageAmcs(role);
-    final clientView = role.isClientSide;
+    final canManage =
+        Permissions.canManageAmcs(ref.watch(currentUserRoleProvider));
     final searched = _searched(companiesAsync.valueOrNull ?? const []);
     final counts = {
       for (final t in _TypeFilter.values) t: searched.where(t.matches).length,
@@ -137,28 +135,25 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                   // Header
                   _buildHeader(context),
 
-                  if (!clientView) ...[
-                    // Search Bar
-                    _buildSearchBar(),
+                  // Search Bar
+                  _buildSearchBar(),
 
-                    // Service-type filter chips (C AMC / NC AMC / Non-AMC / Regular)
-                    _buildTypeFilter(
-                      companiesAsync.hasValue ? counts : const {},
+                  // Service-type filter chips (C AMC / NC AMC / Non-AMC / Regular)
+                  _buildTypeFilter(
+                    companiesAsync.hasValue ? counts : const {},
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  if (companiesAsync.hasValue) ...[
+                    CountHeader(
+                      label: _serviceTypeFilter == _TypeFilter.all
+                          ? 'Companies'
+                          : _serviceTypeFilter.label,
+                      count: counts[_serviceTypeFilter] ?? 0,
                     ),
-
-                    const SizedBox(height: 12),
-
-                    if (companiesAsync.hasValue) ...[
-                      CountHeader(
-                        label: _serviceTypeFilter == _TypeFilter.all
-                            ? 'Companies'
-                            : _serviceTypeFilter.label,
-                        count: counts[_serviceTypeFilter] ?? 0,
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                  ] else
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
+                  ],
 
                   // Company Cards List — filtered by search + service type
                   Expanded(
@@ -170,8 +165,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                         onRetry: () => ref.invalidate(companiesProvider),
                       ),
                       data: (companies) {
-                        final visible =
-                            clientView ? companies : _visible(companies);
+                        final visible = _visible(companies);
                         return RefreshIndicator(
                           color: _green,
                           onRefresh: () =>
@@ -373,7 +367,6 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
   }
 
   Widget _buildHeader(BuildContext context) {
-    final clientView = ref.watch(currentUserRoleProvider).isClientSide;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       child: Row(
@@ -387,9 +380,9 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
           ),
 
           // Title
-          Text(
-            clientView ? 'My Company' : 'Companies',
-            style: const TextStyle(
+          const Text(
+            'Companies',
+            style: TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 20,
               fontWeight: FontWeight.w600,

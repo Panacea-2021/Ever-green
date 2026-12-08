@@ -9,7 +9,6 @@ import '../../core/router/routes.dart';
 import '../../features/amcs/data/amc_provider.dart';
 import '../../features/amcs/domain/models/amc_contract.dart';
 import '../../features/amcs/presentation/widgets/amc_async_states.dart';
-import '../../features/auth/domain/models/user_model.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
@@ -72,23 +71,16 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
   _TypeFilter _typeFilter = _TypeFilter.all;
   final ScrollController _filterScrollController = ScrollController();
 
-  List<Company> _dedupe(List<Company> companies) {
-    final seen = <int>{};
-    return [for (final c in companies) if (seen.add(c.id)) c];
-  }
-
   List<Company> _visible(List<Company> companies) {
-    return _dedupe(companies).where(_typeFilter.matches).toList();
+    final seen = <int>{};
+    return companies.where((c) => seen.add(c.id) && _typeFilter.matches(c)).toList();
   }
 
   @override
   Widget build(BuildContext context) {
     final companiesAsync = ref.watch(companiesProvider);
-    final role = ref.watch(currentUserRoleProvider);
-    final canManage = Permissions.canManageAmcs(role);
-    // POC / Company Manager only see their own company — show a profile,
-    // not the admin multi-company list + filter strip.
-    final clientView = role.isClientSide;
+    final canManage =
+        Permissions.canManageAmcs(ref.watch(currentUserRoleProvider));
 
     final Widget body = companiesAsync.when(
       skipLoadingOnRefresh: true,
@@ -101,8 +93,8 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
         ),
       ),
       data: (companies) {
-        final list = clientView ? _dedupe(companies) : _visible(companies);
-        if (list.isEmpty) {
+        final visible = _visible(companies);
+        if (visible.isEmpty) {
           return _StateBox(
             child: AmcEmptyState(
               message: companies.isEmpty
@@ -113,11 +105,10 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
             ),
           );
         }
-        if (clientView) return _clientProfiles(list);
         return LayoutBuilder(
           builder: (context, c) => c.maxWidth >= 900
-              ? _table(list, canManage)
-              : _grid(list, canManage),
+              ? _table(visible, canManage)
+              : _grid(visible, canManage),
         );
       },
     );
@@ -133,14 +124,12 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
           padding: const EdgeInsets.fromLTRB(28, 26, 28, 36),
           child: Center(
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: clientView ? 920 : 1400),
+              constraints: const BoxConstraints(maxWidth: 1400),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!clientView) ...[
-                    _toolbar(all),
-                    const SizedBox(height: 18),
-                  ],
+                  _toolbar(all),
+                  const SizedBox(height: 18),
                   body,
                 ],
               ),
@@ -148,21 +137,6 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _clientProfiles(List<Company> companies) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < companies.length; i++) ...[
-          if (i > 0) const SizedBox(height: 18),
-          _ClientCompanyProfile(
-            company: companies[i],
-            onOpen: () => _openCompany(companies[i]),
-          ),
-        ],
-      ],
     );
   }
 
@@ -898,250 +872,6 @@ class _StatusDialog extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Single-company profile for POC / Company Manager — not a list row.
-class _ClientCompanyProfile extends StatelessWidget {
-  const _ClientCompanyProfile({
-    required this.company,
-    required this.onOpen,
-  });
-
-  final Company company;
-  final VoidCallback onOpen;
-
-  static const Color _green = Color(0xFF106220);
-
-  @override
-  Widget build(BuildContext context) {
-    final c = company;
-    final place = [c.branchName, c.location]
-        .whereType<String>()
-        .where((v) => v.trim().isNotEmpty)
-        .toSet()
-        .join(' · ');
-    final start = c.amcStartDay;
-    final end = c.amcEndDay;
-
-    return Material(
-      color: Colors.white,
-      elevation: 0,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        onTap: onOpen,
-        borderRadius: BorderRadius.circular(20),
-        child: Ink(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: WebTokens.line),
-            boxShadow: WebTokens.softShadow,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF106220), Color(0xFF1B7A34)],
-                  ),
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-                ),
-                child: Row(
-                  children: [
-                    CompanyLogo(
-                      url: mediaUrl(c.logo),
-                      width: 72,
-                      height: 72,
-                      radius: 16,
-                    ),
-                    const SizedBox(width: 18),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            c.name,
-                            style: const TextStyle(
-                              fontFamily: WebTokens.fontFamily,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                              height: 1.2,
-                            ),
-                          ),
-                          if (place.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              place,
-                              style: TextStyle(
-                                fontFamily: WebTokens.fontFamily,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withValues(alpha: 0.9),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              _chip(c.serviceLabel.isEmpty ? '—' : c.serviceLabel),
-                              _chip(c.isActive ? 'Active' : 'Inactive'),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 18,
-                      color: Colors.white.withValues(alpha: 0.85),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-                child: Wrap(
-                  spacing: 28,
-                  runSpacing: 16,
-                  children: [
-                    _detail(Icons.badge_outlined, 'GST', c.gstNumber ?? '—'),
-                    _detail(
-                      Icons.person_outline,
-                      'Company Manager',
-                      (c.poc?.name.trim().isNotEmpty ?? false)
-                          ? c.poc!.name
-                          : '—',
-                    ),
-                    _detail(
-                      Icons.phone_outlined,
-                      'Phone',
-                      (c.poc?.phone.trim().isNotEmpty ?? false)
-                          ? c.poc!.phone
-                          : '—',
-                    ),
-                    _detail(
-                      Icons.mail_outline,
-                      'Company email',
-                      c.email.trim().isEmpty ? '—' : c.email,
-                    ),
-                    if (c.isAmc)
-                      _detail(
-                        Icons.event_outlined,
-                        'Contract',
-                        [
-                          if (start != null) 'From ${displayDate(start)}',
-                          if (end != null) 'to ${longDate(end)}',
-                        ].join(' ').trim().isEmpty
-                            ? '—'
-                            : [
-                                if (start != null) 'From ${displayDate(start)}',
-                                if (end != null) 'to ${longDate(end)}',
-                              ].join(' '),
-                      ),
-                    if ((c.location ?? '').trim().isNotEmpty &&
-                        (c.branchName.trim().isEmpty ||
-                            c.location!.trim() != c.branchName.trim()))
-                      _detail(
-                        Icons.location_on_outlined,
-                        'Address',
-                        c.location!.trim(),
-                      ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 22),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: onOpen,
-                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                    label: const Text('View company details'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: _green,
-                      textStyle: const TextStyle(
-                        fontFamily: WebTokens.fontFamily,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _chip(String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.18),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontFamily: WebTokens.fontFamily,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: Colors.white,
-        ),
-      ),
-    );
-  }
-
-  Widget _detail(IconData icon, String label, String value) {
-    return SizedBox(
-      width: 240,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: _green),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontFamily: WebTokens.fontFamily,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black.withValues(alpha: 0.45),
-                    letterSpacing: 0.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontFamily: WebTokens.fontFamily,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF1C2B20),
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

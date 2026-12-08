@@ -74,8 +74,7 @@ class Permissions {
     // Client Admin: a client-side administrator — same read scope as a client
     // plus managing their own company's POCs/users.
     UserRole.clientAdmin: [
-      // Own company profile (not the admin multi-company list).
-      Routes.amcs,
+      // Company List (amcs) intentionally hidden for Company Manager.
       Routes.equipmentList,
       Routes.tasks,
       Routes.usersList,

@@ -121,12 +121,8 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_company_list.svg',
-                            title: role.isClientSide
-                                ? 'My Company'
-                                : "Company's List",
-                            badge: role.isClientSide
-                                ? null
-                                : companiesCount?.toString(),
+                            title: "Company's List",
+                            badge: companiesCount?.toString(),
                             isSelected: location == Routes.amcs,
                             onTap: () {
                               Navigator.pop(context);
