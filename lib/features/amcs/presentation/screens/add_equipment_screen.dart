@@ -1483,7 +1483,27 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
             : 'Equipment added successfully',
       );
       if (mounted) {
-        if (context.canPop()) {
+        final createdFor = _companyId;
+        if (!widget.isEdit && createdFor != null) {
+          // After creating equipment, show that company's equipment list.
+          // If we were opened from that same list, just go back to it.
+          final openedFromThisList =
+              int.tryParse(widget.companyId) == createdFor && context.canPop();
+          if (openedFromThisList) {
+            context.pop(true);
+          } else {
+            String? companyName;
+            final companies =
+                ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+            for (final c in companies) {
+              if (c.id == createdFor) companyName = c.name;
+            }
+            context.go(
+              '${Routes.companyEquipments}/$createdFor',
+              extra: {'companyName': companyName},
+            );
+          }
+        } else if (context.canPop()) {
           context.pop(true);
         } else {
           context.go(Routes.amcs);

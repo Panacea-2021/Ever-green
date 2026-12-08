@@ -375,7 +375,7 @@ void main() {
     expect(find.text('Task Status Overview'), findsOneWidget);
   });
 
-  testWidgets('reports active tasks and treats completed tasks as closed',
+  testWidgets('task status overview shows Completed and Confirmed stages',
       (tester) async {
     await tester.pumpWidget(
       _dashboard(
@@ -385,10 +385,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Completed (4) = work done, awaiting confirmation.
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('web-dashboard-status-Closed')),
-        matching: find.text('6'),
+        of: find.byKey(const ValueKey('web-dashboard-status-Completed')),
+        matching: find.text('4'),
+      ),
+      findsOneWidget,
+    );
+    // Confirmed (2) = fully closed.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('web-dashboard-status-Confirmed')),
+        matching: find.text('2'),
       ),
       findsOneWidget,
     );
