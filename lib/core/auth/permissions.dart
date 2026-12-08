@@ -82,7 +82,7 @@ class Permissions {
       Routes.addTask,
     ],
     UserRole.client: [
-      Routes.amcs,
+      // Company's List hidden for POC — they use My Service Tasks / Create Task.
       Routes.tasks,
       Routes.addTask,
     ],

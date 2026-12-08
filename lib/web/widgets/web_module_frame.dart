@@ -87,6 +87,7 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.reports,
     Routes.announcements,
     Routes.enquiries,
+    Routes.equipmentList,
   };
 
   /// Module pages shown in a card with their own icon-and-title header

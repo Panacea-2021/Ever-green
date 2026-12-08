@@ -229,14 +229,12 @@ void main() {
       );
     });
 
-    test('clients have no service engineers tab', () {
+    test('client-side roles hide Companies from Search', () {
+      // POC and Company Manager already have Company's List elsewhere.
       expect(searchTabsFor(UserRole.client), [
-        SearchTab.companies,
         SearchTab.equipments,
         SearchTab.tasks,
       ]);
-      // Company Managers (client admins) no longer have access to the
-      // Company List, so the companies tab is hidden for them.
       expect(searchTabsFor(UserRole.clientAdmin), [
         SearchTab.equipments,
         SearchTab.tasks,

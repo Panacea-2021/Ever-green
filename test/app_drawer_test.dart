@@ -80,9 +80,10 @@ void main() {
   });
 
   testWidgets(
-      'POC drawer: no Users List / AMC Renewals; has history + password',
+      'POC drawer: no Company List / Users / Renewals; has history + password',
       (tester) async {
     final titles = await _drawerTitles(tester, UserRole.client);
+    expect(titles, isNot(contains("Company's List")));
     expect(titles, isNot(contains('Users List')));
     expect(titles, isNot(contains('AMC Renewals')));
     expect(titles, contains('Activity History'));
