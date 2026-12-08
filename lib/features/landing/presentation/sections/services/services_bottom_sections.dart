@@ -133,6 +133,7 @@ class PlansSection extends StatefulWidget {
 
 class _PlansSectionState extends State<PlansSection> {
   int? _selectedPlanIndex;
+  int? _hoveredPlanIndex;
 
   static const _plans = [
     (
@@ -190,8 +191,12 @@ class _PlansSectionState extends State<PlansSection> {
                 name: _plans[i].$1,
                 features: _plans[i].$2,
                 selected: _selectedPlanIndex == i,
+                hovered: _hoveredPlanIndex == i,
                 popular: _plans[i].$3,
                 onSelect: () => setState(() => _selectedPlanIndex = i),
+                onHover: (hovered) => setState(
+                  () => _hoveredPlanIndex = hovered ? i : null,
+                ),
                 onKnowMore: () => widget.onKnowMore(_plans[i].$4),
               ),
           ],
@@ -206,16 +211,20 @@ class _PlanCard extends StatelessWidget {
     required this.name,
     required this.features,
     required this.selected,
+    required this.hovered,
     required this.popular,
     required this.onSelect,
+    required this.onHover,
     required this.onKnowMore,
   });
 
   final String name;
   final List<String> features;
   final bool selected;
+  final bool hovered;
   final bool popular;
   final VoidCallback onSelect;
+  final ValueChanged<bool> onHover;
   final VoidCallback onKnowMore;
 
   @override
@@ -223,26 +232,43 @@ class _PlanCard extends StatelessWidget {
     final fg = selected ? Colors.white : SvcColors.text;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
+      onEnter: (_) => onHover(true),
+      onExit: (_) => onHover(false),
       child: GestureDetector(
         onTap: onSelect,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          transform: hovered
+              ? Matrix4.translationValues(0, -2, 0)
+              : Matrix4.identity(),
+          transformAlignment: Alignment.center,
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
             color: selected ? SvcColors.primary : Colors.white,
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: selected ? SvcColors.primary : SvcColors.border,
+              color: hovered
+                  ? SvcColors.highlight
+                  : selected
+                      ? SvcColors.primary
+                      : SvcColors.highlight.withValues(alpha: 0.42),
             ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: SvcColors.primary.withValues(alpha: 0.3),
-                      blurRadius: 32,
-                      offset: const Offset(0, 16),
-                    ),
-                  ]
-                : null,
+            boxShadow: [
+              if (selected)
+                BoxShadow(
+                  color: SvcColors.primary.withValues(alpha: 0.3),
+                  blurRadius: 32,
+                  offset: const Offset(0, 16),
+                ),
+              if (hovered)
+                BoxShadow(
+                  color: SvcColors.highlight.withValues(alpha: 0.16),
+                  blurRadius: 18,
+                  spreadRadius: 1,
+                  offset: const Offset(0, 6),
+                ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
