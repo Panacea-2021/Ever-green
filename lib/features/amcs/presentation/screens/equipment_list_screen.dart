@@ -39,7 +39,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
       final company = e.company?.name ?? '';
       return e.name.toLowerCase().contains(q) ||
           (e.serialNumber ?? '').toLowerCase().contains(q) ||
-          (e.egSerialNumber).toLowerCase().contains(q) ||
+          e.egSerialNumber.toLowerCase().contains(q) ||
           (e.location ?? '').toLowerCase().contains(q) ||
           company.toLowerCase().contains(q) ||
           (e.make ?? '').toLowerCase().contains(q) ||
@@ -51,7 +51,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
   Widget build(BuildContext context) {
     final async = ref.watch(equipmentsProvider(null));
     // On web the module frame already shows "Equipment List" in the top bar,
-    // so skip the in-page green AppBar + duplicate title block.
+    // so skip the in-page green AppBar + outer card wrapper.
     return Scaffold(
       backgroundColor: kIsWeb ? const Color(0xFFF7F9F6) : Colors.white,
       appBar: kIsWeb
@@ -91,14 +91,16 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
           Expanded(
             child: async.when(
               loading: () => const Center(
-                  child: CircularProgressIndicator(color: _green),),
+                child: CircularProgressIndicator(color: _green),
+              ),
               error: (e, _) => Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('Could not load equipment: $e'),
                     ElevatedButton(
-                      onPressed: () => ref.invalidate(equipmentsProvider(null)),
+                      onPressed: () =>
+                          ref.invalidate(equipmentsProvider(null)),
                       child: const Text('Retry'),
                     ),
                   ],
@@ -107,14 +109,26 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
               data: (items) {
                 final visible = _filtered(items);
                 if (visible.isEmpty) {
-                  return Center(child: Text(AppLocalizations.of(context)?.noEquipmentFound ?? 'No equipment found.'));
+                  return Center(
+                    child: Text(
+                      AppLocalizations.of(context)?.noEquipmentFound ??
+                          'No equipment found.',
+                    ),
+                  );
                 }
                 if (kIsWeb) {
                   return RefreshIndicator(
                     onRefresh: () =>
                         ref.refresh(equipmentsProvider(null).future),
-                    child: ListView.builder(
+                    child: GridView.builder(
                       padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        crossAxisSpacing: 14,
+                        mainAxisSpacing: 14,
+                        mainAxisExtent: 210,
+                      ),
                       itemCount: visible.length,
                       itemBuilder: (context, index) =>
                           _webCard(visible[index]),
@@ -170,15 +184,16 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
           onChanged: (v) => setState(() => _query = v),
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15),
           decoration: InputDecoration(
-            hintText: AppLocalizations.of(context)?.searchEquipment ?? 'Search by name, serial number, location...',
+            hintText: AppLocalizations.of(context)?.searchEquipment ??
+                'Search by name, serial number, location...',
             hintStyle: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 15,
-              color: const Color(0xFF9B9B9B),
+              color: Color(0xFF9B9B9B),
             ),
             prefixIcon: const Padding(
-              padding: const EdgeInsets.only(left: 16, right: 12),
-              child: const Icon(Icons.search, color: const Color(0xFF6B6B6B), size: 22),
+              padding: EdgeInsets.only(left: 16, right: 12),
+              child: Icon(Icons.search, color: Color(0xFF6B6B6B), size: 22),
             ),
             prefixIconConstraints: const BoxConstraints(minWidth: 50),
             border: InputBorder.none,
@@ -222,179 +237,115 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
         onTap: () => _openEquipmentDetails(e),
         borderRadius: BorderRadius.circular(16),
         child: Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _webLine),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _webLine),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 460,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _green.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(Icons.precision_manufacturing,
-                          color: _green, size: 22,),
-                    ),
-                    const SizedBox(width: 14),
-                    IntrinsicWidth(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            displayName,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: 'Montserrat',
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF14201A),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 3,),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFE8F5E9),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  'ID: ${e.id}',
-                                  style: const TextStyle(
-                                    fontFamily: 'Montserrat',
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF106220),
-                                  ),
-                                ),
-                              ),
-                              if (e.status != EquipmentCondition.operational)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3,),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFDECEA),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    e.status.label,
-                                    style: const TextStyle(
-                                      fontFamily: 'Montserrat',
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFFD32F2F),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          if ((e.make ?? '').isNotEmpty || (e.model ?? '').isNotEmpty)
-                            _detailLine('Model / Mfr',
-                                [if ((e.make ?? '').isNotEmpty) e.make!, if ((e.model ?? '').isNotEmpty) e.model!].join(' - '),),
-                          _detailLine('Serial No.', serial.isEmpty ? '—' : serial),
-                          if (company.isNotEmpty) _detailLine('Company', company),
-                          if (branch.isNotEmpty) _detailLine('Branch', branch),
-                          if ((e.type ?? '').isNotEmpty) _detailLine('Type', e.type!),
-                        ],
-                      ),
-                    ),
-                  ],
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: _green.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.precision_manufacturing,
+                  color: _green,
+                  size: 22,
                 ),
               ),
-            ),
-            const SizedBox(width: 18),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(
-                    left: BorderSide(color: Color(0xFFE2E8E3)),
-                  ),
-                  borderRadius: BorderRadius.only(
-                    topRight: Radius.circular(16),
-                    bottomRight: Radius.circular(16),
-                  ),
-                ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Created By: ${(e.createdByName ?? '').trim().isEmpty ? '—' : e.createdByName!.trim()}',
+                      displayName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontFamily: 'Montserrat',
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF106220),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF14201A),
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE8F5E9),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'ID: ${e.id}',
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF106220),
+                            ),
+                          ),
+                        ),
+                        if (e.status != EquipmentCondition.operational)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFDECEA),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              e.status.label,
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFD32F2F),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                     const SizedBox(height: 8),
-                    if ((e.location ?? '').isNotEmpty) ...[
-                      const Text(
-                        'Location / Address',
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF106220),
-                        ),
+                    if ((e.make ?? '').isNotEmpty || (e.model ?? '').isNotEmpty)
+                      _detailLine(
+                        'Model / Mfr',
+                        [
+                          if ((e.make ?? '').isNotEmpty) e.make!,
+                          if ((e.model ?? '').isNotEmpty) e.model!,
+                        ].join(' - '),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        e.location!,
-                        softWrap: true,
-                        style: const TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFF14201A),
-                          height: 1.4,
-                        ),
-                      ),
-                    ] else
-                      const Text(
-                        'Location / Address: —',
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFF6B6B6B),
-                        ),
-                      ),
+                    _detailLine('Serial No.', serial.isEmpty ? '—' : serial),
+                    if (company.isNotEmpty) _detailLine('Company', company),
+                    if (branch.isNotEmpty) _detailLine('Branch', branch),
+                    if ((e.type ?? '').isNotEmpty) _detailLine('Type', e.type!),
                   ],
                 ),
               ),
-            ),
-          ],
-        ),
-      ),
+            ],
+          ),
         ),
       ),
     );
@@ -407,7 +358,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 110,
+            width: 88,
             child: Text(
               label,
               style: const TextStyle(
@@ -422,6 +373,8 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
             child: Text(
               value,
               softWrap: true,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 12,

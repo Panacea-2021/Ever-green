@@ -83,8 +83,8 @@ void main() {
       );
     });
 
-    test('Client (POC) can view their AMCs but not renewals or users', () {
-      expect(Permissions.canAccessRoute(UserRole.client, Routes.amcs), isTrue);
+    test('Client (POC) cannot view Company List, renewals, or users', () {
+      expect(Permissions.canAccessRoute(UserRole.client, Routes.amcs), isFalse);
       expect(
         Permissions.canAccessRoute(UserRole.client, Routes.amcRenewals),
         isFalse,

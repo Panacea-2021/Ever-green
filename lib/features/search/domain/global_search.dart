@@ -17,7 +17,10 @@ enum SearchTab {
 /// Tabs [role] may see: each tab's results open a screen the role is allowed
 /// to reach, and its data comes from an endpoint the backend serves to it.
 List<SearchTab> searchTabsFor(UserRole role) => [
-      if (Permissions.canAccessRoute(role, Routes.amcs)) SearchTab.companies,
+      // Client / Company Manager already have Company's List — hide Companies
+      // from Search so they only browse Equipments and Tasks here.
+      if (Permissions.canAccessRoute(role, Routes.amcs) && !role.isClientSide)
+        SearchTab.companies,
       SearchTab.equipments,
       SearchTab.tasks,
       // `getAllUser` lists service engineers only for admins and senior
