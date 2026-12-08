@@ -189,8 +189,7 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
     if (location != _location) {
       if (_skipNextHistoryUpdate) {
         _skipNextHistoryUpdate = false;
-      } else if (_isModuleLocation(_location) &&
-          _isModuleLocation(location)) {
+      } else if (_isModuleLocation(_location) && _isModuleLocation(location)) {
         _locationHistory.add(_location);
       } else if (!_isModuleLocation(location)) {
         _locationHistory.clear();
@@ -297,9 +296,10 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
 
     final role = ref.watch(currentUserRoleProvider);
     final currentLocation = _currentLocation();
-    final webDesigned = WebModuleFrame._webDesignedPaths.contains(currentLocation) ||
-        currentLocation.startsWith('${Routes.companyDetails}/') ||
-        WebModuleFrame._webDesignedPaths.contains(_location);
+    final webDesigned =
+        WebModuleFrame._webDesignedPaths.contains(currentLocation) ||
+            currentLocation.startsWith('${Routes.companyDetails}/') ||
+            WebModuleFrame._webDesignedPaths.contains(_location);
     final bannered = WebModuleFrame._bannerPaths
         .any((p) => _location == p || _location.startsWith('$p/'));
     final title = _titleFor(role);
@@ -328,9 +328,10 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
                   onBack: _goBack,
                   // Technician main pages drop the redundant header back
                   // arrow; other roles and detail/workflow pages keep it.
-                  showBackButton: !onTechnicianMainPage &&
-                      _location != Routes.webDashboard,
+                  showBackButton:
+                      !onTechnicianMainPage && _location != Routes.webDashboard,
                   showUserInfo: _location == Routes.webDashboard,
+                  location: _location,
                 ),
                 Expanded(
                   child: LayoutBuilder(
@@ -605,6 +606,7 @@ class _WebTopBar extends ConsumerWidget {
     required this.onBack,
     required this.showBackButton,
     this.showUserInfo = true,
+    this.location = '',
   });
 
   final String title;
@@ -612,6 +614,7 @@ class _WebTopBar extends ConsumerWidget {
   final VoidCallback onBack;
   final bool showBackButton;
   final bool showUserInfo;
+  final String location;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -619,7 +622,11 @@ class _WebTopBar extends ConsumerWidget {
     final userName = user?.name ?? '';
     final unreadCount =
         ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
-    final headerActions = ref.watch(webHeaderActionsProvider).actions;
+    final onAddUser =
+        location == Routes.addUser || location.startsWith('${Routes.addUser}/');
+    final headerActions = onAddUser
+        ? const <WebHeaderAction>[]
+        : ref.watch(webHeaderActionsProvider).actions;
 
     final compact = MediaQuery.sizeOf(context).width < 600;
 

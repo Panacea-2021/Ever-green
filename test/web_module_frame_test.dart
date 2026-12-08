@@ -10,6 +10,7 @@ import 'package:evergreen/features/tasks/domain/models/task_item.dart';
 import 'package:evergreen/features/tasks/presentation/screens/task_board_screen.dart'
     show TaskBoardScope;
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
+import 'package:evergreen/web/widgets/web_header_actions.dart';
 import 'package:evergreen/web/widgets/web_module_frame.dart';
 import 'package:evergreen/web/screens/web_task_board_screen.dart';
 import 'package:flutter/material.dart';
@@ -243,5 +244,65 @@ void main() {
       find.byKey(const ValueKey('web-module-back-button')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('Add User suppresses list-page header actions', (tester) async {
+    late GoRouter router;
+    late ProviderContainer container;
+
+    Future<void> mount(String initialLocation) async {
+      router = GoRouter(
+        initialLocation: initialLocation,
+        routes: [
+          GoRoute(
+            path: Routes.tasks,
+            builder: (_, __) => const Scaffold(body: Text('Tasks')),
+          ),
+          GoRoute(
+            path: Routes.addUser,
+            builder: (_, __) => const Scaffold(body: Text('Add User')),
+          ),
+        ],
+      );
+      container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_PendingAuthRepository()),
+          authStateProvider.overrideWith(
+            (ref) => _AuthenticatedStateNotifier(ref),
+          ),
+          unreadNotificationsCountProvider.overrideWith((ref) async => 0),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            routerConfig: router,
+            builder: (context, child) => WebModuleFrame(
+              router: router,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      container.read(webHeaderActionsProvider).setActions([
+        WebHeaderAction(label: 'Add', onPressed: () {}),
+      ]);
+      await tester.pumpAndSettle();
+    }
+
+    await mount(Routes.tasks);
+    expect(find.text('Add'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    router.dispose();
+    container.dispose();
+
+    await mount(Routes.addUser);
+    expect(find.text('Add'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    router.dispose();
+    container.dispose();
   });
 }
