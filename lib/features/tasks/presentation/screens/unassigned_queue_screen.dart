@@ -20,8 +20,8 @@ import '../widgets/task_workflow.dart';
 /// - "Unassigned": every open ticket.
 /// - "Awaiting": open with no Service Engineer for 15+ minutes.
 /// - "Assigned": every unclosed ticket with a Service Engineer.
-/// - "Escalation": unclosed and escalated, or the status hasn't moved for
-///   24 hours.
+/// - "Escalation": unclosed and escalated, or open/hold/in progress with no
+///   status move for 6 hours.
 /// Tapping a card opens the ticket's details.
 class UnassignedQueueScreen extends ConsumerStatefulWidget {
   const UnassignedQueueScreen({super.key});
@@ -103,11 +103,11 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                     ),
                   if (_tab == QueueTab.awaiting && awaitingCount > 0)
                     _overdueBanner(
-                      '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no Service Engineer for over ${TaskItem.unassignedWaitMinutes} min — assign now',
+                      '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no status change for ${TaskItem.staleStatusHours}h+',
                     ),
                   if (_tab == QueueTab.escalation && escalationCount > 0)
                     _overdueBanner(
-                      '$escalationCount ticket${escalationCount == 1 ? '' : 's'} escalated or stuck in the same status for ${TaskItem.staleStatusHours}h+',
+                      '$escalationCount escalated ticket${escalationCount == 1 ? '' : 's'}',
                     ),
                   _tabs(tabs),
                   const SizedBox(height: 16),
@@ -224,14 +224,14 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
                   child: _webOverdueBanner(
-                    '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no Service Engineer for over ${TaskItem.unassignedWaitMinutes} min — assign now',
+                    '$awaitingCount ticket${awaitingCount == 1 ? '' : 's'} with no status change for ${TaskItem.staleStatusHours}h+',
                   ),
                 ),
               if (_tab == QueueTab.escalation && escalationCount > 0)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
                   child: _webOverdueBanner(
-                    '$escalationCount ticket${escalationCount == 1 ? '' : 's'} escalated or stuck in the same status for ${TaskItem.staleStatusHours}h+',
+                    '$escalationCount escalated ticket${escalationCount == 1 ? '' : 's'}',
                   ),
                 ),
               Padding(
@@ -559,8 +559,8 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                 if (t.escalated)
                   _tag(
                     'Escalated',
-                    const Color(0xFFFFF4E5),
-                    const Color(0xFFE08600),
+                    const Color(0xFFFDE8E8),
+                    const Color(0xFFD32F2F),
                   ),
                 if (t.clientName.isNotEmpty)
                   _tag(
@@ -586,15 +586,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                   () => _assignSheet(t),
                 )
               else
-                Row(
-                  children: [
-                    Expanded(
-                      child: _primaryButton('Reassign', () => _assignSheet(t)),
-                    ),
-                    const SizedBox(width: 10),
-                    _outlineButton('Unassign', () => _unassign(t)),
-                  ],
-                ),
+                _primaryButton('Reassign', () => _assignSheet(t)),
             ],
           ],
         ),
@@ -610,7 +602,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
         final cols =
             availableWidth >= 1000 ? 3 : (availableWidth >= 640 ? 2 : 1);
         final cardWidth = (availableWidth - gap * (cols - 1)) / cols;
-        final cardHeight = cardWidth < 380 ? 330.0 : 290.0;
+        final cardHeight = cardWidth < 380 ? 360.0 : 330.0;
         return GridView.builder(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(28, 0, 28, 36),
@@ -780,7 +772,11 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                         if (t.isIndividual)
                           _tag('Individual', const Color(0xFFEBF0EA), _green),
                         if (t.escalated)
-                          _tag('Escalated', const Color(0xFFFDE8E8), red),
+                          _tag(
+                            'Escalated',
+                            const Color(0xFFFDE8E8),
+                            red,
+                          ),
                         if (t.clientName.isNotEmpty)
                           _tag(
                             'Raised by ${t.clientName}',
@@ -821,16 +817,13 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                                 () => _assignSheet(t),
                               ),
                             )
-                          else ...[
+                          else
                             Expanded(
                               child: _primaryButton(
                                 'Reassign',
                                 () => _assignSheet(t),
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            _outlineButton('Unassign', () => _unassign(t)),
-                          ],
                           const SizedBox(width: 8),
                           _TicketActionsMenu(
                             task: t,
@@ -861,15 +854,14 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     final Color color;
     switch (_tab) {
       case QueueTab.awaiting:
-        icon = Icons.person_off_outlined;
-        text = 'No Service Engineer for '
-            '${_span(Duration(minutes: t.unassignedMinutes(now)))}';
+        icon = Icons.hourglass_bottom_rounded;
+        text =
+            '${_statusLabel(t)} for ${_span(t.statusAge(now))} with no change';
         color = red;
       case QueueTab.escalation:
         icon = Icons.trending_up;
-        text = t.isStatusStale(now)
-            ? '${_statusLabel(t)} for ${_span(t.statusAge(now))} with no change'
-            : 'Escalated${(t.escalationReason ?? '').isEmpty ? '' : ' • ${t.escalationReason}'}';
+        text =
+            'Escalated${(t.escalationReason ?? '').isEmpty ? '' : ' • ${t.escalationReason}'}';
         color = red;
       case QueueTab.unassigned:
       case QueueTab.assigned:
@@ -921,34 +913,6 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
           ),
         ),
       ),
-    );
-  }
-
-  Widget _outlineButton(String label, VoidCallback onTap) {
-    return IntrinsicWidth(
-      child: SizedBox(
-        height: 42,
-        child: OutlinedButton(
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          side: const BorderSide(color: Color(0xFFD32F2F), width: 1.5),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFFD32F2F),
-          ),
-        ),
-      ),
-    ),
     );
   }
 
@@ -1230,14 +1194,6 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     );
   }
 
-  void _unassign(TaskItem t) {
-    runTaskAction(
-      context,
-      () => ref.read(taskActionsProvider).unassign(t),
-      success: '${t.title} returned to the unassigned queue',
-    );
-  }
-
   Widget _error(Object? error) {
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -1354,7 +1310,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
           Text(
             switch (_tab) {
               QueueTab.unassigned => 'No open tickets',
-              QueueTab.awaiting => 'Nothing awaiting assignment',
+              QueueTab.awaiting => 'Nothing awaiting status update',
               QueueTab.assigned => 'No assigned tickets',
               QueueTab.escalation => 'No escalations',
             },
@@ -1370,11 +1326,10 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
             switch (_tab) {
               QueueTab.unassigned => 'Every ticket has been picked up.',
               QueueTab.awaiting =>
-                'No ticket has waited ${TaskItem.unassignedWaitMinutes} min for an engineer.',
+                'Every ticket moved status in the last ${TaskItem.staleStatusHours}h.',
               QueueTab.assigned =>
                 'No Service Engineer is working a ticket right now.',
-              QueueTab.escalation =>
-                'Every ticket moved status in the last ${TaskItem.staleStatusHours}h.',
+              QueueTab.escalation => 'No tickets have been escalated.',
             },
             style: const TextStyle(
               fontFamily: 'Montserrat',
@@ -1452,9 +1407,14 @@ class _TicketActionsMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
     final actions = taskButtonsFor(task, user);
-    // Filter out serviceReport since we'll show it separately
-    final menuActions =
-        actions.where((b) => b.action != TaskAction.serviceReport).toList();
+    // Filter out serviceReport (shown separately) and unassign
+    final menuActions = actions
+        .where(
+          (b) =>
+              b.action != TaskAction.serviceReport &&
+              b.action != TaskAction.unassign,
+        )
+        .toList();
 
     // Delete is only allowed for Super Admin / Manager AND only for Open tasks
     // Tasks in Hold, In Progress, Completed, or Closed cannot be deleted

@@ -514,7 +514,7 @@ class TaskItem {
 
   /// Hours a ticket may keep the same status before it shows in the queue's
   /// "Escalation" tab.
-  static const int staleStatusHours = 24;
+  static const int staleStatusHours = 6;
 
   /// Backend `closed`: the only state that never needs another move.
   bool get isFinal => serviceStatus == ServiceStatus.closed;
@@ -542,9 +542,13 @@ class TaskItem {
     return d.isNegative ? Duration.zero : d;
   }
 
-  /// Not closed and the status hasn't moved for [staleStatusHours].
-  bool isStatusStale([DateTime? now]) =>
-      !isFinal && statusAge(now).inHours >= staleStatusHours;
+  /// Open / hold / in progress with no status move for [staleStatusHours].
+  bool isStatusStale([DateTime? now]) {
+    final active = serviceStatus == ServiceStatus.open ||
+        serviceStatus == ServiceStatus.hold ||
+        serviceStatus == ServiceStatus.inProgress;
+    return active && statusAge(now).inHours >= staleStatusHours;
+  }
 
   /// Minutes an open ticket has had no Service Engineer (0 otherwise).
   int unassignedMinutes([DateTime? now]) {
@@ -555,17 +559,16 @@ class TaskItem {
 
   /// Ticket queue membership:
   /// - unassigned: open tickets with no Service Engineer assigned;
-  /// - awaiting: open with no engineer for [unassignedWaitMinutes] or more;
+  /// - awaiting: open / hold / in progress with no status move for
+  ///   [staleStatusHours] (6h);
   /// - assigned: any ticket with an engineer that isn't closed;
-  /// - escalation: not closed, and escalated or [isStatusStale].
+  /// - escalation: not closed and manually escalated.
   bool inQueueTab(QueueTab tab, [DateTime? now]) {
     switch (tab) {
       case QueueTab.unassigned:
         return serviceStatus == ServiceStatus.open && !hasAssignee;
       case QueueTab.awaiting:
-        return serviceStatus == ServiceStatus.open &&
-            !hasAssignee &&
-            unassignedMinutes(now) >= unassignedWaitMinutes;
+        return isStatusStale(now);
       case QueueTab.assigned:
         return hasAssignee && !isFinal;
       case QueueTab.escalation:
