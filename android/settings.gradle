@@ -32,3 +32,32 @@ plugins {
 }
 
 include ":app"
+
+// ---------------------------------------------------------------------------
+// Default Dart defines for Android builds.
+//
+// A release APK has to talk to a public HTTPS backend. Without a define the
+// app falls back to the production URL, whose database is currently broken
+// (HTTP 500 on /auth/signIn), so login fails with
+// "Server is temporarily unavailable".
+//
+// The values live in dart_defines/staging.json and are applied only when the
+// build does not pass its own --dart-define / --dart-define-from-file, so an
+// explicit define always wins.
+// ---------------------------------------------------------------------------
+def defaultDefinesFile = new File(settingsDir, "../dart_defines/staging.json")
+
+gradle.beforeProject { project ->
+    def provided = gradle.startParameter.projectProperties["dart-defines"]
+    if (provided != null && !provided.toString().isEmpty()) {
+        return
+    }
+    if (!defaultDefinesFile.isFile()) {
+        return
+    }
+    def defines = new groovy.json.JsonSlurper().parse(defaultDefinesFile)
+    def encoded = defines.collect { key, value ->
+        "${key}=${value}".toString().getBytes("UTF-8").encodeBase64().toString()
+    }.join(",")
+    project.ext.set("dart-defines", encoded)
+}
