@@ -1659,14 +1659,18 @@ class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 720;
+    final mediaSize = MediaQuery.sizeOf(context);
+    final wide = mediaSize.width >= 720;
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
+        constraints: BoxConstraints(
+          maxWidth: 740,
+          maxHeight: mediaSize.height * 0.94,
+        ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1688,10 +1692,11 @@ class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close_rounded),
                     tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 2),
               Text(
                 'Tap a calendar header year to jump by year. Use From / To to choose which date you are setting.',
                 style: TextStyle(
@@ -1700,7 +1705,7 @@ class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
                   color: Colors.black.withValues(alpha: 0.5),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -1710,7 +1715,7 @@ class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
                       onTap: () => setState(() => _editingStart = true),
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: _FromToDateField(
                       label: 'To',
@@ -1720,7 +1725,7 @@ class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
                 _editingStart ? 'Selecting start date' : 'Selecting end date',
                 style: TextStyle(
@@ -1731,48 +1736,76 @@ class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.55,
-                ),
-                child: SingleChildScrollView(
-                  child: wide
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: _calendar(true)),
-                            const SizedBox(width: 12),
-                            Expanded(child: _calendar(false)),
-                          ],
-                        )
-                      : Column(
+              Flexible(
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _calendar(true, compact: true)),
+                          const SizedBox(width: 12),
+                          Expanded(child: _calendar(false, compact: true)),
+                        ],
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
                           children: [
                             _calendar(true),
                             const SizedBox(height: 12),
                             _calendar(false),
                           ],
                         ),
-                ),
+                      ),
               ),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF1C2B20),
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancel'),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 12),
                   FilledButton(
                     style: FilledButton.styleFrom(
                       backgroundColor: _green,
                       foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                     onPressed: () => Navigator.pop(
                       context,
                       DateTimeRange(start: _start, end: _end),
                     ),
-                    child: const Text('Apply'),
+                    child: const Text(
+                      'Apply',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -1783,12 +1816,33 @@ class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
     );
   }
 
-  Widget _calendar(bool forStart) {
+  Widget _calendar(bool forStart, {bool compact = false}) {
     final selected = forStart ? _start : _end;
     final active = _editingStart == forStart;
+    final picker = Theme(
+      data: Theme.of(context).copyWith(
+        colorScheme: const ColorScheme.light(
+          primary: _green,
+          onPrimary: Colors.white,
+          onSurface: Color(0xFF1C2B20),
+        ),
+      ),
+      child: CalendarDatePicker(
+        key: ValueKey('${forStart}_${selected.year}_${selected.month}'),
+        initialDate: selected,
+        firstDate: _first,
+        lastDate: _last,
+        currentDate: DateTime.now(),
+        onDateChanged: (d) {
+          setState(() => _editingStart = forStart);
+          _onPicked(d);
+        },
+      ),
+    );
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 160),
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
       decoration: BoxDecoration(
         color: const Color(0xFFF7FAF7),
         borderRadius: BorderRadius.circular(14),
@@ -1798,6 +1852,7 @@ class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
         ),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             forStart ? 'From calendar' : 'To calendar',
@@ -1808,26 +1863,23 @@ class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
               color: active ? _green : Colors.black54,
             ),
           ),
-          Theme(
-            data: Theme.of(context).copyWith(
-              colorScheme: const ColorScheme.light(
-                primary: _green,
-                onPrimary: Colors.white,
-                onSurface: Color(0xFF1C2B20),
+          if (compact)
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: 312,
+                  height: 300,
+                  child: picker,
+                ),
               ),
+            )
+          else
+            SizedBox(
+              height: 300,
+              child: picker,
             ),
-            child: CalendarDatePicker(
-              key: ValueKey('${forStart}_${selected.year}_${selected.month}'),
-              initialDate: selected,
-              firstDate: _first,
-              lastDate: _last,
-              currentDate: DateTime.now(),
-              onDateChanged: (d) {
-                setState(() => _editingStart = forStart);
-                _onPicked(d);
-              },
-            ),
-          ),
         ],
       ),
     );
