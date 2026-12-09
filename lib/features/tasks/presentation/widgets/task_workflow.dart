@@ -133,50 +133,66 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
     }
   }
 
-  final rates = role.isClientSide &&
+  final isOwnClientTask =
+      t.clientId != null && t.clientId == user?.backendId;
+  final rates = (role == UserRole.clientAdmin ||
+          (role == UserRole.client && isOwnClientTask)) &&
       t.approval == ApprovalState.completed &&
       t.rating == null;
   if (rates) add(TaskAction.rate, TaskButtonKind.filled);
 
-  // "Confirm Work" action for Super Admin, Manager, or Client Admin
-  // when task is in "completed" state (work done, awaiting confirmation)
-  if (canConfirmWork(t, role)) {
+  // "Confirm Work" action for Super Admin, Manager, Client Admin, or the POC
+  // who created the task (own company only) when task is in "completed" state.
+  if (canConfirmWork(t, role, userId: user?.backendId)) {
     add(TaskAction.confirmWork, TaskButtonKind.filled);
   }
 
-  if (canFinishTask(t, role)) {
+  if (canFinishTask(t, role, userId: user?.backendId)) {
     if (t.serviceStatus != ServiceStatus.completed) {
       add(TaskAction.markCompleted);
     }
     // Confirm & Rate already closes the ticket for client-side roles.
     // Also skip closeTask if confirmWork is available (they serve same purpose)
-    if (!rates && !canConfirmWork(t, role)) add(TaskAction.closeTask, TaskButtonKind.filled);
+    if (!rates && !canConfirmWork(t, role, userId: user?.backendId)) {
+      add(TaskAction.closeTask, TaskButtonKind.filled);
+    }
   }
 
   return buttons;
 }
 
-/// Super Admin, Manager, or Client Admin can confirm work when a task is
-/// in the "completed" state (work done by technician, awaiting confirmation).
-/// This moves the task from completed -> closed/confirmed.
-bool canConfirmWork(TaskItem t, UserRole role) {
+/// Super Admin, Manager, Client Admin, or the POC who created the task can
+/// confirm work when a task is in the "completed" state (work done by
+/// technician, awaiting confirmation). Moves the task from completed -> closed.
+bool canConfirmWork(TaskItem t, UserRole role, {int? userId}) {
   // Only available when task is in "completed" state (work done, awaiting confirmation)
   if (t.serviceStatus != ServiceStatus.completed) return false;
-  // Only Super Admin, Manager, or Client Admin can confirm
-  return role == UserRole.superAdmin ||
+  if (role == UserRole.superAdmin ||
       role == UserRole.manager ||
-      role == UserRole.clientAdmin;
+      role == UserRole.clientAdmin) {
+    return true;
+  }
+  if (role == UserRole.client) {
+    return userId != null && t.clientId != null && t.clientId == userId;
+  }
+  return false;
 }
 
-/// Super Admin, Manager, POC and Client Admin may mark a ticket completed or
-/// close it once an engineer is assigned (the backend limits client-side
-/// roles to their own company).
-bool canFinishTask(TaskItem t, UserRole role) =>
-    (role == UserRole.superAdmin ||
-        role == UserRole.manager ||
-        role.isClientSide) &&
-    t.hasAssignee &&
-    t.serviceStatus != ServiceStatus.closed;
+/// Super Admin, Manager, Client Admin, and the POC who created the task may
+/// mark a ticket completed or close it once an engineer is assigned (the
+/// backend also limits client-side roles to their own company).
+bool canFinishTask(TaskItem t, UserRole role, {int? userId}) {
+  if (!t.hasAssignee || t.serviceStatus == ServiceStatus.closed) return false;
+  if (role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin) {
+    return true;
+  }
+  if (role == UserRole.client) {
+    return userId != null && t.clientId != null && t.clientId == userId;
+  }
+  return false;
+}
 
 /// Asks to confirm marking [t] completed ([closing] false) or closing it,
 /// with an optional note for the timeline. Null when cancelled.

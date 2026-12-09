@@ -318,7 +318,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.createIndividualTask,
         name: 'createIndividualTask',
-        builder: (context, state) => const CreateIndividualTaskScreen(),
+        builder: (context, state) {
+          final e = state.extra;
+          return CreateIndividualTaskScreen(
+            initialData: e is Map ? Map<String, dynamic>.from(e) : null,
+          );
+        },
       ),
       GoRoute(
         path: Routes.createAmc,

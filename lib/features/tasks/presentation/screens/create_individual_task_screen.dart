@@ -16,9 +16,16 @@ import '../widgets/task_workflow.dart';
 /// Raise a ticket for a person rather than a company's equipment
 /// (`user/createTask` without `equipment_link`). Super Admin / Manager only.
 class CreateIndividualTaskScreen extends ConsumerStatefulWidget {
-  const CreateIndividualTaskScreen({super.key, this.isEdit = false});
+  const CreateIndividualTaskScreen({
+    super.key,
+    this.isEdit = false,
+    this.initialData,
+  });
 
   final bool isEdit;
+
+  /// Optional prefill values (e.g. when launched from an Enquiry row).
+  final Map<String, dynamic>? initialData;
 
   @override
   ConsumerState<CreateIndividualTaskScreen> createState() =>
@@ -37,6 +44,24 @@ class _CreateIndividualTaskScreenState
   final _addressController = TextEditingController();
   int? _issueTypeId;
   TaskPriority? _priority;
+
+  @override
+  void initState() {
+    super.initState();
+    final data = widget.initialData;
+    if (data != null) {
+      final name = '${data['contactName'] ?? ''}'.trim();
+      final phone = '${data['contactPhone'] ?? ''}'.trim();
+      final address = '${data['address'] ?? ''}'.trim();
+      final title = '${data['title'] ?? ''}'.trim();
+      final description = '${data['description'] ?? ''}'.trim();
+      if (name.isNotEmpty) _nameController.text = name;
+      if (phone.isNotEmpty) _phoneController.text = phone;
+      if (address.isNotEmpty) _addressController.text = address;
+      if (title.isNotEmpty) _titleController.text = title;
+      if (description.isNotEmpty) _descriptionController.text = description;
+    }
+  }
 
   // Persistent keys so the dropdown overlay always anchors to THIS field's
   // render box (a GlobalKey created inside build() changes identity on every

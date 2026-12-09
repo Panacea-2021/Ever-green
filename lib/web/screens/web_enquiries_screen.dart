@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/auth/permissions.dart';
 import '../../core/router/routes.dart';
 import '../../features/enquiries/data/enquiries_repository.dart';
 import '../../features/enquiries/domain/enquiry.dart';
 import '../../shared/providers/auth_state_provider.dart';
+import '../widgets/enquiry_bulk_upload_dialog.dart';
+import '../widgets/web_header_actions.dart';
 
 /// Web-only Enquiries page: lists customer repair enquiries from the backend.
 class WebEnquiriesScreen extends ConsumerStatefulWidget {
@@ -15,7 +18,8 @@ class WebEnquiriesScreen extends ConsumerStatefulWidget {
   ConsumerState<WebEnquiriesScreen> createState() => _WebEnquiriesScreenState();
 }
 
-class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen> {
+class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen>
+    with WebHeaderActionsMixin {
   final TextEditingController _searchController = TextEditingController();
   String _search = '';
   EnquiryStatus? _statusFilter;
@@ -62,12 +66,27 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen> {
     }).toList();
   }
 
+  Future<void> _openBulkUpload() async {
+    final uploaded = await showEnquiryBulkUploadDialog(context);
+    if (uploaded == true && mounted) {
+      setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(currentUserRoleProvider);
     if (!Permissions.canViewReports(role)) {
+      setHeaderActions(const []);
       return const Center(child: Text('Access denied'));
     }
+    setHeaderActions([
+      WebHeaderAction(
+        label: 'Bulk Upload',
+        icon: Icons.cloud_upload_outlined,
+        onPressed: _openBulkUpload,
+      ),
+    ]);
 
     return Padding(
       padding: const EdgeInsets.all(24),
@@ -301,6 +320,33 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen> {
     final match2 = regex2.firstMatch(equipment);
     if (match2 != null) return match2.group(1)?.trim() ?? equipment;
     return equipment;
+  }
+
+  void _openCreateIndividualTask(Enquiry e) {
+    final titleParts = <String>[
+      if ((e.equipment ?? '').trim().isNotEmpty) e.equipment!.trim(),
+      if ((e.service ?? '').trim().isNotEmpty) e.service!.trim(),
+    ];
+    final title = titleParts.isNotEmpty
+        ? titleParts.join(' - ')
+        : (e.requestType ?? '').trim();
+    final descParts = <String>[
+      if ((e.problemDescription ?? '').trim().isNotEmpty)
+        e.problemDescription!.trim(),
+      if ((e.equipment ?? '').trim().isNotEmpty)
+        'Equipment: ${e.equipment!.trim()}',
+      if ((e.email ?? '').trim().isNotEmpty) 'Email: ${e.email!.trim()}',
+      if (e.tokenId.trim().isNotEmpty) 'Enquiry Token: #${e.tokenId.trim()}',
+    ];
+    context.go(
+      Routes.createIndividualTask,
+      extra: <String, dynamic>{
+        'contactName': e.customerName.trim(),
+        'contactPhone': e.phone.trim(),
+        'title': title,
+        'description': descParts.join('\n'),
+      },
+    );
   }
 
   void _showDetails(Enquiry e) {
