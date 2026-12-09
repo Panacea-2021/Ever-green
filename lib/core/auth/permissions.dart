@@ -95,6 +95,10 @@ class Permissions {
   static bool canAccessRoute(UserRole role, String path) {
     // The announcements inbox is a web-only module.
     if (path.startsWith(Routes.announcements)) return kIsWeb;
+    // EG Manager can open My Tasks on web.
+    if (kIsWeb && role == UserRole.manager && path.startsWith(Routes.myTasks)) {
+      return true;
+    }
     if (role == UserRole.superAdmin) return true;
     if (_common.any((r) => path.startsWith(r))) return true;
     final allowed = _roleRoutes[role] ?? const [];

@@ -178,9 +178,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       ]);
     }
 
-    final isSuperAdmin =
-        ref.watch(currentUserRoleProvider) == UserRole.superAdmin;
-
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
@@ -231,12 +228,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                 ],
               ),
             ),
-            if (kIsWeb && !widget.isEdit && !isSuperAdmin)
-              Positioned(
-                right: 24,
-                bottom: 24,
-                child: _buildWebAddButton(),
-              ),
           ],
         ),
       ),
@@ -431,19 +422,23 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               _buildDescriptionField(),
               const SizedBox(height: 20),
               _buildUploadBox(),
+              if (!widget.isEdit) ...[
+                const SizedBox(height: 20),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: _buildWebAddButton(),
+                ),
+              ],
             ],
           ),
           leftFlex: 3,
           rightFlex: 2,
         ),
-        if (ref.watch(currentUserRoleProvider) == UserRole.superAdmin &&
-            !widget.isEdit) ...[
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: _buildWebAddButton(),
-          ),
-        ],
+        if (kIsWeb &&
+            !widget.isEdit &&
+            (ref.watch(currentUserRoleProvider) == UserRole.superAdmin ||
+                ref.watch(currentUserRoleProvider) == UserRole.manager))
+          const SizedBox(height: 64),
       ],
     );
   }

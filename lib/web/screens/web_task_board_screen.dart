@@ -164,6 +164,10 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     if (widget.scope == TaskBoardScope.assignedToMe) {
       if (role.isTechnicianLevel) {
         scoped = all.where((t) => t.visibleToTechnician(user?.backendId ?? 0));
+      } else if (role == UserRole.manager) {
+        scoped = all.where(
+          (t) => t.clientId != null && t.clientId == user?.backendId,
+        );
       } else {
         scoped = all.where(
           (t) => t.ownerId != null && t.ownerId == user?.backendId,
@@ -406,8 +410,18 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
 
   /// Technicians keep Report on completed/confirmed rows, but the ⋮ overflow
   /// menu is hidden for those terminal statuses.
-  /// POC and Company Manager also hide the ⋮ overflow menu on the Confirmed tab.
+  /// POC and Company Manager hide the ⋮ overflow menu on the Confirmed tab,
+  /// and Super Admin hides it on the Task Board Confirmed tab.
   bool _showOverflowActions(TaskItem t, UserRole role) {
+    if (widget.scope == TaskBoardScope.raisedByMe &&
+        _filter == _BoardFilter.confirmed) {
+      return false;
+    }
+    if ((role == UserRole.superAdmin || role == UserRole.manager) &&
+        widget.scope == null &&
+        _filter == _BoardFilter.confirmed) {
+      return false;
+    }
     if (role.isClientSide && _filter == _BoardFilter.confirmed) {
       return false;
     }

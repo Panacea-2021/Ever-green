@@ -64,6 +64,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   ];
   static const List<String> _amcCategoryOptions = ['NC-AMC', 'C-AMC'];
   static const String _serviceTypeHint = 'AMC (AMC / Non-AMC / Regular)';
+  bool _serviceTypeSelected = false;
 
   /// Only AMC companies (including NC/C AMC) carry a contract date range.
   bool get _isAmc => _serviceType == CompanyServiceType.amc;
@@ -110,6 +111,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   void _setServiceType(String? value) {
     if (value == null) return;
     setState(() {
+      _serviceTypeSelected = true;
       switch (value) {
         case 'AMC':
           _serviceType = CompanyServiceType.amc;
@@ -150,6 +152,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     double offsetY = 56,
     bool categoryOnly = false,
     bool amcEntry = true,
+    bool plainAmcEntry = false,
   }) {
     late OverlayEntry entry;
     var amcExpanded = _isAmc;
@@ -205,6 +208,10 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 });
                 return;
               }
+              if (plainAmcEntry && value == 'AMC') {
+                _setServiceType('AMC');
+                return;
+              }
               _setClassification(value);
             }
 
@@ -233,6 +240,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           shrinkWrap: true,
                           padding: EdgeInsets.zero,
                           children: [
+                            if (!categoryOnly && plainAmcEntry)
+                              row(
+                                label: 'AMC',
+                                selected: _isAmc,
+                                onTap: () => pick('AMC'),
+                              ),
                             if (!categoryOnly && amcEntry) ...[
                               row(
                                 label: 'AMC',
@@ -1087,10 +1100,13 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         keyboardType: TextInputType.streetAddress,
       ),
       const SizedBox(height: 18),
-      _webPair(
-        _webServiceTypeField(),
-        _webAmcCategoryField(),
-      ),
+      if (!widget.isEdit && !_isAmc)
+        _webServiceTypeField()
+      else
+        _webPair(
+          _webServiceTypeField(),
+          _webAmcCategoryField(),
+        ),
       if (_isAmc) ...[
         const SizedBox(height: 18),
         _webPair(
@@ -1243,6 +1259,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                     link: link,
                     fieldWidth: box.size.width,
                     amcEntry: false,
+                    plainAmcEntry: !widget.isEdit,
                   );
                 },
                 child: Align(
@@ -1252,14 +1269,21 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                       style: _webValueStyle,
                       children: [
                         TextSpan(
-                          text: _isAmc && _amcType == null
+                          text: (!widget.isEdit && _isAmc) ||
+                                  (_isAmc && _amcType == null)
                               ? 'AMC'
                               : _classificationLabel,
-                          style: !widget.isEdit && _isAmc && _amcType == null
+                          style: !widget.isEdit &&
+                                  !_serviceTypeSelected &&
+                                  _isAmc &&
+                                  _amcType == null
                               ? _webHintStyle
                               : _webValueStyle,
                         ),
-                        if (_isAmc && _amcType == null)
+                        if (!widget.isEdit &&
+                            !_serviceTypeSelected &&
+                            _isAmc &&
+                            _amcType == null)
                           TextSpan(
                             text: ' (Non-AMC / Regular)',
                             style: _webHintStyle,
