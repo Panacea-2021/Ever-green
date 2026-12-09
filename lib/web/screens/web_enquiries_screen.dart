@@ -107,7 +107,7 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen>
     final uploaded = await showEnquiryBulkUploadDialog(context);
     if (uploaded == true && mounted) {
       setState(() {
-        _enquiriesFuture = _loadEnquiries();
+        _enquiriesFuture = _loadAll();
       });
     }
   }
