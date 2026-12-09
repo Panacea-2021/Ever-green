@@ -3,6 +3,8 @@ import 'package:evergreen/core/data/evergreen_repository.dart'
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
 import 'package:evergreen/features/tasks/data/task_provider.dart';
 import 'package:evergreen/features/tasks/domain/models/task_item.dart';
+import 'package:evergreen/features/tasks/presentation/screens/task_board_screen.dart'
+    show TaskBoardScope;
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:evergreen/web/screens/web_task_board_screen.dart';
 import 'package:flutter/material.dart';
@@ -20,15 +22,21 @@ class _RecordingTaskActions extends TaskActions {
   }
 }
 
-TaskItem _task({String assignee = '-'}) => TaskItem(
+TaskItem _task({
+  String assignee = '-',
+  String title = 'Pump repair',
+  int? acceptedById,
+}) =>
+    TaskItem(
       id: '1',
-      title: 'Pump repair',
+      title: title,
       equipment: 'Pump',
       companyName: 'Evergreen',
       ticketNo: 'T-1',
       status: TaskStatus.open,
       createdAt: DateTime(2026, 11, 13),
       assignee: assignee,
+      acceptedById: acceptedById,
     );
 
 const _viewer = User(
@@ -47,25 +55,61 @@ const _technician = User(
 
 Widget _board({
   required TaskItem task,
+  List<TaskItem>? tasks,
   required List<User> technicians,
   required ValueChanged<int> onAssigned,
+  UserRole role = UserRole.manager,
+  User viewer = _viewer,
+  TaskBoardScope? scope,
 }) {
   return ProviderScope(
     overrides: [
-      currentUserRoleProvider.overrideWithValue(UserRole.manager),
-      currentUserProvider.overrideWithValue(_viewer),
-      taskItemsProvider.overrideWithValue(AsyncData([task])),
+      currentUserRoleProvider.overrideWithValue(role),
+      currentUserProvider.overrideWithValue(viewer),
+      taskItemsProvider.overrideWithValue(AsyncData(tasks ?? [task])),
       techniciansProvider.overrideWith((ref) async => technicians),
       technicianStatsProvider.overrideWithValue(const <TechnicianStats>[]),
       taskActionsProvider.overrideWith(
         (ref) => _RecordingTaskActions(ref, onAssigned),
       ),
     ],
-    child: const MaterialApp(home: WebTaskBoardScreen()),
+    child: MaterialApp(home: WebTaskBoardScreen(scope: scope)),
   );
 }
 
 void main() {
+  testWidgets(
+      'technician My Tasks includes open unassigned work but hides other owners',
+      (tester) async {
+    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _board(
+        task: _task(),
+        tasks: [
+          _task(),
+          _task(
+            title: 'Other technician task',
+            assignee: 'Another technician',
+            acceptedById: 99,
+          ),
+        ],
+        technicians: const [],
+        onAssigned: (_) {},
+        role: UserRole.technician,
+        viewer: _technician,
+        scope: TaskBoardScope.assignedToMe,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pump repair'), findsOneWidget);
+    expect(find.text('Other technician task'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Assign opens a centred dialog with close and cancel actions',
       (tester) async {
     tester.view.physicalSize = const Size(1100, 900);

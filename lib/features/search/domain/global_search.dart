@@ -31,6 +31,21 @@ List<SearchTab> searchTabsFor(UserRole role) => [
         SearchTab.serviceEngineers,
     ];
 
+/// Tabs shown by the web Search module. Technician roles get a Tasks-only
+/// module on web; every other role keeps [searchTabsFor].
+List<SearchTab> webSearchTabsFor(UserRole role) =>
+    role.isTechnicianLevel ? const [SearchTab.tasks] : searchTabsFor(role);
+
+/// Technician visibility rule for `getAllTasks` rows, mirroring
+/// `TaskItem.visibleToTechnician`: unassigned open tickets are visible to
+/// every eligible technician; assigned or accepted tickets only to their
+/// owner.
+bool taskVisibleToTechnician(ServiceTask task, int userId) {
+  final ownerId = task.acceptedBy?.id ?? task.technician?.id;
+  if (ownerId == null) return task.status == TaskStatus.open;
+  return ownerId == userId;
+}
+
 /// Whether every whitespace-separated word of [query] appears
 /// (case-insensitively) in at least one of [fields]. A blank query matches
 /// everything.

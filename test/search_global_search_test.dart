@@ -247,4 +247,60 @@ void main() {
       }
     });
   });
+
+  group('webSearchTabsFor', () {
+    test('technician roles search tasks only on web', () {
+      for (final role in const [
+        UserRole.technician,
+        UserRole.seniorTechnician,
+        UserRole.coldRoomTechnician,
+      ]) {
+        expect(webSearchTabsFor(role), const [SearchTab.tasks]);
+      }
+    });
+
+    test('every other role keeps its existing tabs', () {
+      for (final role in const [
+        UserRole.superAdmin,
+        UserRole.manager,
+        UserRole.client,
+        UserRole.clientAdmin,
+      ]) {
+        expect(webSearchTabsFor(role), searchTabsFor(role));
+      }
+    });
+  });
+
+  group('taskVisibleToTechnician', () {
+    test('assigned tasks belong only to their owner', () {
+      expect(taskVisibleToTechnician(companyTask, 4), isTrue);
+      expect(taskVisibleToTechnician(companyTask, 5), isFalse);
+    });
+
+    test('an accepted task follows the accepter, not the assignee', () {
+      final accepted = ServiceTask.fromJson({
+        'id': 32,
+        'status': 'in_progress',
+        'accepted_by': {'id': 7, 'name': 'Accepter'},
+        'technician': {'id': 4, 'name': 'Assigned'},
+        'task': {'id': 13, 'ticket_no': 'TKT-1003', 'name': 'Pump'},
+      });
+      expect(taskVisibleToTechnician(accepted, 7), isTrue);
+      expect(taskVisibleToTechnician(accepted, 4), isFalse);
+    });
+
+    test('unassigned open tasks are visible to every technician', () {
+      expect(taskVisibleToTechnician(individualTask, 4), isTrue);
+      expect(taskVisibleToTechnician(individualTask, 99), isTrue);
+    });
+
+    test('unassigned non-open tasks are hidden', () {
+      final hold = ServiceTask.fromJson({
+        'id': 33,
+        'status': 'hold',
+        'task': {'id': 14, 'ticket_no': 'TKT-1004', 'name': 'Hold ticket'},
+      });
+      expect(taskVisibleToTechnician(hold, 4), isFalse);
+    });
+  });
 }

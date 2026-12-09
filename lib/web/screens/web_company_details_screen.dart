@@ -185,7 +185,7 @@ class _Banner extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Image.asset(
-            'assets/images/company_header_bg.png',
+            'assets/images/company_building_bg.png',
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => Container(
               decoration: BoxDecoration(

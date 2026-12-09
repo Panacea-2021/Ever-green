@@ -22,7 +22,8 @@ import '../widgets/web_table.dart';
 /// Web layout of the Task Board: same scoping, filters, sorting, texts and
 /// actions as the mobile board, laid out as a desktop toolbar + card grid.
 class WebTaskBoardScreen extends ConsumerStatefulWidget {
-  const WebTaskBoardScreen({super.key, this.initialStatus, this.scope, this.titleOverride});
+  const WebTaskBoardScreen(
+      {super.key, this.initialStatus, this.scope, this.titleOverride});
 
   final TaskStatus? initialStatus;
   final String? titleOverride;
@@ -42,8 +43,8 @@ enum _BoardFilter {
   open,
   hold,
   inProgress,
-  completed,  // Work done, awaiting confirmation (serviceStatus = completed)
-  confirmed,  // Fully closed and confirmed (serviceStatus = closed, approval = confirmed)
+  completed, // Work done, awaiting confirmation (serviceStatus = completed)
+  confirmed, // Fully closed and confirmed (serviceStatus = closed, approval = confirmed)
   deleted,
 }
 
@@ -53,24 +54,14 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
   static const Color _red = Color(0xFFD32F2F);
   static const Color _orange = Color(0xFFE08600);
   static const Color _blue = Color(0xFF1565C0);
-  static const int _pageSize = 10;
 
   late _BoardFilter _filter = _initialFilter();
-  int _page = 0;
   final ScrollController _filterScrollController = ScrollController();
 
-  void _setFilter(_BoardFilter filter) {
-    if (_filter == filter) return;
-    setState(() {
-      _filter = filter;
-      _page = 0;
-    });
-  }
-
-  void _setPage(int page) {
-    if (page == _page) return;
-    setState(() => _page = page);
-  }
+  /// My Tasks pagination. Defaults to 10 tasks per page.
+  static const List<int> _pageSizeOptions = [10, 20, 50];
+  int _pageSize = 10;
+  int _page = 1;
 
   _BoardFilter _initialFilter() {
     if (widget.initialStatus == null) return _BoardFilter.all;
@@ -104,8 +95,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
         return scoped.where((t) => t.isCompleted).length;
       case _BoardFilter.confirmed:
         // Fully closed and confirmed (serviceStatus = closed)
-        return scoped.where((t) => 
-            t.serviceStatus == ServiceStatus.closed,).length;
+        return scoped
+            .where(
+              (t) => t.serviceStatus == ServiceStatus.closed,
+            )
+            .length;
       case _BoardFilter.deleted:
         return 0; // Deleted count is passed separately
     }
@@ -127,8 +121,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
         return scoped.where((t) => t.isCompleted).toList();
       case _BoardFilter.confirmed:
         // Fully closed and confirmed
-        return scoped.where((t) => 
-            t.serviceStatus == ServiceStatus.closed,).toList();
+        return scoped
+            .where(
+              (t) => t.serviceStatus == ServiceStatus.closed,
+            )
+            .toList();
       case _BoardFilter.deleted:
         return []; // Handled separately
     }
@@ -141,14 +138,13 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     final async = ref.watch(taskItemsProvider);
     final all = async.value ?? const <TaskItem>[];
     final deletedAsync = ref.watch(deletedTasksProvider);
-    final deletedItems =
-        (deletedAsync.valueOrNull ?? const <ServiceTask>[])
-            .where((s) => s.deletedAt != null)
-            .map(TaskItem.fromService)
-            .where((t) => role.isTechnicianLevel
-                ? t.visibleToTechnician(user?.backendId ?? 0)
-                : true)
-            .toList();
+    final deletedItems = (deletedAsync.valueOrNull ?? const <ServiceTask>[])
+        .where((s) => s.deletedAt != null)
+        .map(TaskItem.fromService)
+        .where((t) => role.isTechnicianLevel
+            ? t.visibleToTechnician(user?.backendId ?? 0)
+            : true)
+        .toList();
 
     // Set header action for Add button (appears in top bar next to title)
     if (Permissions.canRaiseTasks(role)) {
@@ -166,14 +162,13 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
 
     Iterable<TaskItem> scoped = all;
     if (widget.scope == TaskBoardScope.assignedToMe) {
-      // My Service Tasks: own work, and for technicians also the open
-      // unassigned pool they can Accept.
-      scoped = all.where((t) {
-        if (role.isTechnicianLevel) {
-          return t.visibleToTechnician(user?.backendId ?? 0);
-        }
-        return t.ownerId != null && t.ownerId == user?.backendId;
-      });
+      if (role.isTechnicianLevel) {
+        scoped = all.where((t) => t.visibleToTechnician(user?.backendId ?? 0));
+      } else {
+        scoped = all.where(
+          (t) => t.ownerId != null && t.ownerId == user?.backendId,
+        );
+      }
     } else if (widget.scope == TaskBoardScope.raisedByMe) {
       scoped = all.where(
         (t) => t.clientId != null && t.clientId == user?.backendId,
@@ -187,41 +182,49 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     }
 
     final scopedList = scoped.toList();
-    final visible = _filter == _BoardFilter.deleted 
-        ? deletedItems 
+    final visible = _filter == _BoardFilter.deleted
+        ? deletedItems
         : _filterTasks(scopedList);
     visible.sort((a, b) {
-        // Newest first by actual creation timestamp.
-        final cmp = b.createdAt.compareTo(a.createdAt);
-        if (cmp != 0) return cmp;
-        if (a.priority.rank != b.priority.rank) {
-          return b.priority.rank - a.priority.rank;
-        }
-        return 0;
-      });
+      // Newest first by actual creation timestamp.
+      final cmp = b.createdAt.compareTo(a.createdAt);
+      if (cmp != 0) return cmp;
+      if (a.priority.rank != b.priority.rank) {
+        return b.priority.rank - a.priority.rank;
+      }
+      return 0;
+    });
 
-    final listForPaging =
-        _filter == _BoardFilter.deleted ? deletedItems : visible;
-    final totalCount = listForPaging.length;
+    // Pagination applies to the list after scoping, filtering and sorting, so
+    // every view (including Deleted) gets the same page controls.
+    final totalItems =
+        _filter == _BoardFilter.deleted ? deletedItems.length : visible.length;
     final totalPages =
-        totalCount == 0 ? 1 : ((totalCount + _pageSize - 1) ~/ _pageSize);
-    final safePage = _page.clamp(0, totalPages - 1);
-    if (safePage != _page) {
+        totalItems == 0 ? 1 : (totalItems + _pageSize - 1) ~/ _pageSize;
+    final currentPage = _page.clamp(1, totalPages).toInt();
+    if (currentPage != _page) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _page = safePage);
+        if (mounted) setState(() => _page = currentPage);
       });
     }
-    final pageItems = listForPaging
-        .skip(safePage * _pageSize)
-        .take(_pageSize)
-        .toList();
+    final pageStart = (currentPage - 1) * _pageSize;
+    final pageEnd =
+        pageStart + _pageSize < totalItems ? pageStart + _pageSize : totalItems;
+    final paged = _filter == _BoardFilter.deleted
+        ? deletedItems.sublist(pageStart, pageEnd)
+        : visible.sublist(pageStart, pageEnd);
 
     Widget body;
     if (_filter == _BoardFilter.deleted) {
       if (deletedItems.isEmpty) {
         body = _empty();
       } else {
-        body = _cardGrid(pageItems, role);
+        body = _pagedBody(
+          _cardGrid(paged, role),
+          totalItems,
+          currentPage,
+          totalPages,
+        );
       }
     } else if (all.isEmpty && async.isLoading) {
       body = const Padding(
@@ -233,7 +236,12 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     } else if (visible.isEmpty) {
       body = _empty();
     } else {
-      body = _grid(pageItems, role);
+      body = _pagedBody(
+        _grid(paged, role),
+        totalItems,
+        currentPage,
+        totalPages,
+      );
     }
 
     return Scaffold(
@@ -257,14 +265,6 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                   _filters(scopedList, deletedItems.length),
                   const SizedBox(height: 22),
                   body,
-                  if (totalCount > _pageSize) ...[
-                    const SizedBox(height: 18),
-                    _paginationBar(
-                      totalCount: totalCount,
-                      page: safePage,
-                      totalPages: totalPages,
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -274,55 +274,30 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     );
   }
 
-  Widget _paginationBar({
-    required int totalCount,
-    required int page,
-    required int totalPages,
-  }) {
-    final from = page * _pageSize + 1;
-    final to = ((page + 1) * _pageSize).clamp(0, totalCount);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: WebTokens.line),
-      ),
-      child: Row(
-        children: [
-          Text(
-            'Showing $from–$to of $totalCount',
-            style: const TextStyle(
-              fontFamily: WebTokens.fontFamily,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: Color(0xFF5F6B66),
-            ),
-          ),
-          const Spacer(),
-          _PagerButton(
-            icon: Icons.chevron_left,
-            enabled: page > 0,
-            onTap: () => _setPage(page - 1),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            'Page ${page + 1} of $totalPages',
-            style: const TextStyle(
-              fontFamily: WebTokens.fontFamily,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1A2E24),
-            ),
-          ),
-          const SizedBox(width: 8),
-          _PagerButton(
-            icon: Icons.chevron_right,
-            enabled: page < totalPages - 1,
-            onTap: () => _setPage(page + 1),
-          ),
-        ],
-      ),
+  Widget _pagedBody(
+    Widget content,
+    int totalItems,
+    int currentPage,
+    int totalPages,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        content,
+        const SizedBox(height: 14),
+        _TasksPagination(
+          totalItems: totalItems,
+          pageSize: _pageSize,
+          currentPage: currentPage,
+          totalPages: totalPages,
+          pageSizeOptions: _pageSizeOptions,
+          onPageChanged: (page) => setState(() => _page = page),
+          onPageSizeChanged: (size) => setState(() {
+            _pageSize = size;
+            _page = 1;
+          }),
+        ),
+      ],
     );
   }
 
@@ -330,12 +305,42 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     // Filter chips with icons and colors
     const chips = <(_BoardFilter, String, IconData, Color)>[
       (_BoardFilter.all, 'All', Icons.dashboard_outlined, Color(0xFF106220)),
-      (_BoardFilter.open, 'Open', Icons.radio_button_unchecked, Color(0xFF106220)),
-      (_BoardFilter.hold, 'Hold', Icons.pause_circle_outline, Color(0xFF106220)),
-      (_BoardFilter.inProgress, 'In Progress', Icons.timelapse, Color(0xFF106220)),
-      (_BoardFilter.completed, 'Completed', Icons.done_rounded, Color(0xFF106220)),
-      (_BoardFilter.confirmed, 'Confirmed', Icons.check_circle_outline, Color(0xFF106220)),
-      (_BoardFilter.deleted, 'Deleted', Icons.delete_outline, Color(0xFF106220)),
+      (
+        _BoardFilter.open,
+        'Open',
+        Icons.radio_button_unchecked,
+        Color(0xFF106220)
+      ),
+      (
+        _BoardFilter.hold,
+        'Hold',
+        Icons.pause_circle_outline,
+        Color(0xFF106220)
+      ),
+      (
+        _BoardFilter.inProgress,
+        'In Progress',
+        Icons.timelapse,
+        Color(0xFF106220)
+      ),
+      (
+        _BoardFilter.completed,
+        'Completed',
+        Icons.done_rounded,
+        Color(0xFF106220)
+      ),
+      (
+        _BoardFilter.confirmed,
+        'Confirmed',
+        Icons.check_circle_outline,
+        Color(0xFF106220)
+      ),
+      (
+        _BoardFilter.deleted,
+        'Deleted',
+        Icons.delete_outline,
+        Color(0xFF106220)
+      ),
     ];
     return WebFilterTiles(
       unselectedColor: const Color(0xFFE8F5E9),
@@ -348,11 +353,14 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
             label: chip.$2,
             icon: chip.$3,
             color: chip.$4,
-            count: chip.$1 == _BoardFilter.deleted 
-                ? deletedCount 
+            count: chip.$1 == _BoardFilter.deleted
+                ? deletedCount
                 : _countFor(chip.$1, scoped),
             selected: _filter == chip.$1,
-            onTap: () => _setFilter(chip.$1),
+            onTap: () => setState(() {
+              _filter = chip.$1;
+              _page = 1;
+            }),
           ),
       ],
     );
@@ -442,7 +450,8 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                       WebCellPill(t.lifecycleLabel, _statusColor(t)),
                     ],
                   ),
-                  if (t.acceptedByName != null && t.acceptedByName!.trim().isNotEmpty)
+                  if (t.acceptedByName != null &&
+                      t.acceptedByName!.trim().isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
@@ -871,13 +880,14 @@ class _PriorityButton extends StatelessWidget {
             ],
           )
         : Icon(_priorityIcon(priority), color: color, size: 21);
-    
+
     final widget = Tooltip(
       message: '${priority.label} Priority',
       child: icon,
     );
-    
-    if (onTap == null) return Align(alignment: Alignment.centerLeft, child: widget);
+
+    if (onTap == null)
+      return Align(alignment: Alignment.centerLeft, child: widget);
     return Align(
       alignment: Alignment.centerLeft,
       child: MouseRegion(
@@ -930,39 +940,6 @@ class _SmallButton extends StatelessWidget {
               fontWeight: FontWeight.w700,
               color: filled ? Colors.white : _green,
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PagerButton extends StatelessWidget {
-  const _PagerButton({
-    required this.icon,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: enabled ? const Color(0xFFE8F5E9) : const Color(0xFFF3F5F4),
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(8),
-        child: SizedBox(
-          width: 34,
-          height: 34,
-          child: Icon(
-            icon,
-            size: 20,
-            color: enabled ? const Color(0xFF106220) : const Color(0xFFB0B8B4),
           ),
         ),
       ),
@@ -1261,7 +1238,7 @@ class _WebTaskCardState extends State<_WebTaskCard> {
           return const Color(0xFFD32F2F); // Red
       }
     }
-    
+
     final color = priorityColor(priority);
     final icon = priority == TaskPriority.critical
         ? Row(
@@ -1276,12 +1253,12 @@ class _WebTaskCardState extends State<_WebTaskCard> {
             color: color,
             size: 22,
           );
-    
+
     final widget = Tooltip(
       message: '${priority.label} Priority',
       child: icon,
     );
-    
+
     if (this.widget.onToggleStar == null) {
       return Padding(padding: const EdgeInsets.only(left: 6), child: widget);
     }
@@ -1431,7 +1408,8 @@ class _TaskActionsMenu extends StatelessWidget {
     // Delete is only allowed for Super Admin / Manager AND only for Open tasks
     // Tasks in Hold, In Progress, Completed, or Closed cannot be deleted
     final role = user?.role ?? UserRole.client;
-    final isManagerial = role == UserRole.superAdmin || role == UserRole.manager;
+    final isManagerial =
+        role == UserRole.superAdmin || role == UserRole.manager;
     final canDelete = isManagerial && canDeleteTask(task);
 
     return PopupMenuButton<TaskAction>(
@@ -1709,6 +1687,236 @@ class _WebAssignmentDialog extends ConsumerWidget {
                 )
               : const Icon(Icons.chevron_right, color: Color(0xFFB0B0B0)),
       onTap: isCurrent ? null : () => Navigator.pop(context, (tech, stats)),
+    );
+  }
+}
+
+/// Compact pagination footer shown below the My Tasks list.
+class _TasksPagination extends StatelessWidget {
+  const _TasksPagination({
+    required this.totalItems,
+    required this.pageSize,
+    required this.currentPage,
+    required this.totalPages,
+    required this.pageSizeOptions,
+    required this.onPageChanged,
+    required this.onPageSizeChanged,
+  });
+
+  final int totalItems;
+  final int pageSize;
+  final int currentPage;
+  final int totalPages;
+  final List<int> pageSizeOptions;
+  final ValueChanged<int> onPageChanged;
+  final ValueChanged<int> onPageSizeChanged;
+
+  static const Color _green = Color(0xFF106220);
+
+  /// Up to five numbered buttons around the current page.
+  List<int> get _pageWindow {
+    const maxButtons = 5;
+    if (totalPages <= maxButtons) {
+      return [for (var page = 1; page <= totalPages; page++) page];
+    }
+    var start = currentPage - 2;
+    if (start < 1) start = 1;
+    final maxStart = totalPages - maxButtons + 1;
+    if (start > maxStart) start = maxStart;
+    return [for (var page = start; page < start + maxButtons; page++) page];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final first = totalItems == 0 ? 0 : (currentPage - 1) * pageSize + 1;
+    final last = totalItems == 0
+        ? 0
+        : (first + pageSize - 1 > totalItems
+            ? totalItems
+            : first + pageSize - 1);
+    final info = Text(
+      totalItems == 0
+          ? 'Showing 0 of 0 tasks'
+          : 'Showing $first–$last of $totalItems tasks',
+      style: WebTokens.bodyText(
+        13,
+        color: WebTokens.body,
+        weight: FontWeight.w600,
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: WebTokens.line),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 16,
+        runSpacing: 10,
+        children: [
+          info,
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _sizeSelector(),
+              _arrowButton(
+                icon: Icons.first_page_rounded,
+                tooltip: 'First page',
+                enabled: currentPage > 1,
+                onTap: () => onPageChanged(1),
+              ),
+              _arrowButton(
+                icon: Icons.chevron_left_rounded,
+                tooltip: 'Previous page',
+                enabled: currentPage > 1,
+                onTap: () => onPageChanged(currentPage - 1),
+              ),
+              for (final page in _pageWindow) _pageButton(page),
+              _arrowButton(
+                icon: Icons.chevron_right_rounded,
+                tooltip: 'Next page',
+                enabled: currentPage < totalPages,
+                onTap: () => onPageChanged(currentPage + 1),
+              ),
+              _arrowButton(
+                icon: Icons.last_page_rounded,
+                tooltip: 'Last page',
+                enabled: currentPage < totalPages,
+                onTap: () => onPageChanged(totalPages),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sizeSelector() {
+    return PopupMenuButton<int>(
+      initialValue: pageSize,
+      tooltip: 'Tasks per page',
+      onSelected: onPageSizeChanged,
+      position: PopupMenuPosition.under,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      itemBuilder: (context) => [
+        for (final size in pageSizeOptions)
+          PopupMenuItem<int>(
+            value: size,
+            child: Text(
+              '$size per page',
+              style: WebTokens.bodyText(
+                13,
+                color: WebTokens.ink,
+                weight: FontWeight.w600,
+              ),
+            ),
+          ),
+      ],
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: WebTokens.line),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$pageSize per page',
+              style: WebTokens.bodyText(
+                12.5,
+                color: WebTokens.ink,
+                weight: FontWeight.w600,
+                h: 1.1,
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 18,
+              color: WebTokens.body,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _arrowButton({
+    required IconData icon,
+    required String tooltip,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    // Stronger surfaces for the page navigation arrows so they read clearly
+    // against the white footer, while disabled arrows stay legible.
+    final background = enabled ? WebTokens.mintSoft : const Color(0xFFF4F6F4);
+    final borderColor = enabled
+        ? WebTokens.green.withValues(alpha: 0.38)
+        : const Color(0xFFC4CFC6);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          borderRadius: BorderRadius.circular(9),
+          hoverColor: WebTokens.green.withValues(alpha: 0.10),
+          splashColor: WebTokens.green.withValues(alpha: 0.12),
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: borderColor),
+            ),
+            child: Icon(
+              icon,
+              size: 18,
+              color: enabled ? WebTokens.greenDark : const Color(0xFF6F7E74),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pageButton(int page) {
+    final selected = page == currentPage;
+    return Material(
+      color: selected ? _green : Colors.white,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        onTap: selected ? null : () => onPageChanged(page),
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: selected ? _green : WebTokens.line),
+          ),
+          child: Text(
+            '$page',
+            style: TextStyle(
+              fontFamily: WebTokens.fontFamily,
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? Colors.white : WebTokens.ink,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

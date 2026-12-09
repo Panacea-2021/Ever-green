@@ -10,6 +10,7 @@ import 'package:evergreen/features/tasks/domain/models/task_item.dart';
 import 'package:evergreen/features/tasks/presentation/screens/task_board_screen.dart'
     show TaskBoardScope;
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
+import 'package:evergreen/web/widgets/web_header_actions.dart';
 import 'package:evergreen/web/widgets/web_module_frame.dart';
 import 'package:evergreen/web/screens/web_task_board_screen.dart';
 import 'package:flutter/material.dart';
@@ -26,14 +27,17 @@ class _PendingAuthRepository implements AuthRepository {
 }
 
 class _AuthenticatedStateNotifier extends AuthStateNotifier {
-  _AuthenticatedStateNotifier(super.ref) {
-    state = const AuthState(
+  _AuthenticatedStateNotifier(
+    super.ref, {
+    UserRole role = UserRole.superAdmin,
+  }) {
+    state = AuthState(
       status: AuthStatus.authenticated,
       user: User(
         id: '1',
         email: 'admin@example.com',
         name: 'Admin User',
-        role: UserRole.superAdmin,
+        role: role,
       ),
     );
   }
@@ -156,5 +160,140 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('web-profile-button')));
     await tester.pumpAndSettle();
     expect(find.text('Profile page'), findsOneWidget);
+  });
+
+  testWidgets('module pages never show the circular header back arrow',
+      (tester) async {
+    const pages = [
+      Routes.tasks,
+      Routes.globalSearch,
+      Routes.announcements,
+      Routes.auditLog,
+      Routes.settings,
+      '${Routes.taskDetails}/1',
+    ];
+    final router = GoRouter(
+      initialLocation: Routes.tasks,
+      routes: [
+        for (final path in const [
+          Routes.tasks,
+          Routes.globalSearch,
+          Routes.announcements,
+          Routes.auditLog,
+          Routes.settings,
+        ])
+          GoRoute(
+            path: path,
+            builder: (context, state) =>
+                const Scaffold(body: Text('Main page body')),
+          ),
+        GoRoute(
+          path: '${Routes.taskDetails}/:taskId',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Detail page body')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    Future<void> pumpFor(UserRole role) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: ValueKey(role),
+          overrides: [
+            authRepositoryProvider.overrideWithValue(_PendingAuthRepository()),
+            authStateProvider.overrideWith(
+              (ref) => _AuthenticatedStateNotifier(ref, role: role),
+            ),
+            unreadNotificationsCountProvider.overrideWith((ref) async => 0),
+          ],
+          child: MaterialApp.router(
+            routerConfig: router,
+            builder: (context, child) => WebModuleFrame(
+              router: router,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    for (final role in const [
+      UserRole.technician,
+      UserRole.seniorTechnician,
+      UserRole.coldRoomTechnician,
+      UserRole.manager,
+    ]) {
+      for (final path in pages) {
+        router.go(path);
+        await pumpFor(role);
+        expect(
+          find.byKey(const ValueKey('web-module-back-button')),
+          findsNothing,
+          reason: '${role.name} should not show the header back arrow on $path',
+        );
+      }
+    }
+  });
+
+  testWidgets('Add User suppresses list-page header actions', (tester) async {
+    late GoRouter router;
+    late ProviderContainer container;
+
+    Future<void> mount(String initialLocation) async {
+      router = GoRouter(
+        initialLocation: initialLocation,
+        routes: [
+          GoRoute(
+            path: Routes.tasks,
+            builder: (_, __) => const Scaffold(body: Text('Tasks')),
+          ),
+          GoRoute(
+            path: Routes.addUser,
+            builder: (_, __) => const Scaffold(body: Text('Add User')),
+          ),
+        ],
+      );
+      container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_PendingAuthRepository()),
+          authStateProvider.overrideWith(
+            (ref) => _AuthenticatedStateNotifier(ref),
+          ),
+          unreadNotificationsCountProvider.overrideWith((ref) async => 0),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            routerConfig: router,
+            builder: (context, child) => WebModuleFrame(
+              router: router,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      container.read(webHeaderActionsProvider).setActions([
+        WebHeaderAction(label: 'Add', onPressed: () {}),
+      ]);
+      await tester.pumpAndSettle();
+    }
+
+    await mount(Routes.tasks);
+    expect(find.text('Add'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    router.dispose();
+    container.dispose();
+
+    await mount(Routes.addUser);
+    expect(find.text('Add'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    router.dispose();
+    container.dispose();
   });
 }
