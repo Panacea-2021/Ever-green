@@ -1,9 +1,27 @@
+def mavenCentralMirror = "https://maven-central.storage-download.googleapis.com/maven2"
+
+def rewriteMavenCentral = { RepositoryHandler repos ->
+    repos.all { ArtifactRepository repo ->
+        if (repo instanceof MavenArtifactRepository) {
+            def url = repo.url.toString()
+            if (url.startsWith("https://repo.maven.apache.org/maven2") ||
+                url.startsWith("https://repo1.maven.org/maven2")) {
+                repo.setUrl(mavenCentralMirror)
+            }
+        }
+    }
+}
+
 allprojects {
+    buildscript {
+        rewriteMavenCentral(repositories)
+    }
     repositories {
         google()
-        maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
-        mavenCentral()
+        maven { url = uri(mavenCentralMirror) }
+        gradlePluginPortal()
     }
+    rewriteMavenCentral(repositories)
 }
 
 rootProject.buildDir = "../build"
