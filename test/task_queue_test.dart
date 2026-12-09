@@ -104,14 +104,20 @@ void main() {
       );
     });
 
-    test('Awaiting lists open tickets with no engineer after 15 min', () {
-      // Raised 2026-10-01T10:00Z.
-      expect(
-          ids(QueueTab.awaiting, DateTime.utc(2026, 10, 1, 10, 14)), isEmpty,);
+    test('Awaiting lists open/hold/in_progress with no status move for 6h+', () {
+      // Raised 2026-10-01T10:00Z; 15 min unassigned does NOT put it in Awaiting.
       expect(
         ids(QueueTab.awaiting, DateTime.utc(2026, 10, 1, 10, 15)),
-        unorderedEquals(['1', '2']),
+        isEmpty,
       );
+      expect(
+        ids(QueueTab.awaiting, DateTime.utc(2026, 10, 1, 15, 59)),
+        isEmpty,
+      );
+      final sixHoursLater = DateTime.utc(2026, 10, 1, 16);
+      expect(ids(QueueTab.awaiting, sixHoursLater), containsAll(['1', '6', '7']));
+      expect(ids(QueueTab.awaiting, sixHoursLater), isNot(contains('9')));
+      expect(ids(QueueTab.awaiting, sixHoursLater), isNot(contains('10')));
     });
 
     test('Assigned lists every unclosed ticket with an engineer', () {
@@ -126,16 +132,15 @@ void main() {
         ids(QueueTab.escalation, now),
         unorderedEquals(['13']),
       );
-      final later = DateTime.utc(2026, 10, 2, 10);
+      final sixHoursLater = DateTime.utc(2026, 10, 1, 16);
       expect(
-        ids(QueueTab.escalation, later),
+        ids(QueueTab.escalation, sixHoursLater),
         unorderedEquals(['13']),
       );
-      // A stale-but-not-escalated ticket must not appear.
-      expect(ids(QueueTab.escalation, later), isNot(contains('1')));
+      expect(ids(QueueTab.escalation, sixHoursLater), isNot(contains('1')));
     });
 
-    test('a hold restarts the 24h escalation clock', () {
+    test('a hold restarts the 6h escalation clock', () {
       final held = item({
         ...row(id: 20, status: 'hold', technician: _tech),
         'task': {
@@ -151,8 +156,8 @@ void main() {
         },
       });
       expect(held.statusChangedAt, DateTime.utc(2026, 10, 2, 9).toLocal());
-      expect(held.isStatusStale(DateTime.utc(2026, 10, 3, 8)), isFalse);
-      expect(held.isStatusStale(DateTime.utc(2026, 10, 3, 9)), isTrue);
+      expect(held.isStatusStale(DateTime.utc(2026, 10, 2, 14)), isFalse);
+      expect(held.isStatusStale(DateTime.utc(2026, 10, 2, 15)), isTrue);
     });
 
     test('a manually escalated ticket is in Escalation straight away', () {

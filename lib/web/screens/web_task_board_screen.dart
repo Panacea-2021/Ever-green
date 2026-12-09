@@ -396,6 +396,15 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     }
   }
 
+  /// Technicians keep Report on completed/confirmed rows, but the ⋮ overflow
+  /// menu is hidden for those terminal statuses.
+  bool _showOverflowActions(TaskItem t, UserRole role) {
+    if (!role.isTechnicianLevel) return true;
+    if (t.isCompleted) return false;
+    if (t.serviceStatus == ServiceStatus.closed) return false;
+    return true;
+  }
+
   Widget _taskTable(List<TaskItem> tasks, UserRole role) {
     final user = ref.watch(currentUserProvider);
     return Container(
@@ -483,7 +492,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                       ),
                     ),
                   ],
-                  if (!t.isDeleted) ...[
+                  if (!t.isDeleted && _showOverflowActions(t, role)) ...[
                     const SizedBox(width: 6),
                     _TaskActionsMenu(
                       task: t,
@@ -1410,9 +1419,13 @@ class _TaskActionsMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = taskButtonsFor(task, user);
-    // Filter out serviceReport since it's already shown as a button
+    // Filter out serviceReport (shown as button) and unassign
     final menuActions = actions
-        .where((b) => b.action != TaskAction.serviceReport)
+        .where(
+          (b) =>
+              b.action != TaskAction.serviceReport &&
+              b.action != TaskAction.unassign,
+        )
         .toList();
 
     // Delete is only allowed for Super Admin / Manager AND only for Open tasks
