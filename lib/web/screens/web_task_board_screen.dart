@@ -406,7 +406,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
 
   /// Technicians keep Report on completed/confirmed rows, but the ⋮ overflow
   /// menu is hidden for those terminal statuses.
+  /// POC and Company Manager also hide the ⋮ overflow menu on the Confirmed tab.
   bool _showOverflowActions(TaskItem t, UserRole role) {
+    if (role.isClientSide && _filter == _BoardFilter.confirmed) {
+      return false;
+    }
     if (!role.isTechnicianLevel) return true;
     if (t.isCompleted) return false;
     if (t.serviceStatus == ServiceStatus.closed) return false;
@@ -507,6 +511,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                       task: t,
                       user: user,
                       handler: _handler,
+                      isCompletedTab: _filter == _BoardFilter.completed,
                       onAssign: () => _assign(t, reassign: t.hasAssignee),
                       onDeleted: () => ref.invalidate(tasksProvider),
                     ),
@@ -1380,6 +1385,7 @@ class _TaskActionsMenu extends StatelessWidget {
     required this.task,
     required this.user,
     required this.handler,
+    this.isCompletedTab = false,
     required this.onAssign,
     required this.onDeleted,
   });
@@ -1387,6 +1393,7 @@ class _TaskActionsMenu extends StatelessWidget {
   final TaskItem task;
   final User? user;
   final TaskActionHandler handler;
+  final bool isCompletedTab;
   final VoidCallback onAssign;
   final VoidCallback onDeleted;
 
@@ -1396,18 +1403,21 @@ class _TaskActionsMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = taskButtonsFor(task, user);
-    // Filter out serviceReport (shown as button) and unassign
+    final role = user?.role ?? UserRole.client;
+    final hideConfirmAndRate = role.isClientSide && isCompletedTab;
+    // Filter out serviceReport (shown as button) and unassign.
+    // For POC and Company Manager on the Completed tab, also omit Confirm & Rate.
     final menuActions = actions
         .where(
           (b) =>
               b.action != TaskAction.serviceReport &&
-              b.action != TaskAction.unassign,
+              b.action != TaskAction.unassign &&
+              !(hideConfirmAndRate && b.action == TaskAction.rate),
         )
         .toList();
 
     // Delete is only allowed for Super Admin / Manager AND only for Open tasks
     // Tasks in Hold, In Progress, Completed, or Closed cannot be deleted
-    final role = user?.role ?? UserRole.client;
     final isManagerial =
         role == UserRole.superAdmin || role == UserRole.manager;
     final canDelete = isManagerial && canDeleteTask(task);

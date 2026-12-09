@@ -71,6 +71,46 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.unauthorized,
   };
 
+  /// Top-level main navigation pages where the top-bar Back button is hidden.
+  /// Any other authenticated module route (detail, create, edit, or nested
+  /// sub-pages) shows the Back button before the page heading.
+  static const _mainNavigationPaths = {
+    Routes.webDashboard,
+    Routes.amcs,
+    Routes.equipmentList,
+    Routes.tasks,
+    Routes.ticketQueue,
+    Routes.myServiceTasks,
+    Routes.myTasks,
+    Routes.globalSearch,
+    Routes.announcements,
+    Routes.usersList,
+    Routes.issueTypes,
+    Routes.serviceTypes,
+    Routes.amcRenewals,
+    Routes.pmSchedule,
+    Routes.uploadEquipments,
+    Routes.uploadTechnicians,
+    Routes.uploadAmc,
+    Routes.downloadQr,
+    Routes.technicianPerformance,
+    Routes.auditLog,
+    Routes.analytics,
+    Routes.reports,
+    Routes.enquiries,
+    Routes.profile,
+    Routes.changePassword,
+    Routes.settings,
+    Routes.admin,
+  };
+
+  /// Returns whether the top-bar Back button should be visible for [location].
+  /// Main navigation pages hide it; nested/detail/sub-pages show it.
+  static bool shouldShowBackButton(String location) {
+    if (location.isEmpty || _unframedPaths.contains(location)) return false;
+    return !_mainNavigationPaths.contains(location);
+  }
+
   /// Modules that have a dedicated web layout; they draw straight onto the
   /// page background instead of inside a framed panel.
   static const _webDesignedPaths = {
@@ -118,6 +158,8 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.equipmentQr: 'Equipment QR',
     Routes.addEquipment: 'Add Equipment',
     Routes.addTask: 'Create Task',
+    Routes.createAmc: 'Create Company',
+    Routes.createIndividualTask: 'Create Individual Task',
     Routes.notifications: 'Notifications',
     Routes.announcements: 'Announcements',
     Routes.myTasks: 'My Tasks',
@@ -322,8 +364,7 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
                   title: title,
                   router: widget.router,
                   onBack: _goBack,
-                  // Module pages use the side nav; no circular back control.
-                  showBackButton: false,
+                  showBackButton: WebModuleFrame.shouldShowBackButton(_location),
                   showUserInfo: _location == Routes.webDashboard,
                   location: _location,
                 ),
@@ -635,13 +676,13 @@ class _WebTopBar extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          if (title.isNotEmpty) ...[
-            if (showBackButton)
-              IconButton(
-                key: const ValueKey('web-module-back-button'),
-                onPressed: onBack,
-                icon: const Icon(Icons.arrow_back),
-              ),
+          if (showBackButton)
+            IconButton(
+              key: const ValueKey('web-module-back-button'),
+              onPressed: onBack,
+              icon: const Icon(Icons.arrow_back),
+            ),
+          if (title.isNotEmpty)
             Expanded(
               child: Text(
                 title,
@@ -651,8 +692,8 @@ class _WebTopBar extends ConsumerWidget {
                   color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
-            ),
-          ] else
+            )
+          else
             const Spacer(),
           // Page-specific action buttons (Reset, Save, etc.)
           if (headerActions.isNotEmpty) ...[

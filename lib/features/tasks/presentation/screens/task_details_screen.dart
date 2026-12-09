@@ -299,6 +299,7 @@ class TaskDetailsScreen extends ConsumerWidget {
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
+        if (ModalRoute.of(context)?.isCurrent != true) return;
         ref.read(webHeaderActionsProvider).setActions([
           WebHeaderAction(
             label: 'Edit',
@@ -780,133 +781,299 @@ class TaskDetailsScreen extends ConsumerWidget {
           ),
         ],
       ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(15, 20, 15, 0),
-            child: Column(
+      child: kIsWeb
+          ? SelectionArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(15, 20, 15, 0),
+                    child: Column(
+                      children: [
+                        // Icon / image
+                        Container(
+                          width: 47,
+                          height: 47,
+                          decoration: BoxDecoration(
+                            color: _blueTitle.withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: (equipmentImageUrl != null &&
+                                  equipmentImageUrl.isNotEmpty)
+                              ? Image.network(
+                                  equipmentImageUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.build_outlined,
+                                    color: _blueTitle,
+                                    size: 24,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.build_outlined,
+                                  color: _blueTitle,
+                                  size: 24,
+                                ),
+                        ),
+                        const SizedBox(height: 12),
+                        const SizedBox(height: 24),
+
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Ticket ID',
+                            ticketNo.isEmpty ? '-' : ticketNo,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Issue Type',
+                            issueType.isEmpty ? '-' : issueType,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        if (serviceType != null) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Service Type', serviceType),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+
+                        // Technician
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Service Engineer',
+                            technician.isEmpty ? '-' : technician,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Created on
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Created on',
+                            createdOn.isEmpty ? '-' : createdOn,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        if (serialNo != null) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField(
+                              'Equipment S.No',
+                              serialNo.isEmpty ? '-' : serialNo,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+
+                        // Description
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Description',
+                            description.isEmpty ? '-' : description,
+                          ),
+                        ),
+                        const SizedBox(height: kIsWeb ? 14 : 20),
+                      ],
+                    ),
+                  ),
+
+                  // Last Updated Footer
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 15,
+                      vertical: 16,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: _lightGreenBg,
+                      borderRadius: BorderRadius.only(
+                        bottomLeft: Radius.circular(16),
+                        bottomRight: Radius.circular(16),
+                      ),
+                    ),
+                    child: Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.45,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: 'Last Updated on : ',
+                            style: TextStyle(
+                              color: Colors.black.withValues(alpha: 0.4),
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                          TextSpan(
+                            text: lastUpdated.isEmpty ? '-' : lastUpdated,
+                            style: const TextStyle(color: Colors.black),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Column(
               children: [
-                // Icon / image
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(15, 20, 15, 0),
+                  child: Column(
+                    children: [
+                      // Icon / image
+                      Container(
+                        width: 47,
+                        height: 47,
+                        decoration: BoxDecoration(
+                          color: _blueTitle.withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: (equipmentImageUrl != null &&
+                                equipmentImageUrl.isNotEmpty)
+                            ? Image.network(
+                                equipmentImageUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.build_outlined,
+                                  color: _blueTitle,
+                                  size: 24,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.build_outlined,
+                                color: _blueTitle,
+                                size: 24,
+                              ),
+                      ),
+                      const SizedBox(height: 12),
+                      const SizedBox(height: 24),
+
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _infoField(
+                          'Ticket ID',
+                          ticketNo.isEmpty ? '-' : ticketNo,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _infoField(
+                          'Issue Type',
+                          issueType.isEmpty ? '-' : issueType,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      if (serviceType != null) ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField('Service Type', serviceType),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+
+                      // Technician
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _infoField(
+                          'Service Engineer',
+                          technician.isEmpty ? '-' : technician,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Created on
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _infoField(
+                          'Created on',
+                          createdOn.isEmpty ? '-' : createdOn,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      if (serialNo != null) ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Equipment S.No',
+                            serialNo.isEmpty ? '-' : serialNo,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+
+                      // Description
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _infoField(
+                          'Description',
+                          description.isEmpty ? '-' : description,
+                        ),
+                      ),
+                      const SizedBox(height: kIsWeb ? 14 : 20),
+                    ],
+                  ),
+                ),
+
+                // Last Updated Footer
                 Container(
-                  width: 47,
-                  height: 47,
-                  decoration: BoxDecoration(
-                    color: _blueTitle.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 16,
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: (equipmentImageUrl != null &&
-                          equipmentImageUrl.isNotEmpty)
-                      ? Image.network(
-                          equipmentImageUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const Icon(
-                              Icons.build_outlined,
-                              color: _blueTitle,
-                              size: 24,),
-                        )
-                      : const Icon(Icons.build_outlined,
-                          color: _blueTitle, size: 24,),
-                ),
-                const SizedBox(height: 12),
-                const SizedBox(height: 24),
-
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Ticket ID', ticketNo.isEmpty ? '-' : ticketNo,),
-                ),
-                const SizedBox(height: 12),
-
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Issue Type', issueType.isEmpty ? '-' : issueType,),
-                ),
-                const SizedBox(height: 12),
-
-                if (serviceType != null) ...[
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _infoField('Service Type', serviceType),
+                  decoration: const BoxDecoration(
+                    color: _lightGreenBg,
+                    borderRadius: BorderRadius.only(
+                      bottomLeft: Radius.circular(16),
+                      bottomRight: Radius.circular(16),
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                ],
-
-                // Technician
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                    'Service Engineer',
-                    technician.isEmpty ? '-' : technician,
+                  child: RichText(
+                    text: TextSpan(
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.45,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: 'Last Updated on : ',
+                          style: TextStyle(
+                            color: Colors.black.withValues(alpha: 0.4),
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                        TextSpan(
+                          text: lastUpdated.isEmpty ? '-' : lastUpdated,
+                          style: const TextStyle(color: Colors.black),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 12),
-
-                // Created on
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Created on', createdOn.isEmpty ? '-' : createdOn,),
-                ),
-                const SizedBox(height: 12),
-
-                if (serialNo != null) ...[
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _infoField(
-                        'Equipment S.No', serialNo.isEmpty ? '-' : serialNo,),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-
-                // Description
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Description', description.isEmpty ? '-' : description,),
-                ),
-                const SizedBox(height: kIsWeb ? 14 : 20),
               ],
             ),
-          ),
-
-          // Last Updated Footer
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 16),
-            decoration: const BoxDecoration(
-              color: _lightGreenBg,
-              borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
-              ),
-            ),
-            child: RichText(
-              text: TextSpan(
-                style: const TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.45,
-                ),
-                children: [
-                  TextSpan(
-                    text: 'Last Updated on : ',
-                    style: TextStyle(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        fontStyle: FontStyle.italic,),
-                  ),
-                  TextSpan(
-                    text: lastUpdated.isEmpty ? '-' : lastUpdated,
-                    style: const TextStyle(color: Colors.black),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -990,26 +1157,25 @@ class TaskDetailsScreen extends ConsumerWidget {
       };
 
   Widget _infoField(String label, String value, {bool link = false}) {
-    return RichText(
-      text: TextSpan(
-        style: const TextStyle(
-          fontFamily: 'Montserrat',
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.45,
-        ),
-        children: [
-          TextSpan(
-            text: '$label : ',
-            style: TextStyle(color: Colors.black.withValues(alpha: 0.4)),
-          ),
-          TextSpan(
-            text: value,
-            style: TextStyle(color: link ? _green : Colors.black),
-          ),
-        ],
+    final span = TextSpan(
+      style: const TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.45,
       ),
+      children: [
+        TextSpan(
+          text: '$label : ',
+          style: TextStyle(color: Colors.black.withValues(alpha: 0.4)),
+        ),
+        TextSpan(
+          text: value,
+          style: TextStyle(color: link ? _green : Colors.black),
+        ),
+      ],
     );
+    return kIsWeb ? Text.rich(span) : RichText(text: span);
   }
 
   Widget _webEditButton(

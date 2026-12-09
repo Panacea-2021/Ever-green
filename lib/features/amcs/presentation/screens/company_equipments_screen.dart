@@ -659,19 +659,21 @@ class _CompanyEquipmentsScreenState
                           ],
                         ),
                       ),
-                      const Spacer(),
-                      Flexible(
-                        child: Text(
-                          'Created By: ${(equipment.createdByName ?? '').trim().isEmpty ? '—' : equipment.createdByName!.trim()}',
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF106220),
+                      if (!kIsWeb) ...[
+                        const Spacer(),
+                        Flexible(
+                          child: Text(
+                            'Created By: ${(equipment.createdByName ?? '').trim().isEmpty ? '—' : equipment.createdByName!.trim()}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF106220),
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
