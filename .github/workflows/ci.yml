@@ -52,11 +52,8 @@ jobs:
           gradle.settingsEvaluated { settings ->
               settings.pluginManagement.repositories.clear()
               settings.pluginManagement.repositories.google()
+              settings.pluginManagement.repositories.maven { url = "https://storage.googleapis.com/download.flutter.io" }
               settings.pluginManagement.repositories.maven { url = mirrorUrl }
-              settings.dependencyResolutionManagement.repositories.clear()
-              settings.dependencyResolutionManagement.repositories.google()
-              settings.dependencyResolutionManagement.repositories.maven { url = "https://storage.googleapis.com/download.flutter.io" }
-              settings.dependencyResolutionManagement.repositories.maven { url = mirrorUrl }
           }
           gradle.allprojects { project ->
               project.buildscript.repositories.clear()
