@@ -826,7 +826,15 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           onPressed: () => context.push(Routes.uploadAmc),
           isPrimary: false,
         ),
-      // Save/Update button removed from header - only "Create Company" button at bottom
+      if (widget.isEdit)
+        WebHeaderAction(
+          label: 'Save',
+          icon: Icons.check_rounded,
+          onPressed: () {
+            if (!_saving) _handleSave();
+          },
+          isPrimary: true,
+        ),
     ]);
 
     return GestureDetector(
@@ -868,61 +876,61 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           subtitle: 'Enter primary contact details',
                           children: _webClientFields(),
                         ),
-                        const SizedBox(height: 24),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: SizedBox(
-                            height: 48,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF106220),
-                                borderRadius: BorderRadius.circular(14),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF106220)
-                                        .withValues(alpha: 0.32),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 5),
-                                  ),
-                                ],
-                              ),
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
+                        if (!widget.isEdit) ...[
+                          const SizedBox(height: 24),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: SizedBox(
+                              height: 48,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF106220),
                                   borderRadius: BorderRadius.circular(14),
-                                  onTap: _saving ? null : _handleSave,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 24,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF106220)
+                                          .withValues(alpha: 0.32),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 5),
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.add_business_outlined,
-                                          color: Colors.white,
-                                          size: 20,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          widget.isEdit
-                                              ? 'Update Company'
-                                              : 'Create Company',
-                                          style: const TextStyle(
-                                            fontFamily: 'Montserrat',
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w700,
+                                  ],
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: _saving ? null : _handleSave,
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 24,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.add_business_outlined,
                                             color: Colors.white,
+                                            size: 20,
                                           ),
-                                        ),
-                                      ],
+                                          SizedBox(width: 8),
+                                          Text(
+                                            'Create Company',
+                                            style: TextStyle(
+                                              fontFamily: 'Montserrat',
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -1247,7 +1255,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           text: _isAmc && _amcType == null
                               ? 'AMC'
                               : _classificationLabel,
-                          style: _webValueStyle,
+                          style: !widget.isEdit && _isAmc && _amcType == null
+                              ? _webHintStyle
+                              : _webValueStyle,
                         ),
                         if (_isAmc && _amcType == null)
                           TextSpan(

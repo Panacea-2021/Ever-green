@@ -38,8 +38,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   static const Color _green = Color(0xFF106220);
   static const Color _green2 = Color(0xFF0D5119);
 
-  /// Mirrors the OS notification permission for this app.
+  /// Mirrors the OS notification permission for this app (or saved web pref).
   bool _pushNotifications = false;
+  String? _loadedWebPushKey;
+
+  String? _webPushPrefKey(User? user) {
+    final id = user?.id.trim();
+    if (id != null && id.isNotEmpty) {
+      return 'push_notifications_enabled_web_$id';
+    }
+    final email = user?.email.trim().toLowerCase();
+    if (email != null && email.isNotEmpty) {
+      return 'push_notifications_enabled_web_$email';
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -48,16 +61,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _loadPushPreference();
   }
 
-  Future<void> _loadPushPreference() async {
+  Future<void> _loadPushPreference({User? userOverride}) async {
     final prefs = await SharedPreferences.getInstance();
+    if (kIsWeb) {
+      final user = userOverride ?? ref.read(currentUserProvider);
+      final key = _webPushPrefKey(user);
+      _loadedWebPushKey = key;
+      // Default OFF until this specific user explicitly enables push on web.
+      final saved = key != null ? (prefs.getBool(key) ?? false) : false;
+      if (mounted) setState(() => _pushNotifications = saved);
+      return;
+    }
     // Default OFF until the user explicitly enables push in Settings.
     final saved = prefs.getBool('push_notifications_enabled') ?? false;
     if (!saved) {
       if (mounted) setState(() => _pushNotifications = false);
-      return;
-    }
-    if (kIsWeb) {
-      if (mounted) setState(() => _pushNotifications = true);
       return;
     }
     // Preference is on — mirror OS permission; if revoked, turn preference off.
@@ -109,9 +127,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Future<void> _setPushNotifications(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     if (kIsWeb) {
-      await prefs.setBool('push_notifications_enabled', value);
+      final key = _webPushPrefKey(ref.read(currentUserProvider));
+      if (key != null) {
+        await prefs.setBool(key, value);
+        _loadedWebPushKey = key;
+      }
       if (mounted) setState(() => _pushNotifications = value);
-      _toast(value ? 'Notifications enabled' : 'Notifications turned off');
+      _toast(
+        value
+            ? 'Push notification preference saved as ON'
+            : 'Push notification preference saved as OFF',
+      );
       return;
     }
     if (!value) {
@@ -138,6 +164,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(currentUserRoleProvider);
+    final currentUser = ref.watch(currentUserProvider);
+    if (kIsWeb) {
+      final expectedKey = _webPushPrefKey(currentUser);
+      if (expectedKey != _loadedWebPushKey) {
+        _loadedWebPushKey = expectedKey;
+        unawaited(_loadPushPreference(userOverride: currentUser));
+      }
+    }
     final prefs = ref.watch(settingsPreferencesProvider);
     final l10n = AppLocalizations.of(context);
 

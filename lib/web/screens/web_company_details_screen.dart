@@ -211,38 +211,6 @@ class _Banner extends StatelessWidget {
             ),
           ),
           Positioned(
-            top: 16,
-            left: 16,
-            child: Material(
-              color: Colors.black.withValues(alpha: 0.28),
-              shape: CircleBorder(
-                side: BorderSide(
-                  color: Colors.white.withValues(alpha: 0.45),
-                  width: 1,
-                ),
-              ),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go(Routes.amcs);
-                  }
-                },
-                child: const SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: Icon(
-                    Icons.arrow_back,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
             left: 28,
             right: 28,
             bottom: 24,

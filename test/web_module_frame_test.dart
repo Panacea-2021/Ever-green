@@ -162,35 +162,60 @@ void main() {
     expect(find.text('Profile page'), findsOneWidget);
   });
 
-  testWidgets('module pages never show the circular header back arrow',
+  testWidgets(
+      'main pages hide Back button and sub-pages show it for all roles',
       (tester) async {
-    const pages = [
+    const mainPages = [
+      Routes.webDashboard,
+      Routes.amcs,
       Routes.tasks,
+      Routes.ticketQueue,
+      Routes.myServiceTasks,
       Routes.globalSearch,
       Routes.announcements,
       Routes.auditLog,
       Routes.settings,
+    ];
+    const subPages = [
+      '${Routes.companyDetails}/1',
+      Routes.createAmc,
+      '${Routes.addEquipment}/new',
       '${Routes.taskDetails}/1',
+      '${Routes.equipmentDetails}/1',
     ];
     final router = GoRouter(
-      initialLocation: Routes.tasks,
+      initialLocation: Routes.webDashboard,
       routes: [
-        for (final path in const [
-          Routes.tasks,
-          Routes.globalSearch,
-          Routes.announcements,
-          Routes.auditLog,
-          Routes.settings,
-        ])
+        for (final path in mainPages)
           GoRoute(
             path: path,
             builder: (context, state) =>
-                const Scaffold(body: Text('Main page body')),
+                Scaffold(body: Text('Main page: $path')),
           ),
+        GoRoute(
+          path: '${Routes.companyDetails}/:companyId',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Company Details body')),
+        ),
+        GoRoute(
+          path: Routes.createAmc,
+          builder: (context, state) =>
+              const Scaffold(body: Text('Create Company body')),
+        ),
+        GoRoute(
+          path: '${Routes.addEquipment}/:companyId',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Add Equipment body')),
+        ),
         GoRoute(
           path: '${Routes.taskDetails}/:taskId',
           builder: (context, state) =>
-              const Scaffold(body: Text('Detail page body')),
+              const Scaffold(body: Text('Task Details body')),
+        ),
+        GoRoute(
+          path: '${Routes.equipmentDetails}/:equipmentId',
+          builder: (context, state) =>
+              const Scaffold(body: Text('Equipment Details body')),
         ),
       ],
     );
@@ -219,19 +244,36 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    for (final role in const [
-      UserRole.technician,
-      UserRole.seniorTechnician,
-      UserRole.coldRoomTechnician,
-      UserRole.manager,
-    ]) {
-      for (final path in pages) {
+    for (final role in UserRole.values) {
+      await pumpFor(role);
+      for (final path in mainPages) {
         router.go(path);
-        await pumpFor(role);
+        await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('web-module-back-button')),
           findsNothing,
-          reason: '${role.name} should not show the header back arrow on $path',
+          reason: '${role.name} should hide the Back button on $path',
+        );
+      }
+
+      for (final path in subPages) {
+        // Navigate from a main page to the sub-page so history has a target.
+        router.go(Routes.tasks);
+        await tester.pumpAndSettle();
+        router.go(path);
+        await tester.pumpAndSettle();
+        final backButton = find.byKey(const ValueKey('web-module-back-button'));
+        expect(
+          backButton,
+          findsOneWidget,
+          reason: '${role.name} should show the Back button on $path',
+        );
+        await tester.tap(backButton);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Main page: ${Routes.tasks}'),
+          findsOneWidget,
+          reason: '${role.name} tapping Back on $path should navigate back',
         );
       }
     }
