@@ -4,23 +4,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
+import '../../../../web/widgets/web_header_actions.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/analytics_provider.dart';
 import '../../data/dashboard_repository.dart';
 
 /// Super Admin / Manager analytics overview with a CSV export action.
-class AnalyticsScreen extends ConsumerWidget {
+class AnalyticsScreen extends ConsumerStatefulWidget {
   const AnalyticsScreen({super.key});
 
+  @override
+  ConsumerState<AnalyticsScreen> createState() => _AnalyticsScreenState();
+}
+
+class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
+    with WebHeaderActionsMixin {
   static const Color _green = Color(0xFF106220);
 
-  Future<void> _refresh(WidgetRef ref) async {
+  Future<void> _refresh() async {
     ref
       ..invalidate(dashboardUsersProvider)
       ..invalidate(userStatsProvider)
       ..invalidate(taskCountsProvider)
-      ..invalidate(companiesProvider)
-      ..invalidate(equipmentsProvider(null));
+      ..invalidate(companiesProvider);
     try {
       await ref.read(dashboardAnalyticsProvider.future);
     } catch (_) {
@@ -29,7 +35,8 @@ class AnalyticsScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    setHeaderActions(const []);
     final analytics = ref.watch(dashboardAnalyticsProvider);
 
     return Scaffold(
@@ -37,17 +44,17 @@ class AnalyticsScreen extends ConsumerWidget {
       body: SafeArea(
         child: Column(
           children: [
-            _header(context, ref, analytics.valueOrNull),
+            _header(context, analytics.valueOrNull),
             Expanded(
               child: RefreshIndicator(
                 color: _green,
-                onRefresh: () => _refresh(ref),
+                onRefresh: _refresh,
                 child: analytics.when(
                   skipLoadingOnRefresh: true,
                   loading: () => const Center(
                     child: CircularProgressIndicator(color: _green),
                   ),
-                  error: (e, _) => _errorState(e, () => _refresh(ref)),
+                  error: (e, _) => _errorState(e, _refresh),
                   data: _content,
                 ),
               ),
@@ -89,15 +96,6 @@ class AnalyticsScreen extends ConsumerWidget {
           [
             for (final e in a.amcsByStatus.entries)
               _Bar(e.key.label, e.value, _amcColor(e.key)),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _section(
-          'Equipment by Status',
-          a.totalEquipment,
-          [
-            for (final e in a.equipmentByStatus.entries)
-              _Bar(e.key.label, e.value, _equipmentColor(e.key)),
           ],
         ),
       ],
@@ -150,7 +148,7 @@ class AnalyticsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _header(BuildContext context, WidgetRef ref, DashboardAnalytics? a) {
+  Widget _header(BuildContext context, DashboardAnalytics? a) {
     return const Padding(
       padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Row(
@@ -260,9 +258,11 @@ class AnalyticsScreen extends ConsumerWidget {
         ),
         const SizedBox(width: 10),
         SizedBox(
-          width: 24,
+          width: 44,
           child: Text(
             '${bar.value}',
+            maxLines: 1,
+            softWrap: false,
             textAlign: TextAlign.right,
             style: const TextStyle(
               fontFamily: 'Montserrat',
@@ -299,13 +299,6 @@ class AnalyticsScreen extends ConsumerWidget {
         AmcHealth.active => const Color(0xFF106220),
         AmcHealth.expiringSoon => const Color(0xFFE08600),
         AmcHealth.expired => const Color(0xFFD32F2F),
-      };
-
-  Color _equipmentColor(EquipmentCondition s) => switch (s) {
-        EquipmentCondition.operational => const Color(0xFF106220),
-        EquipmentCondition.underMaintenance => const Color(0xFFE08600),
-        EquipmentCondition.faulty => const Color(0xFFD32F2F),
-        EquipmentCondition.retired => const Color(0xFF6B6B6B),
       };
 }
 
