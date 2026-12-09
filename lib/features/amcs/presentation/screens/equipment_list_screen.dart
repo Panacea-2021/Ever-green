@@ -235,213 +235,136 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
     final displayName = e.name.trim().isNotEmpty
         ? e.name
         : (serial.isNotEmpty ? serial : 'Equipment #${e.id}');
+    final card = Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _webLine),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: _green.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.precision_manufacturing,
+              color: _green,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF14201A),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'ID: ${e.id}',
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF106220),
+                        ),
+                      ),
+                    ),
+                    if (e.status != EquipmentCondition.operational)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFDECEA),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          e.status.label,
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFD32F2F),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if ((e.make ?? '').isNotEmpty || (e.model ?? '').isNotEmpty)
+                  _detailLine(
+                    'Model / Mfr',
+                    [
+                      if ((e.make ?? '').isNotEmpty) e.make!,
+                      if ((e.model ?? '').isNotEmpty) e.model!,
+                    ].join(' - '),
+                  ),
+                _detailLine(
+                  'Serial No.',
+                  serial.isEmpty ? '—' : serial,
+                ),
+                if (company.isNotEmpty) _detailLine('Company', company),
+                if (branch.isNotEmpty) _detailLine('Branch', branch),
+                if ((e.type ?? '').isNotEmpty) _detailLine('Type', e.type!),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (isCompanyManager) {
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onDoubleTap: () => _openEquipmentDetails(e),
+          child: SelectionArea(child: card),
+        ),
+      );
+    }
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: () => _openEquipmentDetails(e),
         borderRadius: BorderRadius.circular(16),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: _webLine),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: _green.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.precision_manufacturing,
-                  color: _green,
-                  size: 22,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: isCompanyManager
-                    ? SelectionArea(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              displayName,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: 'Montserrat',
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF14201A),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFE8F5E9),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    'ID: ${e.id}',
-                                    style: const TextStyle(
-                                      fontFamily: 'Montserrat',
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF106220),
-                                    ),
-                                  ),
-                                ),
-                                if (e.status != EquipmentCondition.operational)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFDECEA),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      e.status.label,
-                                      style: const TextStyle(
-                                        fontFamily: 'Montserrat',
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFFD32F2F),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            if ((e.make ?? '').isNotEmpty ||
-                                (e.model ?? '').isNotEmpty)
-                              _detailLine(
-                                'Model / Mfr',
-                                [
-                                  if ((e.make ?? '').isNotEmpty) e.make!,
-                                  if ((e.model ?? '').isNotEmpty) e.model!,
-                                ].join(' - '),
-                              ),
-                            _detailLine(
-                              'Serial No.',
-                              serial.isEmpty ? '—' : serial,
-                            ),
-                            if (company.isNotEmpty)
-                              _detailLine('Company', company),
-                            if (branch.isNotEmpty)
-                              _detailLine('Branch', branch),
-                            if ((e.type ?? '').isNotEmpty)
-                              _detailLine('Type', e.type!),
-                          ],
-                        ),
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            displayName,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: 'Montserrat',
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF14201A),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFE8F5E9),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  'ID: ${e.id}',
-                                  style: const TextStyle(
-                                    fontFamily: 'Montserrat',
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF106220),
-                                  ),
-                                ),
-                              ),
-                              if (e.status != EquipmentCondition.operational)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFDECEA),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    e.status.label,
-                                    style: const TextStyle(
-                                      fontFamily: 'Montserrat',
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFFD32F2F),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          if ((e.make ?? '').isNotEmpty ||
-                              (e.model ?? '').isNotEmpty)
-                            _detailLine(
-                              'Model / Mfr',
-                              [
-                                if ((e.make ?? '').isNotEmpty) e.make!,
-                                if ((e.model ?? '').isNotEmpty) e.model!,
-                              ].join(' - '),
-                            ),
-                          _detailLine(
-                            'Serial No.',
-                            serial.isEmpty ? '—' : serial,
-                          ),
-                          if (company.isNotEmpty)
-                            _detailLine('Company', company),
-                          if (branch.isNotEmpty) _detailLine('Branch', branch),
-                          if ((e.type ?? '').isNotEmpty)
-                            _detailLine('Type', e.type!),
-                        ],
-                      ),
-              ),
-            ],
-          ),
-        ),
+        child: card,
       ),
     );
   }
