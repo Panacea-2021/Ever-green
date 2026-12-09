@@ -185,8 +185,9 @@ class _Banner extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Image.asset(
-            'assets/images/company_building_bg.png',
+            'assets/images/company_header_bg.png',
             fit: BoxFit.cover,
+            alignment: Alignment.center,
             errorBuilder: (_, __, ___) => Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -204,8 +205,40 @@ class _Banner extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 colors: [
                   Colors.black.withValues(alpha: 0.05),
-                  Colors.black.withValues(alpha: 0.6),
+                  Colors.black.withValues(alpha: 0.5),
                 ],
+              ),
+            ),
+          ),
+          Positioned(
+            top: 16,
+            left: 16,
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.28),
+              shape: CircleBorder(
+                side: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.45),
+                  width: 1,
+                ),
+              ),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go(Routes.amcs);
+                  }
+                },
+                child: const SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Icon(
+                    Icons.arrow_back,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                ),
               ),
             ),
           ),
