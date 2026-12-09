@@ -916,34 +916,6 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     );
   }
 
-  Widget _outlineButton(String label, VoidCallback onTap) {
-    return IntrinsicWidth(
-      child: SizedBox(
-        height: 42,
-        child: OutlinedButton(
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          side: const BorderSide(color: Color(0xFFD32F2F), width: 1.5),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFFD32F2F),
-          ),
-        ),
-      ),
-    ),
-    );
-  }
-
   // ---- Actions ----
 
   void _assignSheet(TaskItem t) {
@@ -1219,14 +1191,6 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
       success: isReassign
           ? 'Reassigned to ${tech.name}'
           : 'Assigned to ${tech.name}',
-    );
-  }
-
-  void _unassign(TaskItem t) {
-    runTaskAction(
-      context,
-      () => ref.read(taskActionsProvider).unassign(t),
-      success: '${t.title} returned to the unassigned queue',
     );
   }
 
