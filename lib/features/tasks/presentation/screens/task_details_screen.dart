@@ -451,6 +451,7 @@ class TaskDetailsScreen extends ConsumerWidget {
   Widget _buildCompanyCard(String company, String client, String mobile,
       {String? imageUrl, String techMobile = '', String? acceptedBy, String technicianLabel = 'Accepted By', String? raisedBy,}) {
     return Container(
+      width: kIsWeb ? null : double.infinity,
       margin: const EdgeInsets.symmetric(horizontal: 11),
       padding: const EdgeInsets.fromLTRB(15, 18, 15, 20),
       decoration: BoxDecoration(

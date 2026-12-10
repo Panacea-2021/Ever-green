@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/models/task_item.dart';
 import 'task_workflow.dart' show taskImage;
 
-/// Task Board card from the new design: large image, title + priority star,
+/// Task Board card from the new design: large image, title,
 /// location / status row, Equipment / Company / Ticket ID rows, Created At, and
 /// the Report + Assign buttons. Individual tickets show the contact in place
 /// of the company and the address in place of the equipment.
@@ -14,7 +14,6 @@ class TaskBoardCard extends StatelessWidget {
     required this.onTap,
     required this.onReport,
     this.onAssign,
-    this.onToggleStar,
   });
 
   final TaskItem task;
@@ -23,9 +22,6 @@ class TaskBoardCard extends StatelessWidget {
 
   /// Null hides Assign / Reassign and Report takes the full width.
   final VoidCallback? onAssign;
-
-  /// Null makes the star read-only.
-  final VoidCallback? onToggleStar;
 
   static const Color _green = Color(0xFF106220);
   static const Color _darkGreen = Color(0xFF125420);
@@ -42,8 +38,6 @@ class TaskBoardCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = task;
-    final isHighPriority =
-        t.priority == TaskPriority.high || t.priority == TaskPriority.critical;
     final party = t.isIndividual ? t.contactName : t.companyName;
     return GestureDetector(
       onTap: onTap,
@@ -85,7 +79,6 @@ class TaskBoardCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          _star(isHighPriority),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -223,22 +216,6 @@ class TaskBoardCard extends StatelessWidget {
         height: 135,
         child: isPhoto ? taskImage(url, fallback: fallback) : fallback,
       ),
-    );
-  }
-
-  Widget _star(bool filled) {
-    final icon = Icon(
-      filled ? Icons.star : Icons.star_border,
-      color: filled ? Colors.amber : Colors.grey,
-      size: 24,
-    );
-    if (onToggleStar == null) {
-      return Padding(padding: const EdgeInsets.only(left: 4), child: icon);
-    }
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onToggleStar,
-      child: Padding(padding: const EdgeInsets.only(left: 4), child: icon),
     );
   }
 
