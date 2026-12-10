@@ -850,39 +850,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
     showModalBottomSheet(
       context: context,
+      useRootNavigator: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (_) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _sheetHandle(),
-          _sheetHeader(
-            AppLocalizations.of(context)?.selectLanguage ?? 'Select Language',
-            Icons.language_outlined,
-          ),
-          for (final l in langs)
-            ListTile(
-              leading: Icon(
-                l['code'] == ref.read(settingsPreferencesProvider).language
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-                color: _green,
-              ),
-              title: Text(l['label']!),
-              onTap: () {
-                ref.read(settingsPreferencesProvider.notifier)
-                    .setLanguage(l['code']!);
-                Navigator.pop(context);
-                _toast(
-                  AppLocalizations.of(context)?.languageSelected(l['label']!) ??
-                      'Language set to ${l['label']}',
-                );
-              },
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _sheetHandle(),
+            _sheetHeader(
+              AppLocalizations.of(context)?.selectLanguage ?? 'Select Language',
+              Icons.language_outlined,
             ),
-          const SizedBox(height: 12),
-        ],
+            for (final l in langs)
+              ListTile(
+                leading: Icon(
+                  l['code'] == ref.read(settingsPreferencesProvider).language
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: _green,
+                ),
+                title: Text(l['label']!),
+                onTap: () {
+                  ref.read(settingsPreferencesProvider.notifier)
+                      .setLanguage(l['code']!);
+                  Navigator.of(sheetContext).pop();
+                  _toast(
+                    AppLocalizations.of(context)?.languageSelected(l['label']!) ??
+                        'Language set to ${l['label']}',
+                  );
+                },
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
       ),
     );
   }

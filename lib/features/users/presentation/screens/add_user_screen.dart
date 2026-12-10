@@ -256,6 +256,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   /// manage their own company's client users.
   List<UserRole> _creatableRoles(UserRole actor) => UserRole.values.where((r) {
         if (r == UserRole.superAdmin) return false;
+        if (!kIsWeb && actor == UserRole.manager && r == UserRole.manager) {
+          return false;
+        }
         if (actor == UserRole.clientAdmin) return r == UserRole.client;
         return true;
       }).toList();

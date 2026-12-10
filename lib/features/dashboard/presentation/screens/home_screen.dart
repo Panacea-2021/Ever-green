@@ -1,4 +1,5 @@
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -201,6 +202,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     try {
       await Future.wait([
         ref.read(taskCountsProvider.future),
+        if (!kIsWeb &&
+            ref.read(currentUserRoleProvider) == UserRole.seniorTechnician)
+          ref.read(tasksProvider.future),
         ref.read(analyticsHistoryProvider.future),
       ]);
     } catch (_) {
@@ -214,8 +218,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   /// Task counts by status for the caller (`getAllTasksCount`), or null while
-  /// loading / on error.
-  TaskCounts? get _counts => ref.watch(taskCountsProvider).valueOrNull;
+  /// loading / on error. On mobile for Jr. Service Engineer
+  /// (`UserRole.seniorTechnician`), `getAllTasksCount` returns global counts
+  /// instead of the technician's own tasks, so derive the exact counts from
+  /// the scoped `taskItemsProvider` (same visibility rule as Task Board / My
+  /// Tasks, deduplicated per task).
+  TaskCounts? get _counts {
+    final role = ref.watch(currentUserRoleProvider);
+    if (!kIsWeb && role == UserRole.seniorTechnician) {
+      final user = ref.watch(currentUserProvider);
+      final items = ref.watch(taskItemsProvider).valueOrNull;
+      if (items == null) return null;
+      final uid = user?.backendId ?? 0;
+      final seen = <String>{};
+      final byStatus = <TaskStatus, int>{
+        TaskStatus.open: 0,
+        TaskStatus.hold: 0,
+        TaskStatus.inProgress: 0,
+        TaskStatus.completed: 0,
+        TaskStatus.closed: 0,
+      };
+      for (final t in items) {
+        if (!t.visibleToTechnician(uid)) continue;
+        final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
+        if (!seen.add(key)) continue;
+        final status = switch (t.serviceStatus) {
+          ti.ServiceStatus.open => TaskStatus.open,
+          ti.ServiceStatus.hold => TaskStatus.hold,
+          ti.ServiceStatus.inProgress => TaskStatus.inProgress,
+          ti.ServiceStatus.completed => TaskStatus.completed,
+          ti.ServiceStatus.closed => TaskStatus.closed,
+        };
+        byStatus[status] = (byStatus[status] ?? 0) + 1;
+      }
+      return TaskCounts(byStatus);
+    }
+    return ref.watch(taskCountsProvider).valueOrNull;
+  }
 
   /// Users visible to the caller; null when the role can't list users.
   List<User>? get _users => ref.watch(dashboardUsersProvider).valueOrNull;
