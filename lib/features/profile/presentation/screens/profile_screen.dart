@@ -907,7 +907,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget _buildMenuCard(BuildContext context, UserRole role) {
     final l10n = AppLocalizations.of(context);
     final items = <_MenuEntry>[
-      if (kIsWeb || role != UserRole.superAdmin) ...[
+      if (kIsWeb ||
+          (role != UserRole.superAdmin && role != UserRole.manager)) ...[
         _MenuEntry(
           icon: Icons.business_outlined,
           label: l10n?.companyProfile ?? 'Company Profile',

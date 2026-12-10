@@ -176,7 +176,11 @@ class TaskDetailsScreen extends ConsumerWidget {
         ? const <TaskButton>[]
         : [
             for (final b in taskDetailButtonsFor(task, user))
-              if (kIsWeb || b.action != TaskAction.unassign) b,
+              if (kIsWeb ||
+                  (b.action != TaskAction.unassign &&
+                      (b.action != TaskAction.delete ||
+                          role != UserRole.manager)))
+                b,
           ];
     final isClosed = task != null
         ? (task.status == TaskStatus.closed ||

@@ -144,7 +144,11 @@ void main() {
       final requested = item(row(approval: 'requested'));
       expect(
         taskActionsFor(requested, user(UserRole.seniorTechnician, 6)),
-        containsAll([TaskAction.approve, TaskAction.reject, TaskAction.assign]),
+        containsAll([TaskAction.approve, TaskAction.reject]),
+      );
+      expect(
+        taskActionsFor(requested, user(UserRole.seniorTechnician, 6)),
+        isNot(contains(TaskAction.assign)),
       );
       for (final role in [UserRole.superAdmin, UserRole.manager]) {
         expect(
@@ -240,7 +244,7 @@ void main() {
       final open = item(row(status: 'in_progress', technician: tech));
       final closed = item(row(status: 'closed', approval: 'confirmed', technician: tech));
       expect(canAssignFromCard(open, UserRole.manager), isTrue);
-      expect(canAssignFromCard(open, UserRole.seniorTechnician), isTrue);
+      expect(canAssignFromCard(open, UserRole.seniorTechnician), isFalse);
       expect(canAssignFromCard(open, UserRole.technician), isFalse);
       expect(canAssignFromCard(open, UserRole.client), isFalse);
       expect(canAssignFromCard(closed, UserRole.superAdmin), isFalse);
@@ -249,7 +253,7 @@ void main() {
 
     test('menu items follow the role', () {
       expect(taskMenuFor(UserRole.manager), TaskMenuItem.values);
-      expect(taskMenuFor(UserRole.seniorTechnician), [TaskMenuItem.assign]);
+      expect(taskMenuFor(UserRole.seniorTechnician), isEmpty);
       expect(taskMenuFor(UserRole.client), isEmpty);
     });
   });
