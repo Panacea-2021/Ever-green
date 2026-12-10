@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/task_item.dart';
@@ -85,7 +86,7 @@ class TaskBoardCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          _star(isHighPriority),
+                          if (kIsWeb) _star(isHighPriority),
                         ],
                       ),
                       const SizedBox(height: 6),

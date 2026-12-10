@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/permissions.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/theme/web_tokens.dart';
 import '../../../../web/widgets/web_search_state.dart';
@@ -44,7 +46,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     final canCreate = Permissions.canCreateAnnouncements(role);
     final announcementState = ref.watch(announcementControllerProvider);
 
-    return announcementState.when(
+    final body = announcementState.when(
       loading: () => const Center(
         child: CircularProgressIndicator(color: WebTokens.green),
       ),
@@ -173,6 +175,31 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
           ),
         );
       },
+    );
+
+    if (kIsWeb) return body;
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F8F5),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+          color: const Color(0xFF155622),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(
+          AppLocalizations.of(context)?.announcements ?? 'Announcements',
+          style: const TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF155622),
+          ),
+        ),
+      ),
+      body: SafeArea(top: false, child: body),
     );
   }
 

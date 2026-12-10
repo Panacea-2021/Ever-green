@@ -1748,18 +1748,21 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   Widget _buildImageUploadSection() {
     final showWebInlinePreviews = kIsWeb && _selectedImages.isNotEmpty;
+    final showMobileInlinePreviews = !kIsWeb && _selectedImages.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Upload block (on web, selected previews render neatly inside it).
+        // Upload block (selected previews render neatly inside it).
         GestureDetector(
           onTap: _showImagePickerDialog,
           child: Container(
             width: double.infinity,
-            height: kIsWeb ? null : 169,
-            constraints: kIsWeb ? const BoxConstraints(minHeight: 169) : null,
-            padding: kIsWeb
-                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 16)
+            height: (kIsWeb || showMobileInlinePreviews) ? null : 169,
+            constraints: (kIsWeb || showMobileInlinePreviews)
+                ? const BoxConstraints(minHeight: 169)
+                : null,
+            padding: (kIsWeb || showMobileInlinePreviews)
+                ? const EdgeInsets.symmetric(horizontal: 14, vertical: 14)
                 : null,
             decoration: BoxDecoration(
               color: kIsWeb ? const Color(0xFFF3F8F4) : const Color(0xFFEBEDFF),
@@ -1854,100 +1857,151 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                       ),
                     ],
                   )
-                : Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.06),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.cloud_upload_outlined,
-                          color: Colors.black.withValues(alpha: 0.55),
-                          size: 24,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      const Text(
-                        'Please upload your image here',
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.black,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Jpg,Png upto 5MB (Max 3 images)',
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 12,
-                          fontWeight: FontWeight.w400,
-                          color: Colors.black.withValues(alpha: 0.5),
-                        ),
-                      ),
-                    ],
-                  ),
-          ),
-        ),
-
-        // Selected image thumbnails (mobile only — web renders them inside the upload box).
-        if (!kIsWeb && _selectedImages.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 110,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: _selectedImages.length,
-              itemBuilder: (context, index) {
-                return Container(
-                  margin: const EdgeInsets.only(right: 12),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(13),
-                          border: Border.all(
-                            color: Colors.black.withValues(alpha: 0.5),
-                            width: 0.8,
+                : showMobileInlinePreviews
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              for (int index = 0;
+                                  index < _selectedImages.length;
+                                  index++)
+                                Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: const Color(0xFFD0D5EE),
+                                          width: 1,
+                                        ),
+                                      ),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: localImageThumb(
+                                          _selectedImages[index],
+                                          size: 84,
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: -6,
+                                      right: -6,
+                                      child: GestureDetector(
+                                        onTap: () => _removeImage(index),
+                                        child: Container(
+                                          width: 22,
+                                          height: 22,
+                                          decoration: const BoxDecoration(
+                                            color: Color(0xFFD32F2F),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.close,
+                                            size: 14,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              if (_selectedImages.length < 3)
+                                Container(
+                                  width: 92,
+                                  height: 92,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.78),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: const Color(0xFF9AC2A3),
+                                      width: 1.2,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.add_photo_alternate_outlined,
+                                        color: const Color(0xFF106220)
+                                            .withValues(alpha: 0.85),
+                                        size: 24,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      const Text(
+                                        'Add image',
+                                        style: TextStyle(
+                                          fontFamily: 'Montserrat',
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF106220),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
                           ),
-                        ),
-                        child:
-                            localImageThumb(_selectedImages[index], size: 88),
-                      ),
-                      Positioned(
-                        top: 0,
-                        right: 0,
-                        child: GestureDetector(
-                          onTap: () => _removeImage(index),
-                          child: Container(
-                            width: 20,
-                            height: 20,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFD32F2F),
+                          const SizedBox(height: 12),
+                          Text(
+                            '${_selectedImages.length}/3 images • Jpg,Png upto 5MB',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.black.withValues(alpha: 0.55),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.06),
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(
-                              Icons.close,
-                              size: 13,
-                              color: Colors.white,
+                            child: Icon(
+                              Icons.cloud_upload_outlined,
+                              color: Colors.black.withValues(alpha: 0.55),
+                              size: 24,
                             ),
                           ),
-                        ),
+                          const SizedBox(height: 14),
+                          const Text(
+                            'Please upload your image here',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.black,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Jpg,Png upto 5MB (Max 3 images)',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w400,
+                              color: Colors.black.withValues(alpha: 0.5),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                );
-              },
-            ),
           ),
-        ],
+        ),
       ],
     );
   }
@@ -2090,9 +2144,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                         ),
                         borderRadius: BorderRadius.circular(32),
                       ),
-                      child: const Text(
-                        'Save',
-                        style: TextStyle(
+                      child: Text(
+                        widget.isEdit ? 'Save' : 'Create',
+                        style: const TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 16,
                           fontWeight: FontWeight.w500,

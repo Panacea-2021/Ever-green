@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -6,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/permissions.dart';
 import '../../core/data/evergreen_repository.dart';
 import '../../core/router/routes.dart';
+import '../../core/widgets/scaffold_with_bottom_nav.dart';
+import '../../l10n/app_localizations.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
@@ -40,6 +43,7 @@ class AppDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
     final role = ref.watch(currentUserRoleProvider);
+    final l10n = AppLocalizations.of(context);
     final size = MediaQuery.of(context).size;
     final location =
         GoRouter.of(context).routerDelegate.currentConfiguration.uri.path;
@@ -79,18 +83,23 @@ class AppDrawer extends ConsumerWidget {
             child: Column(
               children: [
                 // Header with user profile and close button
-                _buildHeader(context, user?.name ?? role.label, role.label),
+                _buildHeader(
+                  context,
+                  user?.name ?? role.label,
+                  role.label,
+                  avatarUrl: user?.profilePictureUrl,
+                ),
 
                 const SizedBox(height: 8),
 
                 // Menu Label
-                const Padding(
-                  padding: EdgeInsets.only(left: 23, top: 8, bottom: 12),
+                Padding(
+                  padding: const EdgeInsets.only(left: 23, top: 8, bottom: 12),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'MENU',
-                      style: TextStyle(
+                      l10n?.menu ?? 'MENU',
+                      style: const TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 12,
                         fontWeight: FontWeight.w400,
@@ -110,7 +119,7 @@ class AppDrawer extends ConsumerWidget {
                         _buildMenuItem(
                           context,
                           svgIcon: 'assets/images/menu_home.svg',
-                          title: 'Home',
+                          title: l10n?.home ?? 'Home',
                           isSelected: location == Routes.home,
                           onTap: () {
                             Navigator.pop(context);
@@ -121,7 +130,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_company_list.svg',
-                            title: "Company's List",
+                            title: l10n?.companyList ?? "Company's List",
                             badge: companiesCount?.toString(),
                             isSelected: location == Routes.amcs,
                             onTap: () {
@@ -133,7 +142,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             icon: Icons.precision_manufacturing_outlined,
-                            title: 'Equipment List',
+                            title: l10n?.equipmentList ?? 'Equipment List',
                             isSelected: location == Routes.equipmentList,
                             onTap: () {
                               Navigator.pop(context);
@@ -144,33 +153,34 @@ class AppDrawer extends ConsumerWidget {
                           context,
                           svgIcon: 'assets/images/menu_tasks_list.svg',
                           title: role.isTechnicianLevel
-                              ? 'My Tasks'
+                              ? (l10n?.myTasks ?? 'My Tasks')
                               : role.isClientSide
-                                  ? 'My Service Tasks'
-                                  : 'Task Board',
+                                  ? (l10n?.myServiceTasks ?? 'My Service Tasks')
+                                  : (l10n?.taskBoard ?? 'Task Board'),
                           isSelected: location == Routes.tasks,
                           onTap: () {
                             Navigator.pop(context);
                             context.go(Routes.tasks);
                           },
                         ),
-                        // Super Admin also gets the personal task views
-                        // other roles have.
+                        // Super Admin gets the personal My Service Tasks view
+                        // on mobile (My Tasks is hidden for Super Admin).
                         if (role == UserRole.superAdmin) ...[
-                          _buildMenuItem(
-                            context,
-                            icon: Icons.task_alt_outlined,
-                            title: 'My Tasks',
-                            isSelected: location == Routes.myTasks,
-                            onTap: () {
-                              Navigator.pop(context);
-                              context.go(Routes.myTasks);
-                            },
-                          ),
+                          if (kIsWeb)
+                            _buildMenuItem(
+                              context,
+                              icon: Icons.task_alt_outlined,
+                              title: l10n?.myTasks ?? 'My Tasks',
+                              isSelected: location == Routes.myTasks,
+                              onTap: () {
+                                Navigator.pop(context);
+                                context.go(Routes.myTasks);
+                              },
+                            ),
                           _buildMenuItem(
                             context,
                             icon: Icons.home_repair_service_outlined,
-                            title: 'My Service Tasks',
+                            title: l10n?.myServiceTasks ?? 'My Service Tasks',
                             isSelected: location == Routes.myServiceTasks,
                             onTap: () {
                               Navigator.pop(context);
@@ -181,7 +191,7 @@ class AppDrawer extends ConsumerWidget {
                         _buildMenuItem(
                           context,
                           svgIcon: 'assets/images/menu_qr_scanner.svg',
-                          title: 'Search',
+                          title: l10n?.search ?? 'Search',
                           onTap: () {
                             Navigator.pop(context);
                             context.push(Routes.globalSearch);
@@ -190,7 +200,7 @@ class AppDrawer extends ConsumerWidget {
                         _buildMenuItem(
                           context,
                           icon: Icons.campaign_outlined,
-                          title: 'Announcements',
+                          title: l10n?.announcements ?? 'Announcements',
                           isSelected: location == Routes.announcements,
                           onTap: () {
                             Navigator.pop(context);
@@ -201,7 +211,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_add.svg',
-                            title: 'Create Task',
+                            title: l10n?.createTask ?? 'Create Task',
                             onTap: () {
                               Navigator.pop(context);
                               context.push('${Routes.addTask}/new');
@@ -211,7 +221,8 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_technicians.svg',
-                            title: 'Create Individual Task',
+                            title: l10n?.createIndividualTask ??
+                                'Create Individual Task',
                             isSelected: location == Routes.createIndividualTask,
                             onTap: () {
                               Navigator.pop(context);
@@ -222,7 +233,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_add.svg',
-                            title: 'Add Equipment',
+                            title: l10n?.addEquipment ?? 'Add Equipment',
                             onTap: () {
                               Navigator.pop(context);
                               context.push('${Routes.addEquipment}/new');
@@ -232,7 +243,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_users.svg',
-                            title: 'Users List',
+                            title: l10n?.usersList ?? 'Users List',
                             badge: usersCount?.toString(),
                             badgeColor: const Color(0xFFFF2F00),
                             onTap: () {
@@ -244,7 +255,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_assign_tasks.svg',
-                            title: 'Ticket Queue',
+                            title: l10n?.ticketQueue ?? 'Ticket Queue',
                             onTap: () {
                               Navigator.pop(context);
                               context.push(Routes.ticketQueue);
@@ -254,7 +265,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_flag.svg',
-                            title: 'Create Company',
+                            title: l10n?.createCompany ?? 'Create Company',
                             onTap: () {
                               Navigator.pop(context);
                               context.push(Routes.createAmc);
@@ -264,7 +275,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_flag.svg',
-                            title: 'AMC Renewals',
+                            title: l10n?.amcRenewals ?? 'AMC Renewals',
                             onTap: () {
                               Navigator.pop(context);
                               context.push(Routes.amcRenewals);
@@ -274,7 +285,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             svgIcon: 'assets/images/menu_tasks_list.svg',
-                            title: 'PM Schedule',
+                            title: l10n?.pmSchedule ?? 'PM Schedule',
                             onTap: () {
                               Navigator.pop(context);
                               context.push(Routes.pmSchedule);
@@ -284,7 +295,7 @@ class AppDrawer extends ConsumerWidget {
                           _buildMenuItem(
                             context,
                             icon: Icons.category_outlined,
-                            title: 'Issue Types',
+                            title: l10n?.issueTypes ?? 'Issue Types',
                             onTap: () {
                               Navigator.pop(context);
                               context.push(Routes.issueTypes);
@@ -407,74 +418,112 @@ class AppDrawer extends ConsumerWidget {
     );
   }
 
-  Widget _buildHeader(BuildContext context, String name, String roleLabel) {
+  Widget _buildHeader(
+    BuildContext context,
+    String name,
+    String roleLabel, {
+    String? avatarUrl,
+  }) {
+    final hasAvatar = avatarUrl != null && avatarUrl.trim().isNotEmpty;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 14, 0),
+      padding: const EdgeInsets.fromLTRB(16, 20, 14, 0),
       child: Row(
         children: [
-          // User Avatar
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE3F2FD),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: const Color(0xFF2196F3).withValues(alpha: 0.3),
-                width: 2,
-              ),
-            ),
-            child: ClipOval(
-              child: Image.asset(
-                'assets/images/avatar_placeholder.png',
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => const Center(
-                  child: Icon(
-                    Icons.person,
-                    color: Color(0xFF2196F3),
-                    size: 28,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          // User Name + role
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEBF0EA),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    roleLabel,
-                    style: const TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF125420),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                Navigator.pop(context);
+                context.go(Routes.profile);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Row(
+                  children: [
+                    // User Avatar
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE3F2FD),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFF155622).withValues(alpha: 0.25),
+                          width: 2,
+                        ),
+                      ),
+                      child: ClipOval(
+                        child: hasAvatar
+                            ? Image.network(
+                                avatarUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) =>
+                                    const Center(
+                                  child: Icon(
+                                    Icons.person,
+                                    color: Color(0xFF155622),
+                                    size: 28,
+                                  ),
+                                ),
+                              )
+                            : Image.asset(
+                                'assets/images/avatar_placeholder.png',
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) =>
+                                    const Center(
+                                  child: Icon(
+                                    Icons.person,
+                                    color: Color(0xFF2196F3),
+                                    size: 28,
+                                  ),
+                                ),
+                              ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    // User Name + role
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            name,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEBF0EA),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              roleLabel,
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF125420),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
           // Close Button
@@ -698,51 +747,63 @@ class AppDrawer extends ConsumerWidget {
   }
 
   Widget _buildLogoutButton(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final bottomPad = kIsWeb ? 24.0 : 32.0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(31, 16, 31, 24),
-      child: GestureDetector(
-        onTap: () async {
-          final shouldLogout = await _showLogoutDialog(context);
-          if (shouldLogout == true && context.mounted) {
-            // Perform logout via the controller so the persisted token is
-            // cleared (session only ends on explicit logout).
-            await ref.read(authControllerProvider).logout();
-            if (context.mounted) {
-              context.go(Routes.login);
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          top: BorderSide(color: Color(0xFFE8EEE9), width: 1),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(20, 14, 20, bottomPad),
+      child: Material(
+        color: const Color(0xFFFDECEC),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () async {
+            final shouldLogout = await _showLogoutDialog(context);
+            if (shouldLogout == true && context.mounted) {
+              // Perform logout via the controller so the persisted token is
+              // cleared (session only ends on explicit logout).
+              await ref.read(authControllerProvider).logout();
+              if (context.mounted) {
+                context.go(Routes.login);
+              }
             }
-          }
-        },
-        child: Container(
-          width: double.infinity,
-          height: 47,
-          decoration: BoxDecoration(
-            color: const Color(0xFFF3D8D8),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SvgPicture.asset(
-                'assets/images/menu_logout.svg',
-                width: 24,
-                height: 24,
-                colorFilter: const ColorFilter.mode(
-                  Color(0xFFE52020),
-                  BlendMode.srcIn,
-                ),
+          },
+          child: Container(
+            width: double.infinity,
+            height: 50,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: const Color(0xFFF9C6C6),
+                width: 1,
               ),
-              const SizedBox(width: 12),
-              const Text(
-                'LOGOUT',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFFE52020),
-                  letterSpacing: -0.42,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.logout_rounded,
+                  size: 20,
+                  color: Color(0xFFD32F2F),
                 ),
-              ),
-            ],
+                const SizedBox(width: 10),
+                Text(
+                  l10n?.logout ?? 'Logout',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFD32F2F),
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

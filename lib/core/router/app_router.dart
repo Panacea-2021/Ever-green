@@ -299,12 +299,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'selectAmc',
         builder: (context, state) => const SelectAmcScreen(),
       ),
-      if (kIsWeb)
-        GoRoute(
-          path: Routes.announcements,
-          name: 'announcements',
-          builder: (context, state) => const AnnouncementsScreen(),
-        ),
+      GoRoute(
+        path: Routes.announcements,
+        name: 'announcements',
+        builder: (context, state) => const AnnouncementsScreen(),
+      ),
       GoRoute(
         path: Routes.scanner,
         name: 'scanner',
@@ -691,13 +690,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) {
               final status =
                   state.extra is TaskStatus ? state.extra! as TaskStatus : null;
+              final openConfirmed = !kIsWeb &&
+                  (state.uri.queryParameters['tab'] == 'confirmed' ||
+                      state.extra == 'confirmed');
               return NoTransitionPage(
                 child: kIsWeb
                     ? WebTaskBoardScreen(initialStatus: status)
                     : TaskBoardScreen(
-                        key: ValueKey(status),
+                        key: ValueKey(openConfirmed ? 'confirmed' : status),
                         isRootTab: true,
                         initialStatus: status,
+                        initialConfirmed: openConfirmed,
                       ),
               );
             },

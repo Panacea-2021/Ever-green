@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/count_badge.dart';
@@ -40,6 +41,9 @@ class TaskBoardScreen extends ConsumerStatefulWidget {
   /// Tab selected when the screen opens (null = All).
   final TaskStatus? initialStatus;
 
+  /// When true, opens directly on the Confirmed tab.
+  final bool initialConfirmed;
+
   /// Optional personal scope (Super Admin "My Tasks" / "My Service Tasks"
   /// modules). Null keeps the default role-based board.
   final TaskBoardScope? scope;
@@ -51,6 +55,7 @@ class TaskBoardScreen extends ConsumerStatefulWidget {
     super.key,
     this.isRootTab = false,
     this.initialStatus,
+    this.initialConfirmed = false,
     this.scope,
     this.titleOverride,
   });
@@ -64,22 +69,53 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   String _query = '';
   TaskStatus? _statusFilter;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final ScrollController _filterScrollController = ScrollController();
+
+  void _scrollConfirmedChipIntoView() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_filterScrollController.hasClients) return;
+      _filterScrollController.animateTo(
+        _filterScrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     _statusFilter = widget.initialStatus;
+    _confirmedTab = widget.initialConfirmed;
+    if (_confirmedTab) _scrollConfirmedChipIntoView();
+  }
+
+  @override
+  void dispose() {
+    _filterScrollController.dispose();
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant TaskBoardScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialStatus != widget.initialStatus) {
+    if (oldWidget.initialStatus != widget.initialStatus ||
+        oldWidget.initialConfirmed != widget.initialConfirmed) {
       _statusFilter = widget.initialStatus;
+      _confirmedTab = widget.initialConfirmed;
+      if (_confirmedTab) {
+        _deletedTab = false;
+        _scrollConfirmedChipIntoView();
+      }
     }
   }
 
   /// The "Deleted" chip (Super Admin / Manager) lists soft-deleted tickets.
   bool _deletedTab = false;
+
+  /// The "Confirmed" chip lists fully closed/confirmed tickets.
+  bool _confirmedTab = false;
+  static const String _confirmedLabel = 'Confirmed';
 
   TaskActionHandler get _handler => TaskActionHandler(
         context,
@@ -127,18 +163,10 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
     final searched = scoped.where((t) => t.matchesQuery(_query)).toList();
     final visible = searched.where((t) {
+      if (_confirmedTab) return t.serviceStatus == ServiceStatus.closed;
       return _statusFilter == null || t.status == _statusFilter;
     }).toList()
-      ..sort((a, b) {
-        // Overdue first, then priority, then newest.
-        final ao = a.isOverdue() ? 1 : 0;
-        final bo = b.isOverdue() ? 1 : 0;
-        if (ao != bo) return bo - ao;
-        if (a.priority.rank != b.priority.rank) {
-          return b.priority.rank - a.priority.rank;
-        }
-        return b.createdAt.compareTo(a.createdAt);
-      });
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     final canSeeDeleted =
         role == UserRole.superAdmin || role == UserRole.manager;
@@ -156,13 +184,20 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       'All': loaded ? searched.length : null,
       for (final (label, status) in _statusChips)
         label: loaded ? searched.where((t) => t.status == status).length : null,
+      _confirmedLabel: loaded
+          ? searched
+              .where((t) => t.serviceStatus == ServiceStatus.closed)
+              .length
+          : null,
       _deletedLabel: deletedCount,
     };
     final selectedLabel = showDeleted
         ? _deletedLabel
-        : _statusFilter == null
-            ? 'All'
-            : _statusChips.firstWhere((c) => c.$2 == _statusFilter).$1;
+        : _confirmedTab
+            ? _confirmedLabel
+            : _statusFilter == null
+                ? 'All'
+                : _statusChips.firstWhere((c) => c.$2 == _statusFilter).$1;
     final selectedCount = counts[selectedLabel];
 
     final title = widget.titleOverride ??
@@ -730,11 +765,11 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         child: TextField(
           onChanged: (v) => setState(() => _query = v),
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-          decoration: const InputDecoration(
-            hintText: 'Search Tasks',
-            prefixIcon: Icon(Icons.search, color: Color(0xFF9B9B9B)),
+          decoration: InputDecoration(
+            hintText: AppLocalizations.of(context)?.searchTasks ?? 'Search Tasks',
+            prefixIcon: const Icon(Icons.search, color: Color(0xFF9B9B9B)),
             border: InputBorder.none,
-            contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
           ),
         ),
       ),
@@ -755,25 +790,37 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     final chips = <MapEntry<String, TaskStatus?>>[
       const MapEntry('All', null),
       for (final (label, status) in _statusChips) MapEntry(label, status),
+      const MapEntry(_confirmedLabel, null),
       if (canSeeDeleted) const MapEntry(_deletedLabel, null),
     ];
     return SizedBox(
       height: 44,
       child: ListView.separated(
+        controller: _filterScrollController,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: chips.length,
         separatorBuilder: (_, __) => const SizedBox(width: 10),
         itemBuilder: (_, i) {
           final isDeletedChip = chips[i].key == _deletedLabel;
+          final isConfirmedChip = chips[i].key == _confirmedLabel;
           final sel = isDeletedChip
               ? _deletedTab
-              : !_deletedTab && _statusFilter == chips[i].value;
+              : isConfirmedChip
+                  ? _confirmedTab
+                  : !_deletedTab &&
+                      !_confirmedTab &&
+                      _statusFilter == chips[i].value;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() {
               _deletedTab = isDeletedChip;
-              if (!isDeletedChip) _statusFilter = chips[i].value;
+              _confirmedTab = isConfirmedChip;
+              if (!isDeletedChip && !isConfirmedChip) {
+                _statusFilter = chips[i].value;
+              } else {
+                _statusFilter = null;
+              }
             }),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/routes.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../data/notifications_provider.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
@@ -106,86 +107,779 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   Widget build(BuildContext context) {
     final feed = ref.watch(notificationsControllerProvider);
     if (kIsWeb) return _buildWebNotifications(feed);
+    return _buildMobileNotifications(feed);
+  }
 
-    final hasUnread =
-        feed.valueOrNull?.items.any((e) => !e.notification.isRead) ?? false;
+  Widget _buildMobileNotifications(AsyncValue<NotificationsFeed> state) {
+    final feed = state.valueOrNull;
+    final items = feed?.items ?? const <NotificationEntry>[];
+    final loadedUnread =
+        items.where((entry) => !entry.notification.isRead).length;
+    final apiUnread = ref.watch(unreadNotificationsCountProvider).valueOrNull;
+    final unreadCount = apiUnread ?? loadedUnread;
+    final total = feed?.totalCount ?? items.length;
+    final totalLabel = '$total';
+    final unreadLabel = '$unreadCount';
+    final readLabel = '${(total - unreadCount).clamp(0, total)}';
+    final query = _webSearch.trim().toLowerCase();
+    final filteredItems = items.where((entry) {
+      final notification = entry.notification;
+      final matchesFilter = switch (_webFilter) {
+        'unread' => !notification.isRead,
+        'read' => notification.isRead,
+        _ => true,
+      };
+      final matchesSearch = query.isEmpty ||
+          notification.title.toLowerCase().contains(query) ||
+          notification.description.toLowerCase().contains(query) ||
+          (notification.taskId?.toString().contains(query) ?? false) ||
+          (notification.taskId != null &&
+              '#${notification.taskId}'.contains(query));
+      return matchesFilter && matchesSearch;
+    }).toList();
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      body: Stack(
-        children: [
-          // Background image with 30% opacity
-          Positioned.fill(
-            child: Opacity(
-              opacity: 0.3,
-              child: Image.asset(
-                'assets/images/home_bg.png',
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(color: Colors.white);
-                },
+      backgroundColor: _webBackground,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Mobile top bar with back navigation
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 16, 4),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 20,
+                      color: Color(0xFF17201A),
+                    ),
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                  const Text(
+                    'Notifications',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF17201A),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
-          // Main content
-          SafeArea(
-            child: Column(
-              children: [
-                // Header
-                _buildHeader(context, hasUnread),
-                // Notifications List
-                Expanded(
-                  child: RefreshIndicator(
-                    color: _green,
-                    onRefresh: _refresh,
-                    child: feed.when(
-                      loading: () {
-                        final cached = feed.valueOrNull;
-                        if (cached != null) {
-                          return cached.items.isEmpty
-                              ? _message(
-                                  icon: Icons.notifications_none,
-                                  title: 'No notifications yet',
-                                  subtitle: 'Task updates will show up here.',
-                                )
-                              : _buildNotificationsList(cached);
-                        }
-                        return const Center(
-                          child: CircularProgressIndicator(color: _green),
-                        );
-                      },
-                      error: (e, _) {
-                        final cached = feed.valueOrNull;
-                        if (cached != null) {
-                          return cached.items.isEmpty
-                              ? _message(
-                                  icon: Icons.notifications_none,
-                                  title: 'No notifications yet',
-                                  subtitle: 'Task updates will show up here.',
-                                )
-                              : _buildNotificationsList(cached);
-                        }
-                        return _message(
-                          icon: Icons.cloud_off_outlined,
-                          title: "Couldn't load notifications",
-                          subtitle: '$e',
-                          onRetry: _refresh,
-                        );
-                      },
-                      data: (data) => data.items.isEmpty
-                          ? _message(
-                              icon: Icons.notifications_none,
-                              title: 'No notifications yet',
-                              subtitle: 'Task updates will show up here.',
-                            )
-                          : _buildNotificationsList(data),
+            Expanded(
+              child: RefreshIndicator(
+                color: _green,
+                onRefresh: _refresh,
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: _buildMobileSummary(
+                        totalLabel: totalLabel,
+                        unreadLabel: unreadLabel,
+                        readLabel: readLabel,
+                        unreadCount: unreadCount,
+                      ),
                     ),
+                    if (feed != null)
+                      SliverToBoxAdapter(
+                        child: _buildMobileFilters(
+                          totalLabel: totalLabel,
+                          unreadLabel: unreadLabel,
+                          readLabel: readLabel,
+                        ),
+                      ),
+                    if (feed?.loadMoreError != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          child: Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Some notifications could not be loaded.',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF8A5A00),
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => unawaited(
+                                  ref
+                                      .read(
+                                        notificationsControllerProvider
+                                            .notifier,
+                                      )
+                                      .loadMore(),
+                                ),
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (feed == null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 64,
+                          ),
+                          child: state.hasError
+                              ? _mobileStatusMessage(
+                                  icon: Icons.cloud_off_outlined,
+                                  title: "Couldn't load notifications",
+                                  subtitle: '${state.error}',
+                                  onRetry: _refresh,
+                                )
+                              : const Center(
+                                  child: CircularProgressIndicator(
+                                    color: _green,
+                                  ),
+                                ),
+                        ),
+                      )
+                    else if (filteredItems.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 48,
+                          ),
+                          child: feed.loadingMore
+                              ? const Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CircularProgressIndicator(color: _green),
+                                      SizedBox(height: 12),
+                                      Text(
+                                        'Loading notifications...',
+                                        style: TextStyle(
+                                          fontFamily: 'Montserrat',
+                                          fontSize: 13,
+                                          color: Color(0xFF68716B),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : _mobileStatusMessage(
+                                  icon: Icons.notifications_none,
+                                  title: query.isNotEmpty
+                                      ? 'No matching notifications'
+                                      : _webFilter == 'read'
+                                          ? 'No read notifications found'
+                                          : _webFilter == 'unread'
+                                              ? 'No unread notifications'
+                                              : 'No notifications yet',
+                                  subtitle: query.isNotEmpty
+                                      ? 'Try another search.'
+                                      : feed.hasMore
+                                          ? 'Load older notifications to see more.'
+                                          : 'Task updates will show up here.',
+                                  onRetry: feed.hasMore
+                                      ? () => unawaited(
+                                            ref
+                                                .read(
+                                                  notificationsControllerProvider
+                                                      .notifier,
+                                                )
+                                                .loadMore(),
+                                          )
+                                      : null,
+                                  actionLabel:
+                                      feed.hasMore ? 'Load more' : 'Retry',
+                                ),
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                        sliver: SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) => _buildMobileNotificationCard(
+                              filteredItems[index],
+                            ),
+                            childCount: filteredItems.length,
+                          ),
+                        ),
+                      ),
+                    if (feed != null &&
+                        feed.hasMore &&
+                        feed.loadMoreError == null &&
+                        !_loadingAllPages)
+                      SliverToBoxAdapter(
+                        child: _buildFooter(feed),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileSummary({
+    required String totalLabel,
+    required String unreadLabel,
+    required String readLabel,
+    required int unreadCount,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE8EEE9)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x100E3E1B),
+              blurRadius: 14,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE4F2E7),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.notifications,
+                    color: _green,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Notifications',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF17201A),
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Stay updated with your tasks and activities',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 12,
+                          color: Color(0xFF68716B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _mobileMetricTile(
+                    icon: Icons.layers_rounded,
+                    value: totalLabel,
+                    label: 'Total',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _mobileMetricTile(
+                    icon: Icons.circle,
+                    value: unreadLabel,
+                    label: 'Unread',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _mobileMetricTile(
+                    icon: Icons.check,
+                    value: readLabel,
+                    label: 'Read',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 42,
+              child: FilledButton.icon(
+                key: const ValueKey('notifications-mark-all-read-mobile'),
+                onPressed: unreadCount == 0 || _markingAllRead
+                    ? null
+                    : _markAllWebNotificationsRead,
+                icon: _markingAllRead
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.check, size: 18),
+                label: Text(
+                  AppLocalizations.of(context)?.markAllAsRead ??
+                      'Mark All as Read',
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _green,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: const Color(0xFFA8B9AA),
+                  textStyle: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _mobileMetricTile({
+    required IconData icon,
+    required String value,
+    required String label,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF9FBF9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEEF1EE)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: const BoxDecoration(
+              color: Color(0xFFE9F4EB),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 14, color: _green),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 15,
+                    height: 1.1,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF17201A),
+                  ),
+                ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 10.5,
+                    color: Color(0xFF68716B),
                   ),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _mobileStatusMessage({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    VoidCallback? onRetry,
+    String actionLabel = 'Retry',
+  }) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 46, color: Colors.black26),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF17201A),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 13,
+              color: Color(0xFF68716B),
+            ),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 14),
+            OutlinedButton(
+              onPressed: onRetry,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _green,
+                side: const BorderSide(color: _green),
+                shape: const StadiumBorder(),
+              ),
+              child: Text(
+                actionLabel,
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _ensureReadNotificationsLoaded() async {
+    for (var i = 0; i < 6; i++) {
+      if (!mounted || _webFilter != 'read') return;
+      final feed = ref.read(notificationsControllerProvider).valueOrNull;
+      if (feed == null) return;
+      final hasRead = feed.items.any((e) => e.notification.isRead);
+      if (hasRead || !feed.hasMore || feed.loadingMore) return;
+      await ref.read(notificationsControllerProvider.notifier).loadMore();
+    }
+  }
+
+  Widget _buildMobileFilters({
+    required String totalLabel,
+    required String unreadLabel,
+    required String readLabel,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: _mobileFilterChip('all', 'All', totalLabel)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _mobileFilterChip('unread', 'Unread', unreadLabel),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: _mobileFilterChip('read', 'Read', readLabel)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 44,
+            child: TextField(
+              key: const ValueKey('notifications-search-mobile'),
+              onChanged: (value) => setState(() => _webSearch = value),
+              style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13.5),
+              decoration: InputDecoration(
+                hintText: 'Search notifications...',
+                hintStyle: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 13.5,
+                  color: Color(0xFF89918B),
+                ),
+                prefixIcon: const Icon(Icons.search, color: _green, size: 20),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: Color(0xFFDCE8DE)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: _green, width: 1.4),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mobileFilterChip(String filter, String label, String count) {
+    final selected = _webFilter == filter;
+    return OutlinedButton(
+      key: ValueKey('notifications-filter-mobile-$filter'),
+      onPressed: () {
+        setState(() => _webFilter = filter);
+        if (filter == 'read') {
+          unawaited(_ensureReadNotificationsLoaded());
+        }
+      },
+      style: OutlinedButton.styleFrom(
+        foregroundColor: selected ? Colors.white : const Color(0xFF29332B),
+        backgroundColor: selected ? _green : Colors.white,
+        side: BorderSide(
+          color: selected ? _green : const Color(0xFFDCE5DE),
+          width: 1.2,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        minimumSize: const Size(0, 38),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text('$label ($count)', maxLines: 1),
+      ),
+    );
+  }
+
+  Widget _buildMobileNotificationCard(NotificationEntry entry) {
+    final notification = entry.notification;
+    final style = _notificationStyle(notification.title);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border(
+          left: BorderSide(color: style.accent, width: 3.5),
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x100E3E1B),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey('notification-card-mobile-${notification.id}'),
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _onNotificationTap(entry),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: style.background,
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                            child: Icon(
+                              style.icon,
+                              size: 24,
+                              color: style.accent,
+                            ),
+                          ),
+                          if (!notification.isRead)
+                            Positioned(
+                              top: -3,
+                              right: -3,
+                              child: Container(
+                                width: 12,
+                                height: 12,
+                                decoration: BoxDecoration(
+                                  color: _green,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                notification.title,
+                                style: const TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF17201A),
+                                ),
+                              ),
+                              if (notification.taskId != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE7F3E9),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    '#${notification.taskId}',
+                                    style: const TextStyle(
+                                      fontFamily: 'Montserrat',
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF17632B),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            notification.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 13,
+                              height: 1.4,
+                              color: Color(0xFF68716B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEDF5EE),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.person_outline,
+                              size: 15,
+                              color: _green,
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                'Service Engineer : ${entry.acceptedBy ?? '—'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF17632B),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.access_time,
+                          size: 14,
+                          color: Color(0xFF818982),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _relativeTime(notification.createdAt),
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: Color(0xFF59615B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
