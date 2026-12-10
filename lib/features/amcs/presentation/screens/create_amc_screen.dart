@@ -2130,7 +2130,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                             ),
                           )
                         : Text(
-                            widget.isEdit ? 'Update' : 'Save',
+                            widget.isEdit ? 'Save' : 'Create',
                             style: const TextStyle(
                               fontFamily: 'Montserrat',
                               fontSize: 16,

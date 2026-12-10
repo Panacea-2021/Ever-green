@@ -105,16 +105,14 @@ void main() {
     expect(report.width, greaterThan(card.width * 0.8));
   });
 
-  testWidgets('star is filled for high priority and toggles when allowed', (tester) async {
-    var toggles = 0;
-    await pumpCard(tester, item(row()), onToggleStar: () => toggles++);
-    expect(find.byIcon(Icons.star), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.star));
-    expect(toggles, 1);
+  testWidgets('star is hidden on mobile task cards', (tester) async {
+    await pumpCard(tester, item(row()), onToggleStar: () {});
+    expect(find.byIcon(Icons.star), findsNothing);
+    expect(find.byIcon(Icons.star_border), findsNothing);
 
     await pumpCard(tester, item(row(priority: 'medium')));
-    expect(find.byIcon(Icons.star_border), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.star_border));
+    expect(find.byIcon(Icons.star), findsNothing);
+    expect(find.byIcon(Icons.star_border), findsNothing);
   });
 
   testWidgets('individual ticket shows contact and address', (tester) async {

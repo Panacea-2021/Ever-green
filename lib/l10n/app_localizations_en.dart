@@ -119,6 +119,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get closed => 'Closed';
 
   @override
+  String get confirmed => 'Confirmed';
+
+  @override
   String get poc => 'POC';
 
   @override
@@ -144,6 +147,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get save => 'Save';
+
+  @override
+  String get create => 'Create';
+
+  @override
+  String get add => 'Add';
+
+  @override
+  String get bulkUpload => 'Bulk Upload';
 
   @override
   String get submit => 'Submit';
@@ -244,6 +256,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get welcome => 'Welcome';
+
+  @override
+  String get welcomeBack => 'Welcome back,';
 
   @override
   String get support => 'Support';
@@ -400,6 +415,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get closedMoCard => 'Closed (mo)';
 
   @override
+  String get taskStatus => 'Task Status';
+
+  @override
   String get taskStatusOverview => 'Task Status Overview';
 
   @override
@@ -544,4 +562,136 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get couldNotLoadEquipment => 'Could not load equipment';
+
+  @override
+  String get selectLanguage => 'Select Language';
+
+  @override
+  String get quickActions => 'Quick Actions';
+
+  @override
+  String get addCompany => 'Add Company';
+
+  @override
+  String get searchTasks => 'Search Tasks';
+
+  @override
+  String get allTasks => 'All Tasks';
+
+  @override
+  String get report => 'Report';
+
+  @override
+  String get reassign => 'Reassign';
+
+  @override
+  String get createdAt => 'Created At';
+
+  @override
+  String get taskDetails => 'Task Details';
+
+  @override
+  String get companyInformation => 'Company Information';
+
+  @override
+  String get contactInformation => 'Contact Information';
+
+  @override
+  String get actions => 'Actions';
+
+  @override
+  String get edit => 'Edit';
+
+  @override
+  String get name => 'Name';
+
+  @override
+  String get raisedBy => 'Raised By';
+
+  @override
+  String get assignedTo => 'Assigned To';
+
+  @override
+  String get acceptedBy => 'Accepted By';
+
+  @override
+  String get engineerMobile => 'Engineer Mobile';
+
+  @override
+  String get ticketId => 'Ticket ID';
+
+  @override
+  String get serviceType => 'Service Type';
+
+  @override
+  String get serviceEngineer => 'Service Engineer';
+
+  @override
+  String get equipmentSerialNo => 'Equipment S.No';
+
+  @override
+  String get lastUpdatedOn => 'Last Updated on';
+
+  @override
+  String get myProfile => 'My Profile';
+
+  @override
+  String get accountInformation => 'Account Information';
+
+  @override
+  String get fullName => 'Full Name';
+
+  @override
+  String get emailAddress => 'Email Address';
+
+  @override
+  String get mobileNumber => 'Mobile Number';
+
+  @override
+  String get roleDesignation => 'Role / Designation';
+
+  @override
+  String get addPhoto => 'Add Photo';
+
+  @override
+  String get changePhoto => 'Change Photo';
+
+  @override
+  String get removePhoto => 'Remove Photo';
+
+  @override
+  String get companyProfile => 'Company Profile';
+
+  @override
+  String get myTasksHistory => 'My Tasks History';
+
+  @override
+  String get myServiceHistory => 'My Service History';
+
+  @override
+  String get manageEmployees => 'Manage Employees';
+
+  @override
+  String get editProfile => 'Edit Profile';
+
+  @override
+  String get chooseFromGallery => 'Choose from Gallery';
+
+  @override
+  String get takeAPhoto => 'Take a Photo';
+
+  @override
+  String get total => 'Total';
+
+  @override
+  String get unread => 'Unread';
+
+  @override
+  String get read => 'Read';
+
+  @override
+  String get markAllAsRead => 'Mark All as Read';
+
+  @override
+  String get searchNotifications => 'Search notifications...';
 }

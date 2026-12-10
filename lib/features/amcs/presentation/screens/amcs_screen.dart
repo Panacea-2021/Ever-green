@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -744,7 +745,12 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                 decoration: BoxDecoration(
                   color: company.isActive
                       ? const Color(0xFFEBF0EA)
-                      : const Color(0xFFFDECEC),
+                      : (kIsWeb
+                          ? const Color(0xFFFDECEC)
+                          : const Color(0xFFFFE4E6)),
+                  border: (!kIsWeb && !company.isActive)
+                      ? Border.all(color: const Color(0xFFFECDD3), width: 1)
+                      : null,
                   borderRadius: BorderRadius.circular(48),
                 ),
                 child: Row(
@@ -756,7 +762,9 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                       decoration: BoxDecoration(
                         color: company.isActive
                             ? const Color(0xFF125420)
-                            : const Color(0xFFC62828),
+                            : (kIsWeb
+                                ? const Color(0xFFC62828)
+                                : const Color(0xFFB91C1C)),
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -769,7 +777,9 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                         fontWeight: FontWeight.w600,
                         color: company.isActive
                             ? const Color(0xFF125420)
-                            : const Color(0xFFC62828),
+                            : (kIsWeb
+                                ? const Color(0xFFC62828)
+                                : const Color(0xFFB91C1C)),
                       ),
                     ),
                   ],

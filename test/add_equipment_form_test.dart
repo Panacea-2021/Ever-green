@@ -85,8 +85,8 @@ void main() {
     await tester.tap(find.text('${DateTime.now().year}'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Save'));
-    await tester.tap(find.text('Save'));
+    await tester.ensureVisible(find.text('Add'));
+    await tester.tap(find.text('Add'));
     await tester.pump();
     expect(find.text('Please upload an equipment image'), findsOneWidget);
     expect(find.text('Choose One'), findsOneWidget);
