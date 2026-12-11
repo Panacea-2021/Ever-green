@@ -192,7 +192,8 @@ void main() {
         );
         final actions = taskButtonsFor(task, u).map((b) => b.action);
         expect(actions, contains(TaskAction.markCompleted), reason: '$role');
-        expect(actions, contains(TaskAction.closeTask), reason: '$role');
+        // Mobile: Mark Completed covers closing, so Close Task is not offered.
+        expect(actions, isNot(contains(TaskAction.closeTask)), reason: '$role');
       }
       // POC cannot finish/confirm a task raised by someone else
       expect(

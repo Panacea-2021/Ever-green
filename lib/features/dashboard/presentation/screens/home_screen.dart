@@ -1848,20 +1848,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: _taskCard(
-                Icons.check_circle_outline,
-                'Confirmed',
-                confirmed,
-                const Color(0xFF5B899E),
-                TaskStatus.closed,
-              ),
-            ),
-          ],
-        ),
         const SizedBox(height: 10),
         LayoutBuilder(
           builder: (context, constraints) {

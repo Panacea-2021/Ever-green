@@ -862,34 +862,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       builder: (sheetContext) => SafeArea(
         top: false,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _sheetHandle(),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _sheetHandle(),
             _sheetHeader(
               AppLocalizations.of(context)?.selectLanguage ?? 'Select Language',
               Icons.language_outlined,
             ),
-            for (final l in langs)
-              ListTile(
-                leading: Icon(
-                  l['code'] == ref.read(settingsPreferencesProvider).language
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_off,
-                  color: _green,
-                ),
-                title: Text(l['label']!),
-                onTap: () {
-                  ref.read(settingsPreferencesProvider.notifier)
-                      .setLanguage(l['code']!);
+          for (final l in langs)
+            ListTile(
+              leading: Icon(
+                l['code'] == ref.read(settingsPreferencesProvider).language
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+                color: _green,
+              ),
+              title: Text(l['label']!),
+              onTap: () {
+                ref.read(settingsPreferencesProvider.notifier)
+                    .setLanguage(l['code']!);
                   Navigator.of(sheetContext).pop();
                   _toast(
                     AppLocalizations.of(context)?.languageSelected(l['label']!) ??
                         'Language set to ${l['label']}',
                   );
-                },
-              ),
-            const SizedBox(height: 12),
-          ],
+              },
+            ),
+          const SizedBox(height: 12),
+        ],
         ),
       ),
     );
@@ -1115,17 +1115,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         builder: (ctx, setSheetState) => SafeArea(
           top: false,
           child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              20,
+        padding: EdgeInsets.fromLTRB(
+          20,
               10,
-              20,
-              MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _sheetHandle(),
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sheetHandle(),
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -1189,8 +1189,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ),
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: controller,
+            TextField(
+              controller: controller,
                   maxLines: 5,
                   minLines: 4,
                   maxLength: 500,
@@ -1201,18 +1201,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     height: 1.45,
                     color: Color(0xFF1C2B20),
                   ),
-                  decoration: InputDecoration(
-                    hintText: 'Tell us what’s working or what could be better…',
+              decoration: InputDecoration(
+                hintText: 'Tell us what’s working or what could be better…',
                     hintStyle: TextStyle(
                       fontFamily: 'Montserrat',
                       fontSize: 13.5,
                       color: Colors.black.withValues(alpha: 0.4),
                     ),
-                    filled: true,
+                filled: true,
                     fillColor: const Color(0xFFF5F8F5),
-                    contentPadding: const EdgeInsets.all(14),
+                contentPadding: const EdgeInsets.all(14),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(14),
                       borderSide: const BorderSide(
                         color: Color(0xFFD6E4D8),
                         width: 1,
@@ -1224,10 +1224,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         color: _green,
                         width: 1.5,
                       ),
-                    ),
-                  ),
                 ),
-                const SizedBox(height: 16),
+              ),
+            ),
+            const SizedBox(height: 16),
                 Row(
                   children: [
                     Expanded(
@@ -1258,16 +1258,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         submitting ? 'Submitting…' : 'Submit Feedback',
                         () async {
                           if (submitting) return;
-                          final text = controller.text.trim();
-                          if (text.isEmpty) {
+              final text = controller.text.trim();
+              if (text.isEmpty) {
                             _toast(
                               'Please write your feedback first',
                               error: true,
                             );
-                            return;
-                          }
+                return;
+              }
                           setSheetState(() => submitting = true);
-                          Navigator.pop(ctx);
+              Navigator.pop(ctx);
                           await _submitFeedback(text);
                         },
                       ),

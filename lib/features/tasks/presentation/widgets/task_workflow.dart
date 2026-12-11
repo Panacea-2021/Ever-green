@@ -142,7 +142,9 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
 
   // "Confirm Work" action for Super Admin, Manager, Client Admin, or the POC
   // who created the task (own company only) when task is in "completed" state.
-  if (canConfirmWork(t, role, userId: user?.backendId)) {
+  // Mobile: Confirm & Rate already confirms, so Confirm Work is hidden there.
+  final hideConfirmWork = !kIsWeb && rates;
+  if (!hideConfirmWork && canConfirmWork(t, role, userId: user?.backendId)) {
     add(TaskAction.confirmWork, TaskButtonKind.filled);
   }
 
@@ -150,9 +152,11 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
     if (t.serviceStatus != ServiceStatus.completed) {
       add(TaskAction.markCompleted);
     }
-    // Confirm & Rate already closes the ticket for client-side roles.
-    // Also skip closeTask if confirmWork is available (they serve same purpose)
-    if (!rates && !canConfirmWork(t, role, userId: user?.backendId)) {
+    // Mobile: Mark Completed already stores Completed, so Close Task is hidden.
+    // Website keeps it.
+    if (kIsWeb &&
+        !rates &&
+        !canConfirmWork(t, role, userId: user?.backendId)) {
       add(TaskAction.closeTask, TaskButtonKind.filled);
     }
   }
