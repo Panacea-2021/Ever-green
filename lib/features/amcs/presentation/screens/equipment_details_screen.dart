@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:printing/printing.dart';
 
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
@@ -147,15 +146,12 @@ class _EquipmentDetailsScreenState
 
       final name = task.ticketNo.isEmpty ? '${task.id}' : task.ticketNo;
       final filename = 'service_report_${qrFileSlug(name)}.pdf';
-      if (kIsWeb) {
-        await downloadBytes(
-          bytes,
-          filename,
-          mimeType: 'application/pdf',
-        );
-      } else {
-        await Printing.sharePdf(bytes: bytes, filename: filename);
-      }
+      // Mobile: save the file to the device (pick location) instead of share.
+      await downloadBytes(
+        bytes,
+        filename,
+        mimeType: 'application/pdf',
+      );
     } catch (err) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -170,12 +166,21 @@ class _EquipmentDetailsScreenState
   Future<void> _downloadQr(Equipment e) async {
     setState(() => _downloading = true);
     try {
-      await shareQrStickerPdf(
-        ref,
-        equipmentIds: [e.id],
-        filename:
-            'qr_${qrFileSlug(e.egSerialNumber.isEmpty ? e.name : e.egSerialNumber)}.pdf',
-      );
+      final filename =
+          'qr_${qrFileSlug(e.egSerialNumber.isEmpty ? e.name : e.egSerialNumber)}.pdf';
+      if (kIsWeb) {
+        await shareQrStickerPdf(
+          ref,
+          equipmentIds: [e.id],
+          filename: filename,
+        );
+      } else {
+        // Mobile: save the sticker PDF to the device instead of share.
+        final bytes = await ref
+            .read(equipmentApiProvider)
+            .qrStickerPdf(equipmentIds: [e.id]);
+        await downloadBytes(bytes, filename, mimeType: 'application/pdf');
+      }
     } catch (err) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

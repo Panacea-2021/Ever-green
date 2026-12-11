@@ -690,17 +690,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) {
               final status =
                   state.extra is TaskStatus ? state.extra! as TaskStatus : null;
-              final openConfirmed = !kIsWeb &&
-                  (state.uri.queryParameters['tab'] == 'confirmed' ||
-                      state.extra == 'confirmed');
+              final completedTab = state.extra == 'completed';
               return NoTransitionPage(
                 child: kIsWeb
                     ? WebTaskBoardScreen(initialStatus: status)
                     : TaskBoardScreen(
-                        key: ValueKey(openConfirmed ? 'confirmed' : status),
+                        key: ValueKey((status, completedTab)),
                         isRootTab: true,
                         initialStatus: status,
-                        initialConfirmed: openConfirmed,
+                        initiallyCompleted: completedTab,
                       ),
               );
             },

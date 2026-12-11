@@ -51,6 +51,9 @@ class TaskBoardScreen extends ConsumerStatefulWidget {
   /// Optional title override (e.g. "Task History" when opened from Profile).
   final String? titleOverride;
 
+  /// Opens the mobile board on the "Completed" filter (from the home grid).
+  final bool initiallyCompleted;
+
   const TaskBoardScreen({
     super.key,
     this.isRootTab = false,
@@ -58,55 +61,81 @@ class TaskBoardScreen extends ConsumerStatefulWidget {
     this.initialConfirmed = false,
     this.scope,
     this.titleOverride,
+    this.initiallyCompleted = false,
   });
 
   @override
   ConsumerState<TaskBoardScreen> createState() => _TaskBoardScreenState();
 }
 
+enum _MobileTaskFilter {
+  all,
+  open,
+  hold,
+  inProgress,
+  completed,
+  confirmed,
+  deleted,
+}
+
 class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   static const Color _green = Color(0xFF106220);
   String _query = '';
   TaskStatus? _statusFilter;
+  late _MobileTaskFilter _mobileFilter;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  final ScrollController _filterScrollController = ScrollController();
+  final Map<_MobileTaskFilter, GlobalKey> _chipKeys = {
+    for (final f in _MobileTaskFilter.values) f: GlobalKey(),
+  };
 
-  void _scrollConfirmedChipIntoView() {
+  void _scrollSelectedChipIntoView({bool animate = true}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_filterScrollController.hasClients) return;
-      _filterScrollController.animateTo(
-        _filterScrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
+      if (!mounted) return;
+      final ctx = _chipKeys[_mobileFilter]?.currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.5,
+        duration: animate ? const Duration(milliseconds: 220) : Duration.zero,
         curve: Curves.easeOut,
       );
     });
+  }
+
+  _MobileTaskFilter _filterFromStatus(TaskStatus? s) {
+    if (s == null) return _MobileTaskFilter.all;
+    switch (s) {
+      case TaskStatus.open:
+        return _MobileTaskFilter.open;
+      case TaskStatus.hold:
+        return _MobileTaskFilter.hold;
+      case TaskStatus.inProgress:
+        return _MobileTaskFilter.inProgress;
+      case TaskStatus.closed:
+        return _MobileTaskFilter.confirmed;
+    }
   }
 
   @override
   void initState() {
     super.initState();
     _statusFilter = widget.initialStatus;
-    _confirmedTab = widget.initialConfirmed;
-    if (_confirmedTab) _scrollConfirmedChipIntoView();
+    _mobileFilter = _initialMobileFilter();
+    _scrollSelectedChipIntoView(animate: false);
   }
 
-  @override
-  void dispose() {
-    _filterScrollController.dispose();
-    super.dispose();
-  }
+  _MobileTaskFilter _initialMobileFilter() => widget.initiallyCompleted
+      ? _MobileTaskFilter.completed
+      : _filterFromStatus(widget.initialStatus);
 
   @override
   void didUpdateWidget(covariant TaskBoardScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialStatus != widget.initialStatus ||
-        oldWidget.initialConfirmed != widget.initialConfirmed) {
+        oldWidget.initiallyCompleted != widget.initiallyCompleted) {
       _statusFilter = widget.initialStatus;
-      _confirmedTab = widget.initialConfirmed;
-      if (_confirmedTab) {
-        _deletedTab = false;
-        _scrollConfirmedChipIntoView();
-      }
+      _mobileFilter = _initialMobileFilter();
+      _scrollSelectedChipIntoView();
     }
   }
 
@@ -151,10 +180,11 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     if (widget.scope != null) {
       scoped = all.where(taskInScope);
     } else if (role.isTechnicianLevel) {
-      // Own tickets plus open unassigned pool (Accept to claim).
-      scoped = all.where(
-        (t) => t.visibleToTechnician(user?.backendId ?? 0),
-      );
+      // The backend already returns exactly what this technician may see
+      // (own tickets plus the open unassigned pool, or the full team for
+      // senior technicians). Re-filtering by owner here hid completed and
+      // confirmed tickets, so trust the server list as the website does.
+      scoped = all;
     } else if (role == UserRole.client) {
       scoped = all.where(
         (t) => t.clientId != null && t.clientId == user?.backendId,
@@ -162,15 +192,40 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     }
 
     final searched = scoped.where((t) => t.matchesQuery(_query)).toList();
-    final visible = searched.where((t) {
-      if (_confirmedTab) return t.serviceStatus == ServiceStatus.closed;
-      return _statusFilter == null || t.status == _statusFilter;
-    }).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    bool matchesMobileFilter(TaskItem t) {
+      switch (_mobileFilter) {
+        case _MobileTaskFilter.all:
+          return true;
+        case _MobileTaskFilter.open:
+          return t.status == TaskStatus.open;
+        case _MobileTaskFilter.hold:
+          return t.status == TaskStatus.hold;
+        case _MobileTaskFilter.inProgress:
+          return t.status == TaskStatus.inProgress;
+        case _MobileTaskFilter.completed:
+          return t.isCompleted;
+        case _MobileTaskFilter.confirmed:
+          return t.serviceStatus == ServiceStatus.closed;
+        case _MobileTaskFilter.deleted:
+          return false;
+      }
+    }
 
-    final canSeeDeleted =
-        role == UserRole.superAdmin || role == UserRole.manager;
-    final showDeleted = canSeeDeleted && _deletedTab;
+    final visible = searched.where((t) {
+      if (kIsWeb) {
+        return _statusFilter == null || t.status == _statusFilter;
+      }
+      return matchesMobileFilter(t);
+    }).toList()
+      ..sort((a, b) {
+        // Latest created task always on top.
+        return b.createdAt.compareTo(a.createdAt);
+      });
+
+    // Same as the website Task Board: the Deleted chip is shown to every role.
+    const canSeeDeleted = true;
+    final showDeleted =
+        canSeeDeleted && (kIsWeb ? _deletedTab : _mobileFilter == _MobileTaskFilter.deleted);
     final deletedCount = canSeeDeleted
         ? ref
             .watch(deletedTasksProvider)
@@ -182,9 +237,18 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     final loaded = async.hasValue;
     final counts = <String, int?>{
       'All': loaded ? searched.length : null,
-      for (final (label, status) in _statusChips)
-        label: loaded ? searched.where((t) => t.status == status).length : null,
-      _confirmedLabel: loaded
+      'Open': loaded
+          ? searched.where((t) => t.status == TaskStatus.open).length
+          : null,
+      'Hold': loaded
+          ? searched.where((t) => t.status == TaskStatus.hold).length
+          : null,
+      'In Progress': loaded
+          ? searched.where((t) => t.status == TaskStatus.inProgress).length
+          : null,
+      'Completed':
+          loaded ? searched.where((t) => t.isCompleted).length : null,
+      'Confirmed': loaded
           ? searched
               .where((t) => t.serviceStatus == ServiceStatus.closed)
               .length
@@ -193,11 +257,12 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     };
     final selectedLabel = showDeleted
         ? _deletedLabel
-        : _confirmedTab
-            ? _confirmedLabel
-            : _statusFilter == null
-                ? 'All'
-                : _statusChips.firstWhere((c) => c.$2 == _statusFilter).$1;
+        : _mobileFilterChips
+            .firstWhere(
+              (c) => c.$2 == _mobileFilter,
+              orElse: () => const ('All', _MobileTaskFilter.all),
+            )
+            .$1;
     final selectedCount = counts[selectedLabel];
 
     final title = widget.titleOverride ??
@@ -776,98 +841,96 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     );
   }
 
-  static const _statusChips = <(String, TaskStatus)>[
-    ('Open', TaskStatus.open),
-    ('Hold', TaskStatus.hold),
-    ('In Progress', TaskStatus.inProgress),
-    ('Closed', TaskStatus.closed),
+  static const _mobileFilterChips = <(String, _MobileTaskFilter)>[
+    ('All', _MobileTaskFilter.all),
+    ('Open', _MobileTaskFilter.open),
+    ('Hold', _MobileTaskFilter.hold),
+    ('In Progress', _MobileTaskFilter.inProgress),
+    ('Completed', _MobileTaskFilter.completed),
+    ('Confirmed', _MobileTaskFilter.confirmed),
   ];
 
   /// Rounded status chips with "All" first, then "Deleted" for
   /// [canSeeDeleted]; the active chip is filled green. Each shows its
   /// [counts] entry once loaded.
   Widget _filters(bool canSeeDeleted, Map<String, int?> counts) {
-    final chips = <MapEntry<String, TaskStatus?>>[
-      const MapEntry('All', null),
-      for (final (label, status) in _statusChips) MapEntry(label, status),
-      const MapEntry(_confirmedLabel, null),
-      if (canSeeDeleted) const MapEntry(_deletedLabel, null),
+    final chips = <(String, _MobileTaskFilter)>[
+      ..._mobileFilterChips,
+      if (canSeeDeleted) (_deletedLabel, _MobileTaskFilter.deleted),
     ];
     return SizedBox(
       height: 44,
-      child: ListView.separated(
-        controller: _filterScrollController,
+      child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: chips.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (_, i) {
-          final isDeletedChip = chips[i].key == _deletedLabel;
-          final isConfirmedChip = chips[i].key == _confirmedLabel;
-          final sel = isDeletedChip
-              ? _deletedTab
-              : isConfirmedChip
-                  ? _confirmedTab
-                  : !_deletedTab &&
-                      !_confirmedTab &&
-                      _statusFilter == chips[i].value;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() {
-              _deletedTab = isDeletedChip;
-              _confirmedTab = isConfirmedChip;
-              if (!isDeletedChip && !isConfirmedChip) {
-                _statusFilter = chips[i].value;
-              } else {
-                _statusFilter = null;
-              }
-            }),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-              decoration: BoxDecoration(
-                color: sel ? _green : Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: sel ? _green : const Color(0xFFE0E0E0),
-                  width: 1.2,
-                ),
-                boxShadow: sel
-                    ? [
-                        BoxShadow(
-                          color: _green.withValues(alpha: 0.25),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
+        child: Row(
+          children: [
+            for (var i = 0; i < chips.length; i++) ...[
+              if (i > 0) const SizedBox(width: 10),
+              Builder(builder: (_) {
+                final label = chips[i].$1;
+                final filter = chips[i].$2;
+                final sel = _mobileFilter == filter;
+                return GestureDetector(
+                  key: _chipKeys[filter],
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    setState(() {
+                      _mobileFilter = filter;
+                      _deletedTab = filter == _MobileTaskFilter.deleted;
+                    });
+                    _scrollSelectedChipIntoView();
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    alignment: Alignment.center,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: sel ? _green : Colors.white,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: sel ? _green : const Color(0xFFE0E0E0),
+                        width: 1.2,
+                      ),
+                      boxShadow: sel
+                          ? [
+                              BoxShadow(
+                                color: _green.withValues(alpha: 0.25),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: sel ? Colors.white : const Color(0xFF1F1F1F),
+                          ),
                         ),
-                      ]
-                    : null,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    chips[i].key,
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: sel ? Colors.white : const Color(0xFF1F1F1F),
+                        if (counts[label] != null) ...[
+                          const SizedBox(width: 6),
+                          CountBadge(
+                            counts[label]!,
+                            key: Key('taskStatusCount-$label'),
+                            onDark: sel,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  if (counts[chips[i].key] != null) ...[
-                    const SizedBox(width: 6),
-                    CountBadge(
-                      counts[chips[i].key]!,
-                      key: Key('taskStatusCount-${chips[i].key}'),
-                      onDark: sel,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          );
-        },
+                );
+              }),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -879,7 +942,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         widget.isRootTab ? ScaffoldWithBottomNav.bottomInset(context) : 24.0;
     final padding = EdgeInsets.fromLTRB(17, 8, 17, bottomPad);
 
-    if (_statusFilter != TaskStatus.open) {
+    if (_mobileFilter != _MobileTaskFilter.open) {
       return ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: padding,
@@ -957,9 +1020,6 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       onAssign: canAssignFromCard(t, role)
           ? () => _handler.assign(t, reassign: t.hasAssignee)
           : null,
-      onToggleStar: canToggleTaskPriority(t, role)
-          ? () => _handler.togglePriority(t)
-          : null,
     );
   }
 
@@ -994,7 +1054,15 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: EdgeInsets.fromLTRB(17, 8, 17, bottomPad),
                       itemCount: tasks.length,
-                      itemBuilder: (_, i) => DeletedTaskCard(task: tasks[i]),
+                      // Same card layout as the website's Deleted view: the
+                      // regular task card with Report only (no assign).
+                      itemBuilder: (_, i) => TaskBoardCard(
+                        task: tasks[i],
+                        onTap: () => context.push(
+                          '${Routes.taskDetails}/${tasks[i].id}',
+                        ),
+                        onReport: () => _handler.serviceReport(tasks[i]),
+                      ),
                     ),
     );
   }

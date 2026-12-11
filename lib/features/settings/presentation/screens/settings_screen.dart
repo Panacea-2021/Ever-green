@@ -533,8 +533,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       _divider(),
       _navTile(
         Icons.feedback_outlined,
-        l10n?.sendFeedback ?? 'Send Feedback',
-        onTap: _showFeedbackSheet,
+        ref.watch(currentUserRoleProvider) == UserRole.superAdmin
+            ? 'View Feedback'
+            : (l10n?.sendFeedback ?? 'Send Feedback'),
+        onTap: ref.read(currentUserRoleProvider) == UserRole.superAdmin
+            ? _showViewFeedbackSheet
+            : _showFeedbackSheet,
       ),
       _divider(),
       _navTile(
@@ -1090,7 +1094,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 return;
               }
               Navigator.pop(ctx);
-              await _shareFeedback(text);
+              await _submitFeedback(text);
             }),
           ],
         ),
@@ -1264,7 +1268,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           }
                           setSheetState(() => submitting = true);
                           Navigator.pop(ctx);
-                          await _shareFeedback(text);
+                          await _submitFeedback(text);
                         },
                       ),
                     ),
@@ -1274,6 +1278,430 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Future<void> _submitFeedback(String text) async {
+    try {
+      final resp = await ref
+          .read(evergreenRepositoryProvider)
+          .api
+          .post<dynamic>('user/submitAppFeedback', data: {'message': text});
+      resp.fold((f) => throw Exception(f.message), (_) {});
+      if (mounted) _toast('Feedback sent to Super Admin');
+    } catch (e) {
+      if (mounted) _toast('Failed to send feedback: $e', error: true);
+    }
+  }
+
+  void _showViewFeedbackSheet() {
+    Future<List<Map<String, dynamic>>> fetch() async {
+      final resp = await ref
+          .read(evergreenRepositoryProvider)
+          .api
+          .post<dynamic>('user/getAppFeedback');
+      final body = resp.fold((f) => throw Exception(f.message), (v) => v);
+      final list = body is Map ? body['data'] : body;
+      if (list is List) {
+        return list
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+      return const [];
+    }
+
+    String fmtDate(dynamic raw) {
+      final dt = DateTime.tryParse('${raw ?? ''}')?.toLocal();
+      if (dt == null) return '';
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${two(dt.day)}-${two(dt.month)}-${dt.year} • ${two(dt.hour)}:${two(dt.minute)}';
+    }
+
+    String formatRole(String raw) {
+      final cleaned = raw.trim().replaceAll('_', ' ');
+      if (cleaned.isEmpty) return '';
+      return cleaned
+          .split(' ')
+          .where((w) => w.isNotEmpty)
+          .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+          .join(' ');
+    }
+
+    Widget buildContent(BuildContext ctx) {
+      var future = fetch();
+      var query = '';
+      return StatefulBuilder(
+        builder: (context, setModalState) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!kIsWeb) _sheetHandle(),
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F5E9),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.feedback_outlined,
+                    color: Color(0xFF125420),
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'User Feedback',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF17201A),
+                        ),
+                      ),
+                      Text(
+                        'Feedback submitted across all logins',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 12,
+                          color: Color(0xFF68716B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh',
+                  onPressed: () => setModalState(() => future = fetch()),
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    color: Color(0xFF125420),
+                  ),
+                ),
+                if (kIsWeb)
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close, color: Color(0xFF68716B)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              onChanged: (v) => setModalState(() => query = v.trim().toLowerCase()),
+              style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13),
+              decoration: InputDecoration(
+                hintText: 'Search by name, role, phone or message...',
+                hintStyle: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 13,
+                  color: Color(0xFF8C948E),
+                ),
+                prefixIcon: const Icon(
+                  Icons.search,
+                  size: 19,
+                  color: Color(0xFF68716B),
+                ),
+                filled: true,
+                fillColor: const Color(0xFFF6FAF6),
+                isDense: true,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE0ECE1)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE0ECE1)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide:
+                      const BorderSide(color: Color(0xFF125420), width: 1.4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Expanded(
+              child: FutureBuilder<List<Map<String, dynamic>>>(
+                future: future,
+                builder: (_, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Center(
+                      child: CircularProgressIndicator(
+                        color: Color(0xFF125420),
+                      ),
+                    );
+                  }
+                  if (snap.hasError) {
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.cloud_off_outlined,
+                              size: 40, color: Color(0xFF9EA9A0)),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Could not load feedback: ${snap.error}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 13,
+                              color: Colors.red,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  final allItems = snap.data ?? const [];
+                  final items = query.isEmpty
+                      ? allItems
+                      : allItems.where((item) {
+                          final hay = [
+                            '${item['user_name'] ?? ''}',
+                            '${item['user_role'] ?? ''}',
+                            '${item['user_phone'] ?? ''}',
+                            '${item['message'] ?? ''}',
+                          ].join(' ').toLowerCase();
+                          return hay.contains(query);
+                        }).toList();
+                  if (items.isEmpty) {
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.inbox_outlined,
+                              size: 44, color: Color(0xFF9EA9A0)),
+                          const SizedBox(height: 10),
+                          Text(
+                            query.isEmpty
+                                ? 'No feedback received yet.'
+                                : 'No matching feedback found.',
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: Color(0xFF68716B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  return ListView.separated(
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (_, i) {
+                      final item = items[i];
+                      final name = '${item['user_name'] ?? 'User'}'.trim();
+                      final initial =
+                          name.isNotEmpty ? name[0].toUpperCase() : 'U';
+                      final role = formatRole('${item['user_role'] ?? ''}');
+                      final phone = '${item['user_phone'] ?? ''}'.trim();
+                      final msg = '${item['message'] ?? ''}'.trim();
+                      final date = fmtDate(item['created_at']);
+                      return Container(
+                        padding: const EdgeInsets.all(15),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFE3ECE4)),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x0D0E3E1B),
+                              blurRadius: 12,
+                              offset: Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CircleAvatar(
+                                  radius: 19,
+                                  backgroundColor: const Color(0xFFE8F5E9),
+                                  child: Text(
+                                    initial,
+                                    style: const TextStyle(
+                                      fontFamily: 'Montserrat',
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF125420),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            name.isEmpty ? 'User' : name,
+                                            style: const TextStyle(
+                                              fontFamily: 'Montserrat',
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF17201A),
+                                            ),
+                                          ),
+                                          if (role.isNotEmpty)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFE8F5E9),
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                              ),
+                                              child: Text(
+                                                role,
+                                                style: const TextStyle(
+                                                  fontFamily: 'Montserrat',
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Color(0xFF125420),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Row(
+                                        children: [
+                                          if (phone.isNotEmpty) ...[
+                                            const Icon(
+                                              Icons.phone_outlined,
+                                              size: 12,
+                                              color: Color(0xFF68716B),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              phone,
+                                              style: const TextStyle(
+                                                fontFamily: 'Montserrat',
+                                                fontSize: 11.5,
+                                                color: Color(0xFF68716B),
+                                              ),
+                                            ),
+                                            if (date.isNotEmpty)
+                                              const Text(
+                                                '  •  ',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: Color(0xFF9EA9A0),
+                                                ),
+                                              ),
+                                          ],
+                                          if (date.isNotEmpty)
+                                            Flexible(
+                                              child: Text(
+                                                date,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontFamily: 'Montserrat',
+                                                  fontSize: 11.5,
+                                                  color: Color(0xFF68716B),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF7FAF7),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                msg,
+                                style: const TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 13.5,
+                                  color: Color(0xFF1F1F1F),
+                                  height: 1.45,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (kIsWeb) {
+      showDialog(
+        context: context,
+        builder: (ctx) => Dialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680, maxHeight: 640),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: buildContent(ctx),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        height: MediaQuery.of(ctx).size.height * 0.82,
+        padding: EdgeInsets.fromLTRB(
+          20,
+          12,
+          20,
+          20 + MediaQuery.of(ctx).padding.bottom,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: buildContent(ctx),
       ),
     );
   }
