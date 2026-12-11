@@ -9,6 +9,7 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
@@ -610,18 +611,36 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
   }
 
+  static const int _maxImageBytes = 5 * 1024 * 1024;
+
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final file = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1600,
-        imageQuality: 85,
-      );
-      if (file != null && mounted) {
+      final file = (kIsWeb && source == ImageSource.camera)
+          ? await captureWebPhoto(context)
+          : await ImagePicker().pickImage(
+              source: source,
+              maxWidth: 1600,
+              imageQuality: 85,
+            );
+      if (file == null || !mounted) return;
+      final size = await file.length();
+      if (size > _maxImageBytes) {
+        if (mounted) {
+          _showError('Image size must be 5 MB or less.');
+        }
+        return;
+      }
+      if (mounted) {
         setState(() => _selectedImage = file);
       }
     } catch (e) {
-      if (mounted) _showError('Could not pick image: $e');
+      if (mounted) {
+        _showError(
+          source == ImageSource.camera
+              ? 'Could not open camera: $e'
+              : 'Could not pick image: $e',
+        );
+      }
     }
   }
 
@@ -683,6 +702,47 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           const SizedBox(width: 12),
                           const Text(
                             'Choose from Gallery',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _pickImage(ImageSource.camera);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F8F4),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.camera_alt,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Text(
+                            'Take Photo',
                             style: TextStyle(
                               fontFamily: 'Montserrat',
                               fontWeight: FontWeight.w500,
@@ -1132,12 +1192,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       _webPair(
         _webField(
           controller: _nameController,
-          hint: 'Name (Optional)',
+          hint: 'Name',
           icon: Icons.person_outline,
         ),
         _webField(
           controller: _mobileController,
-          hint: 'Mobile Number (Optional)',
+          hint: 'Mobile Number',
           icon: Icons.phone_outlined,
           keyboardType: TextInputType.phone,
         ),
@@ -1146,15 +1206,42 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       _webPair(
         _webField(
           controller: _emailController,
-          hint: 'Email (Optional)',
+          hint: 'Email',
           icon: Icons.alternate_email,
           keyboardType: TextInputType.emailAddress,
         ),
-        _webField(
-          controller: _passwordController,
-          hint: 'Password (Auto-generated)',
-          icon: Icons.lock_outline,
-          isPassword: true,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _webField(
+              controller: _passwordController,
+              hint: 'Password',
+              icon: Icons.lock_outline,
+              isPassword: true,
+            ),
+            if (!widget.isEdit)
+              TextButton.icon(
+                key: const Key('webRegeneratePassword'),
+                onPressed: () => setState(() {
+                  _passwordController.text = generatePassword();
+                }),
+                icon: const Icon(
+                  Icons.autorenew,
+                  size: 16,
+                  color: AppColors.primary,
+                ),
+                label: const Text(
+                  'Generate New Password',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     ];

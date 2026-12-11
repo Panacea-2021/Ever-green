@@ -9,6 +9,7 @@ import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../auth/domain/models/user_model.dart';
@@ -406,7 +407,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                 focusNode: _frequencyFocus,
                 onClear: () => setState(() => _selectedFrequency = null),
                 child: kIsWeb
-                    ? _webPmFrequencyField()
+                    ? _dropdownField(
+                        'PM Frequency',
+                        _selectedFrequency,
+                        const [],
+                        (_) {},
+                        onTapOverride: _pickPmFrequency,
+                      )
                     : _dropdownField(
                         'PM Frequency',
                         _selectedFrequency,
@@ -713,10 +720,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       return;
     }
 
-    // Keep a fixed, sensible menu height so all options are reachable via
-    // internal scrolling, regardless of the space below the field.
-    const menuMaxHeight = 240.0;
-
     final updatedField = fieldContext.findRenderObject();
     final updatedOverlay = overlay.context.findRenderObject();
     if (updatedOverlay is! RenderBox ||
@@ -738,20 +741,21 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     final fieldTop = updatedField.localToGlobal(Offset.zero).dy -
         updatedOverlay.localToGlobal(Offset.zero).dy;
 
-    // Decide whether to open below or above the field so the menu is never
-    // clipped by the viewport (which previously showed only "Daily").
+    // Compact height for all 5 options (~38px each + 8px padding = ~198px).
+    const double itemHeight = 38.0;
+    final double fullMenuHeight = _frequencies.length * itemHeight + 8.0;
+
     final availableBelow = updatedOverlay.size.height -
         fieldTop -
         updatedField.size.height -
         12;
     final availableAbove = fieldTop - 12;
-    final openBelow = availableBelow >= availableAbove || availableBelow >= 120;
-    final maxHeight = (openBelow ? availableBelow : availableAbove)
-        .clamp(48.0, menuMaxHeight)
-        .toDouble();
-    final offset = openBelow
-        ? Offset(0, updatedField.size.height + 4)
-        : Offset(0, -maxHeight - 4);
+    final bool openUpwards =
+        availableBelow < fullMenuHeight && availableAbove > availableBelow;
+    final double maxHeight =
+        (openUpwards ? availableAbove : availableBelow)
+            .clamp(120.0, fullMenuHeight)
+            .toDouble();
 
     late OverlayEntry entry;
     entry = OverlayEntry(
@@ -767,35 +771,49 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           CompositedTransformFollower(
             link: _pmFreqLink,
             showWhenUnlinked: false,
-            offset: offset,
+            targetAnchor:
+                openUpwards ? Alignment.topLeft : Alignment.bottomLeft,
+            followerAnchor:
+                openUpwards ? Alignment.bottomLeft : Alignment.topLeft,
+            offset: Offset(0, openUpwards ? -4 : 4),
             child: Material(
-              elevation: 8,
+              color: Colors.white,
+              elevation: 4,
+              shadowColor: Colors.black.withValues(alpha: 0.12),
               clipBehavior: Clip.antiAlias,
-              borderRadius: BorderRadius.circular(12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: Color(0xFFE5E7EB)),
+              ),
               child: SizedBox(
                 width: updatedField.size.width,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: maxHeight),
                   child: ListView(
                     shrinkWrap: true,
-                    padding: EdgeInsets.zero,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     children: [
                       for (final frequency in _frequencies)
                         InkWell(
+                          hoverColor: const Color(0xFFF3F4F6),
                           onTap: () {
                             _closePmFrequencyMenu();
                             setState(() => _selectedFrequency = frequency);
                           },
-                          child: Padding(
+                          child: Container(
+                            height: itemHeight,
+                            alignment: Alignment.centerLeft,
+                            color: _selectedFrequency == frequency
+                                ? const Color(0xFFF3F4F6)
+                                : null,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
-                              vertical: 12,
                             ),
                             child: Text(
                               frequency,
                               style: const TextStyle(
                                 fontFamily: 'Montserrat',
-                                fontSize: 15,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w500,
                                 color: Colors.black,
                               ),
@@ -1246,6 +1264,76 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     }
   }
 
+  Future<void> _pickPmFrequency() async {
+    const clearSentinel = '__clear__';
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(
+          'PM Frequency',
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+        content: SizedBox(
+          width: 300,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final frequency in _frequencies)
+                ListTile(
+                  dense: true,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  selected: _selectedFrequency == frequency,
+                  selectedTileColor: _green.withValues(alpha: 0.12),
+                  title: Text(
+                    frequency,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 14,
+                      fontWeight: _selectedFrequency == frequency
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: _selectedFrequency == frequency
+                          ? _green
+                          : Colors.black87,
+                    ),
+                  ),
+                  trailing: _selectedFrequency == frequency
+                      ? const Icon(Icons.check, color: _green, size: 18)
+                      : null,
+                  onTap: () => Navigator.pop(context, frequency),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          if (_selectedFrequency != null)
+            TextButton(
+              onPressed: () => Navigator.pop(context, clearSentinel),
+              child: const Text(
+                'Clear',
+                style: TextStyle(color: Color(0xFFD32F2F)),
+              ),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (picked == clearSentinel) {
+      if (mounted) setState(() => _selectedFrequency = null);
+    } else if (picked != null && mounted) {
+      setState(() => _selectedFrequency = picked);
+    }
+  }
+
   void _showImagePickerDialog() {
     if (kIsWeb) {
       showDialog(
@@ -1380,11 +1468,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   Future<void> _pickImage(ImageSource source) async {
     final XFile? file;
     try {
-      file = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1600,
-        imageQuality: 80,
-      );
+      file = (kIsWeb && source == ImageSource.camera)
+          ? await captureWebPhoto(context)
+          : await ImagePicker().pickImage(
+              source: source,
+              maxWidth: 1600,
+              imageQuality: 80,
+            );
     } catch (e) {
       _snack('Could not open ${source.name}: $e', error: true);
       return;

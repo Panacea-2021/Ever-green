@@ -12,6 +12,7 @@ import '../../features/amcs/presentation/widgets/amc_async_states.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
+import '../widgets/web_header_actions.dart';
 import '../widgets/web_side_nav.dart' show WebSideNav;
 import '../widgets/web_table.dart';
 
@@ -64,7 +65,8 @@ class WebCompaniesScreen extends ConsumerStatefulWidget {
   ConsumerState<WebCompaniesScreen> createState() => _WebCompaniesScreenState();
 }
 
-class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
+class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
+    with WebHeaderActionsMixin {
   static const Color _green = Color(0xFF106220);
   static const Color _danger = Color(0xFFD32F2F);
 
@@ -81,6 +83,22 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
     final companiesAsync = ref.watch(companiesProvider);
     final canManage =
         Permissions.canManageAmcs(ref.watch(currentUserRoleProvider));
+
+    if (canManage) {
+      setHeaderActions([
+        WebHeaderAction(
+          label: 'Add',
+          icon: Icons.add,
+          isPrimary: true,
+          onPressed: () async {
+            await context.push(Routes.createAmc);
+            if (mounted) ref.invalidate(companiesProvider);
+          },
+        ),
+      ]);
+    } else {
+      setHeaderActions([]);
+    }
 
     final Widget body = companiesAsync.when(
       skipLoadingOnRefresh: true,
