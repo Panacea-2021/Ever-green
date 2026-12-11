@@ -93,8 +93,8 @@ class Permissions {
 
   /// Whether [role] is allowed to open [path]. Super Admin always can.
   static bool canAccessRoute(UserRole role, String path) {
-    // The announcements inbox is a web-only module.
-    if (path.startsWith(Routes.announcements)) return kIsWeb;
+    // The announcements inbox is accessible to all authenticated roles.
+    if (path.startsWith(Routes.announcements)) return true;
     // EG Manager can open My Tasks on web.
     if (kIsWeb && role == UserRole.manager && path.startsWith(Routes.myTasks)) {
       return true;

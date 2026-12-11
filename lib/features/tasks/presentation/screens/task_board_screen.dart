@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/count_badge.dart';
@@ -40,6 +41,9 @@ class TaskBoardScreen extends ConsumerStatefulWidget {
   /// Tab selected when the screen opens (null = All).
   final TaskStatus? initialStatus;
 
+  /// When true, opens directly on the Confirmed tab.
+  final bool initialConfirmed;
+
   /// Optional personal scope (Super Admin "My Tasks" / "My Service Tasks"
   /// modules). Null keeps the default role-based board.
   final TaskBoardScope? scope;
@@ -54,6 +58,7 @@ class TaskBoardScreen extends ConsumerStatefulWidget {
     super.key,
     this.isRootTab = false,
     this.initialStatus,
+    this.initialConfirmed = false,
     this.scope,
     this.titleOverride,
     this.initiallyCompleted = false,
@@ -136,6 +141,10 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
   /// The "Deleted" chip (Super Admin / Manager) lists soft-deleted tickets.
   bool _deletedTab = false;
+
+  /// The "Confirmed" chip lists fully closed/confirmed tickets.
+  bool _confirmedTab = false;
+  static const String _confirmedLabel = 'Confirmed';
 
   TaskActionHandler get _handler => TaskActionHandler(
         context,
@@ -821,11 +830,11 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         child: TextField(
           onChanged: (v) => setState(() => _query = v),
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-          decoration: const InputDecoration(
-            hintText: 'Search Tasks',
-            prefixIcon: Icon(Icons.search, color: Color(0xFF9B9B9B)),
+          decoration: InputDecoration(
+            hintText: AppLocalizations.of(context)?.searchTasks ?? 'Search Tasks',
+            prefixIcon: const Icon(Icons.search, color: Color(0xFF9B9B9B)),
             border: InputBorder.none,
-            contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
           ),
         ),
       ),

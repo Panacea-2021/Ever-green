@@ -115,6 +115,14 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     final users = _filterUsers(usersAsync.valueOrNull ?? const []);
 
     if (kIsWeb) return _webBuild(usersAsync, users);
+    users.sort((a, b) {
+      final at = a.createdAt;
+      final bt = b.createdAt;
+      if (at == null && bt == null) return 0;
+      if (at == null) return 1;
+      if (bt == null) return -1;
+      return bt.compareTo(at);
+    });
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
@@ -1122,40 +1130,49 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                 : _buildMoreMenu(user),
           ),
 
-          // Status badge
+          // Status badge (+ technician role badge beside it)
           Positioned(
             left: 138,
+            right: 12,
             top: 44,
-            child: Container(
-              height: 25,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: user.isActive ? _footerBg : const Color(0xFFF0F0F0),
-                borderRadius: BorderRadius.circular(48),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: user.isActive ? _green : Colors.grey,
-                      shape: BoxShape.circle,
-                    ),
+            child: Row(
+              children: [
+                Container(
+                  height: 25,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: user.isActive ? _footerBg : const Color(0xFFF0F0F0),
+                    borderRadius: BorderRadius.circular(48),
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    user.isActive ? 'Active' : 'Inactive',
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: user.isActive ? _green : Colors.grey,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: user.isActive ? _green : Colors.grey,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        user.isActive ? 'Active' : 'Inactive',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: user.isActive ? _green : Colors.grey,
+                        ),
+                      ),
+                    ],
                   ),
+                ),
+                if (user.role.isTechnicianLevel) ...[
+                  const SizedBox(width: 6),
+                  Flexible(child: _buildTechnicianRoleBadge(user.role)),
                 ],
-              ),
+              ],
             ),
           ),
 
@@ -1189,7 +1206,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
             ),
           ),
 
-          // Footer - Created On
+          // Footer - Created On & Created By
           Positioned(
             left: 0,
             right: 0,
@@ -1207,26 +1224,72 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                 padding: const EdgeInsets.symmetric(horizontal: 19),
                 child: Row(
                   children: [
-                    RichText(
-                      text: TextSpan(
-                        style: const TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: -0.42,
+                    Flexible(
+                      flex: 0,
+                      child: RichText(
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        text: TextSpan(
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.35,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: 'Created On ',
+                              style: TextStyle(
+                                color: Colors.black.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            TextSpan(
+                              text: ':  ${_formatDate(user.createdAt)}',
+                              style: const TextStyle(color: Colors.black),
+                            ),
+                          ],
                         ),
-                        children: [
-                          TextSpan(
-                            text: 'Created On ',
-                            style: TextStyle(
-                              color: Colors.black.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    const Spacer(),
+                    Material(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      borderRadius: BorderRadius.circular(999),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => _showCreatedByDialog(user),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: _green.withValues(alpha: 0.25),
                             ),
                           ),
-                          TextSpan(
-                            text: ':  ${_formatDate(user.createdAt)}',
-                            style: const TextStyle(color: Colors.black),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.person_outline,
+                                size: 13.5,
+                                color: _green,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Created By',
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: _green,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
@@ -1235,6 +1298,109 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showCreatedByDialog(AppUser user) {
+    final creator = (user.createdBy == null || user.createdBy!.trim().isEmpty)
+        ? 'null'
+        : user.createdBy!.trim();
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+        contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        title: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: _footerBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.person_outline,
+                color: _green,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text(
+              'Created By',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Colors.black87,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          creator,
+          style: const TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            style: TextButton.styleFrom(
+              foregroundColor: _green,
+              textStyle: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTechnicianRoleBadge(UserRole role) {
+    final (Color bg, Color fg) = switch (role) {
+      UserRole.technician => (const Color(0xFFE8F1FD), const Color(0xFF1565C0)),
+      UserRole.seniorTechnician => (
+          const Color(0xFFFFF3E0),
+          const Color(0xFFE65100),
+        ),
+      UserRole.coldRoomTechnician => (
+          const Color(0xFFE0F7FA),
+          const Color(0xFF00695C),
+        ),
+      _ => (const Color(0xFFF0F0F0), Colors.black54),
+    };
+
+    return Container(
+      height: 25,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(48),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        role.label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: fg,
+        ),
       ),
     );
   }

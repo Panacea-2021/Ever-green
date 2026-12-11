@@ -1,10 +1,13 @@
+import 'dart:io' show File;
+
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
-import 'package:printing/printing.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
@@ -479,7 +482,10 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
     );
   }
 
+  static const _downloadsChannel = MethodChannel('com.evergreen/downloads');
+
   Future<void> _downloadQr(Company company) async {
+    if (isDownloading) return;
     setState(() => isDownloading = true);
     try {
       final equipment = await ref.read(equipmentsProvider(company.id).future);
@@ -491,12 +497,32 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
             companyId: company.id,
           );
       final filename = 'qr_${qrFileSlug(company.displayName)}.pdf';
-      final isMobile = !kIsWeb &&
-          (defaultTargetPlatform == TargetPlatform.android ||
-              defaultTargetPlatform == TargetPlatform.iOS);
-      if (isMobile) {
-        _snack('Choose a destination in the share menu to save the QR PDF');
-        await Printing.sharePdf(bytes: bytes, filename: filename);
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        final saved = await _downloadsChannel.invokeMapMethod<String, dynamic>(
+          'saveToDownloads',
+          <String, dynamic>{
+            'filename': filename,
+            'mimeType': 'application/pdf',
+            'bytes': bytes,
+          },
+        );
+        final savedUri = saved?['uri']?.toString();
+        final displayPath =
+            saved?['displayPath']?.toString() ?? 'Downloads/$filename';
+        if (savedUri == null || savedUri.isEmpty) {
+          throw Exception('Could not confirm that the QR file was saved');
+        }
+        if (mounted) {
+          await _showDownloadSuccessDialog(
+            savedUri: savedUri,
+            displayPath: displayPath,
+          );
+        }
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final dir = await getApplicationDocumentsDirectory();
+        final file = File('${dir.path}/$filename');
+        await file.writeAsBytes(bytes, flush: true);
+        _snack('QR PDF saved to Documents/$filename');
       } else {
         final savedPath = await FilePicker.saveFile(
           dialogTitle: 'Save QR stickers PDF',
@@ -511,6 +537,129 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
       _snack('$e', error: true);
     } finally {
       if (mounted) setState(() => isDownloading = false);
+    }
+  }
+
+  Future<void> _showDownloadSuccessDialog({
+    required String savedUri,
+    required String displayPath,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: _green.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.check_circle_rounded,
+                color: _green,
+                size: 32,
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'QR downloaded successfully',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: Colors.black,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Saved to $displayPath',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: Colors.black.withValues(alpha: 0.6),
+              ),
+            ),
+          ],
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.black87,
+                    side: const BorderSide(color: Color(0xFFD6E0D8)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text(
+                    'OK',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    Navigator.of(dialogContext).pop();
+                    await _openSavedQr(savedUri);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _green,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text(
+                    'View QR',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openSavedQr(String savedUri) async {
+    try {
+      await _downloadsChannel.invokeMethod<bool>(
+        'openFile',
+        <String, dynamic>{
+          'uri': savedUri,
+          'mimeType': 'application/pdf',
+        },
+      );
+    } catch (e) {
+      _snack(
+        'Could not open QR file. You can view it in your Downloads folder.',
+        error: true,
+      );
     }
   }
 

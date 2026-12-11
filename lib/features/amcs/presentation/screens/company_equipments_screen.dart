@@ -113,6 +113,25 @@ class _CompanyEquipmentsScreenState
       data: (items) {
         final filtered =
             items.where((e) => equipmentMatches(e, _query)).toList();
+        if (!kIsWeb) {
+          DateTime? createdAtOf(Equipment e) {
+            final v = e.raw['created_at'] ?? e.raw['createdAt'];
+            if (v is DateTime) return v;
+            if (v is String && v.trim().isNotEmpty) {
+              return DateTime.tryParse(v.trim());
+            }
+            return null;
+          }
+
+          filtered.sort((a, b) {
+            final at = createdAtOf(a);
+            final bt = createdAtOf(b);
+            if (at == null && bt == null) return 0;
+            if (at == null) return 1;
+            if (bt == null) return -1;
+            return bt.compareTo(at);
+          });
+        }
         return RefreshIndicator(
           color: _addGreen,
           onRefresh: () => ref.refresh(equipmentsProvider(companyId).future),

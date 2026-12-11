@@ -1,13 +1,17 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../../core/router/routes.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../tasks/domain/models/task_item.dart' show TaskStatus;
 import '../../../tasks/presentation/screens/task_board_screen.dart'
     show TaskBoardScope;
@@ -17,8 +21,10 @@ import '../../../../shared/providers/auth_state_provider.dart';
 import '../../data/auth_profile_provider.dart';
 import '../../../../shared/widgets/app_drawer.dart';
 import '../../../../shared/widgets/custom_menu_icon.dart';
+import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../users/data/users_repository.dart';
 import '../../data/my_companies_provider.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -30,6 +36,244 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  bool _uploadingPhoto = false;
+
+  void _snack(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? Colors.red.shade700 : AppColors.primary,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _showPhotoOptions(User? user) {
+    if (user == null || _uploadingPhoto) return;
+    final hasPhoto = (user.profilePictureUrl ?? '').trim().isNotEmpty;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                hasPhoto ? 'Change Profile Photo' : 'Add Profile Photo',
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1C2B20),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined,
+                    color: AppColors.primary,),
+                title: const Text('Choose from Gallery'),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _pickAndPreviewPhoto(ImageSource.gallery, user);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined,
+                    color: AppColors.primary,),
+                title: const Text('Take a Photo'),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _pickAndPreviewPhoto(ImageSource.camera, user);
+                },
+              ),
+              if (hasPhoto)
+                ListTile(
+                  leading: Icon(Icons.delete_outline,
+                      color: Colors.red.shade700,),
+                  title: Text(
+                    'Remove Photo',
+                    style: TextStyle(color: Colors.red.shade700),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    _removePhoto(user);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAndPreviewPhoto(ImageSource source, User user) async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1024,
+        imageQuality: 80,
+      );
+      if (picked == null || !mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dctx) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Text(
+            'Preview Profile Photo',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          content: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Image.file(
+              File(picked.path),
+              height: 220,
+              width: 220,
+              fit: BoxFit.cover,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => Navigator.pop(dctx, true),
+              child: const Text('Save Photo'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true && mounted) {
+        await _uploadSelectedPhoto(picked, user);
+      }
+    } catch (e) {
+      _snack('Could not select photo: $e', error: true);
+    }
+  }
+
+  Future<void> _uploadSelectedPhoto(XFile file, User user) async {
+    setState(() => _uploadingPhoto = true);
+    try {
+      final avatarUrl = await ref
+          .read(evergreenRepositoryProvider)
+          .uploadFile(file, folderName: 'avatar');
+      final result = await ref.read(usersRepositoryProvider).updateUser(
+            user.backendId,
+            avatarUrl: avatarUrl,
+          );
+      if (!mounted) return;
+      await result.fold(
+        (failure) async {
+          _snack(failure.displayMessage, error: true);
+        },
+        (message) async {
+          final notifier = ref.read(authStateProvider.notifier);
+          notifier.updateUser(user.copyWith(profilePictureUrl: avatarUrl));
+          final fresh = await ref.read(authRepositoryProvider).getCurrentUser();
+          fresh.fold((_) {}, notifier.updateUser);
+          _snack('Profile photo updated');
+        },
+      );
+    } catch (e) {
+      _snack('Photo upload failed: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _uploadingPhoto = false);
+    }
+  }
+
+  Future<void> _removePhoto(User user) async {
+    setState(() => _uploadingPhoto = true);
+    try {
+      final result = await ref.read(usersRepositoryProvider).updateUser(
+            user.backendId,
+            avatarUrl: '',
+          );
+      if (!mounted) return;
+      await result.fold(
+        (failure) async {
+          _snack(failure.displayMessage, error: true);
+        },
+        (_) async {
+          final notifier = ref.read(authStateProvider.notifier);
+          notifier.updateUser(user.copyWith(profilePictureUrl: ''));
+          final fresh = await ref.read(authRepositoryProvider).getCurrentUser();
+          fresh.fold((_) {}, notifier.updateUser);
+          _snack('Profile photo removed');
+        },
+      );
+    } catch (e) {
+      _snack('Could not remove photo: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _uploadingPhoto = false);
+    }
+  }
+
+  Widget _mobileInfoRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: AppColors.primary),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.black.withValues(alpha: 0.48),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value.isEmpty ? '-' : value,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1C2B20),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +320,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               bottom: false,
               child: SingleChildScrollView(
                 padding: EdgeInsets.only(
-                  bottom: ScaffoldWithBottomNav.bottomInset(context),
+                  bottom: ScaffoldWithBottomNav.bottomInset(context) + 28,
                 ),
                 child: Column(
                   children: [
@@ -109,20 +353,213 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           ],
                         ),
                       ),
-                    const SizedBox(height: 20),
-                    _buildAvatar(user),
-                    const SizedBox(height: 14),
-                    Text(
-                      user?.name ?? 'User',
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF1C2B20),
+                    const SizedBox(height: 16),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Container(
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFFE3ECE5)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.05),
+                              blurRadius: 18,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Stack(
+                          children: [
+                            Container(
+                              height: 92,
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color(0xFF0A3F15),
+                                    Color(0xFF1A801A),
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
+                              child: Column(
+                                children: [
+                                  GestureDetector(
+                                    onTap: () => _showPhotoOptions(user),
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        _buildAvatar(user),
+                                        if (_uploadingPhoto)
+                                          Container(
+                                            width: 100,
+                                            height: 100,
+                                            decoration: BoxDecoration(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.45),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Center(
+                                              child: SizedBox(
+                                                width: 24,
+                                                height: 24,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  color: Colors.white,
+                                                  strokeWidth: 2.4,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        Positioned(
+                                          right: 0,
+                                          bottom: 0,
+                                          child: Container(
+                                            width: 32,
+                                            height: 32,
+                                            decoration: BoxDecoration(
+                                              color: AppColors.primary,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: Colors.white,
+                                                width: 2.5,
+                                              ),
+                                            ),
+                                            child: const Icon(
+                                              Icons.camera_alt_rounded,
+                                              size: 16,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    user?.name ?? 'User',
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF1C2B20),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _buildRoleBadge(role),
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                    onPressed: _uploadingPhoto
+                                        ? null
+                                        : () => _showPhotoOptions(user),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppColors.primary,
+                                      side: BorderSide(
+                                        color: AppColors.primary
+                                            .withValues(alpha: 0.35),
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                        vertical: 8,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.add_a_photo_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      (user?.profilePictureUrl ?? '')
+                                              .trim()
+                                              .isNotEmpty
+                                          ? (AppLocalizations.of(context)
+                                                  ?.changePhoto ??
+                                              'Change Photo')
+                                          : (AppLocalizations.of(context)
+                                                  ?.addPhoto ??
+                                              'Add Photo'),
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    _buildRoleBadge(role),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFFE3ECE5)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 16,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              AppLocalizations.of(context)
+                                      ?.accountInformation ??
+                                  'Account Information',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF155622),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            const Divider(height: 1, color: Color(0xFFE8EEE9)),
+                            const SizedBox(height: 6),
+                            _mobileInfoRow(
+                              Icons.person_outline,
+                              AppLocalizations.of(context)?.fullName ??
+                                  'Full Name',
+                              user?.name ?? '',
+                            ),
+                            _mobileInfoRow(
+                              Icons.email_outlined,
+                              AppLocalizations.of(context)?.emailAddress ??
+                                  'Email Address',
+                              user?.email ?? '',
+                            ),
+                            _mobileInfoRow(
+                              Icons.phone_outlined,
+                              AppLocalizations.of(context)?.mobileNumber ??
+                                  'Mobile Number',
+                              user?.phone ?? '',
+                            ),
+                            _mobileInfoRow(
+                              Icons.badge_outlined,
+                              AppLocalizations.of(context)?.roleDesignation ??
+                                  'Role / Designation',
+                              user?.designation ?? role.label,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: _buildMenuCard(context, role),
@@ -468,36 +905,42 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   // Menu — every row navigates or opens a sheet.
   // ---------------------------------------------------------------------------
   Widget _buildMenuCard(BuildContext context, UserRole role) {
+    final l10n = AppLocalizations.of(context);
     final items = <_MenuEntry>[
-      _MenuEntry(
-        icon: Icons.business_outlined,
-        label: 'Company Profile',
-        onTap: () => _showCompanySheet(context),
-      ),
-      _MenuEntry(
-        icon: Icons.assignment_outlined,
-        label: role.isClientSide ? 'My Service History' : 'My Tasks History',
-        onTap: () => context.push(
-          Routes.taskBoard,
-          extra: {
-            'status': TaskStatus.closed,
-            'title': 'Task History',
-            'scope': role.isClientSide
-                ? TaskBoardScope.raisedByMe
-                : TaskBoardScope.assignedToMe,
-          },
+      if (kIsWeb ||
+          (role != UserRole.superAdmin && role != UserRole.manager)) ...[
+        _MenuEntry(
+          icon: Icons.business_outlined,
+          label: l10n?.companyProfile ?? 'Company Profile',
+          onTap: () => _showCompanySheet(context),
         ),
-      ),
+        _MenuEntry(
+          icon: Icons.assignment_outlined,
+          label: role.isClientSide
+              ? (l10n?.myServiceHistory ?? 'My Service History')
+              : (l10n?.myTasksHistory ?? 'My Tasks History'),
+          onTap: () => context.push(
+            Routes.taskBoard,
+            extra: {
+              'status': TaskStatus.closed,
+              'title': 'Task History',
+              'scope': role.isClientSide
+                  ? TaskBoardScope.raisedByMe
+                  : TaskBoardScope.assignedToMe,
+            },
+          ),
+        ),
+      ],
       if (Permissions.canViewAuditLog(role))
         _MenuEntry(
           icon: Icons.history,
-          label: 'Activity History',
+          label: l10n?.activityHistory ?? 'Activity History',
           onTap: () => context.push(Routes.auditLog),
         ),
       if (Permissions.canManageUsers(role))
         _MenuEntry(
           icon: Icons.groups_outlined,
-          label: 'Manage Employees',
+          label: l10n?.manageEmployees ?? 'Manage Employees',
           onTap: () => context.push(Routes.usersList),
         ),
       _MenuEntry(
@@ -641,14 +1084,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
           ],
         ),
-        child: const Row(
+        child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.edit_outlined, color: Colors.white, size: 20),
-            SizedBox(width: 10),
+            const Icon(Icons.edit_outlined, color: Colors.white, size: 20),
+            const SizedBox(width: 10),
             Text(
-              'Edit Profile',
-              style: TextStyle(
+              AppLocalizations.of(context)?.editProfile ?? 'Edit Profile',
+              style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
                 color: Colors.white,

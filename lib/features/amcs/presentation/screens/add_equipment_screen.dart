@@ -1049,7 +1049,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                       ],
                     )
                   : Text(
-                      widget.isEdit ? 'Update' : 'Save',
+                      widget.isEdit ? 'Save' : 'Add',
                       style: const TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 16,

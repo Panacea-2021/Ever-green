@@ -206,9 +206,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       16,
                       16,
                       16,
-                      context.canPop()
-                          ? 32
-                          : ScaffoldWithBottomNav.bottomInset(context) + 16,
+                      ScaffoldWithBottomNav.bottomInset(context) + 28,
                     ),
                     child: _body(role, prefs),
                   ),
@@ -856,33 +854,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
     showModalBottomSheet(
       context: context,
+      useRootNavigator: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (_) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _sheetHandle(),
-          _sheetHeader('Select Language', Icons.language_outlined),
-          for (final l in langs)
-            ListTile(
-              leading: Icon(
-                l['code'] == ref.read(settingsPreferencesProvider).language
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-                color: _green,
-              ),
-              title: Text(l['label']!),
-              onTap: () {
-                ref.read(settingsPreferencesProvider.notifier)
-                    .setLanguage(l['code']!);
-                Navigator.pop(context);
-                _toast('Language set to ${l['label']}');
-              },
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _sheetHandle(),
+            _sheetHeader(
+              AppLocalizations.of(context)?.selectLanguage ?? 'Select Language',
+              Icons.language_outlined,
             ),
-          const SizedBox(height: 12),
-        ],
+            for (final l in langs)
+              ListTile(
+                leading: Icon(
+                  l['code'] == ref.read(settingsPreferencesProvider).language
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: _green,
+                ),
+                title: Text(l['label']!),
+                onTap: () {
+                  ref.read(settingsPreferencesProvider.notifier)
+                      .setLanguage(l['code']!);
+                  Navigator.of(sheetContext).pop();
+                  _toast(
+                    AppLocalizations.of(context)?.languageSelected(l['label']!) ??
+                        'Language set to ${l['label']}',
+                  );
+                },
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
       ),
     );
   }
@@ -1093,41 +1101,180 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       );
       return;
     }
+    var submitting = false;
     showModalBottomSheet(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          8,
-          20,
-          MediaQuery.of(ctx).viewInsets.bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sheetHandle(),
-            _sheetHeader('Send Feedback', Icons.feedback_outlined),
-            const SizedBox(height: 4),
-            TextField(
-              controller: controller,
-              maxLines: 4,
-              style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-              decoration: InputDecoration(
-                hintText: 'Tell us what’s working or what could be better…',
-                filled: true,
-                fillColor: const Color(0xFFF2F7F3),
-                contentPadding: const EdgeInsets.all(14),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              10,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _sheetHandle(),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: _green.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.feedback_outlined,
+                        color: _green,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Send Feedback',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF1C2B20),
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Help us improve your EverGreen experience',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 12,
+                              color: Color(0xFF5F6F63),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: submitting ? null : () => Navigator.pop(ctx),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: Color(0xFF5F6F63),
+                        size: 20,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Your Feedback',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF2E3D32),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: controller,
+                  maxLines: 5,
+                  minLines: 4,
+                  maxLength: 500,
+                  textInputAction: TextInputAction.newline,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 14,
+                    height: 1.45,
+                    color: Color(0xFF1C2B20),
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Tell us what’s working or what could be better…',
+                    hintStyle: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 13.5,
+                      color: Colors.black.withValues(alpha: 0.4),
+                    ),
+                    filled: true,
+                    fillColor: const Color(0xFFF5F8F5),
+                    contentPadding: const EdgeInsets.all(14),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: Color(0xFFD6E4D8),
+                        width: 1,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: _green,
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: submitting ? null : () => Navigator.pop(ctx),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _green,
+                          side: const BorderSide(color: Color(0xFFBBD3C0)),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: const Text(
+                          'Cancel',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: _gradientButton(
+                        submitting ? 'Submitting…' : 'Submit Feedback',
+                        () async {
+                          if (submitting) return;
+                          final text = controller.text.trim();
+                          if (text.isEmpty) {
+                            _toast(
+                              'Please write your feedback first',
+                              error: true,
+                            );
+                            return;
+                          }
+                          setSheetState(() => submitting = true);
+                          Navigator.pop(ctx);
+                          await _shareFeedback(text);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             _gradientButton('Submit Feedback', () async {

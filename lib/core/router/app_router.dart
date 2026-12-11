@@ -299,12 +299,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'selectAmc',
         builder: (context, state) => const SelectAmcScreen(),
       ),
-      if (kIsWeb)
-        GoRoute(
-          path: Routes.announcements,
-          name: 'announcements',
-          builder: (context, state) => const AnnouncementsScreen(),
-        ),
+      GoRoute(
+        path: Routes.announcements,
+        name: 'announcements',
+        builder: (context, state) => const AnnouncementsScreen(),
+      ),
       GoRoute(
         path: Routes.scanner,
         name: 'scanner',

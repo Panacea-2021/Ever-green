@@ -110,10 +110,6 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
     }
   }
 
-  if (role == UserRole.seniorTechnician && !t.isClosed) {
-    add(t.hasAssignee ? TaskAction.reassign : TaskAction.assign);
-  }
-
   // Technicians: claim open unassigned tickets, or progress their own.
   if (role.isTechnicianLevel && !t.isClosed) {
     if (t.isUnassigned && t.status == TaskStatus.open) {
@@ -298,9 +294,8 @@ List<TaskAction> taskActionsFor(TaskItem t, User? user) =>
 /// Which overflow-menu items apply to [role].
 List<TaskMenuItem> taskMenuFor(UserRole role) {
   final isManagerial = role == UserRole.superAdmin || role == UserRole.manager;
-  final canAssign = isManagerial || role == UserRole.seniorTechnician;
   return [
-    if (canAssign) TaskMenuItem.assign,
+    if (isManagerial) TaskMenuItem.assign,
     if (isManagerial) TaskMenuItem.status,
     if (isManagerial) TaskMenuItem.edit,
     if (isManagerial) TaskMenuItem.delete,
@@ -342,7 +337,7 @@ bool canAssignFromCard(TaskItem t, UserRole role) {
   if (t.isDeleted) return false;
   if (t.isClosed) return false;
   if (role == UserRole.superAdmin) return true;
-  return role == UserRole.manager || role == UserRole.seniorTechnician;
+  return role == UserRole.manager;
 }
 
 /// Runs [action] behind a blocking spinner, then shows [success] or the

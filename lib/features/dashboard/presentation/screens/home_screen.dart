@@ -1,4 +1,5 @@
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -108,7 +109,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     _buildRoleCta(),
 
                     if (showOrgOverview) ...[
-                      _sectionHeader('Overview', caption: 'This month'),
+                      _sectionHeader('Overview'),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: _buildOverviewGrid(),
@@ -201,6 +202,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     try {
       await Future.wait([
         ref.read(taskCountsProvider.future),
+        if (!kIsWeb &&
+            ref.read(currentUserRoleProvider) == UserRole.seniorTechnician)
+          ref.read(tasksProvider.future),
         ref.read(analyticsHistoryProvider.future),
       ]);
     } catch (_) {
@@ -214,8 +218,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   /// Task counts by status for the caller (`getAllTasksCount`), or null while
-  /// loading / on error.
-  TaskCounts? get _counts => ref.watch(taskCountsProvider).valueOrNull;
+  /// loading / on error. On mobile for Jr. Service Engineer
+  /// (`UserRole.seniorTechnician`), `getAllTasksCount` returns global counts
+  /// instead of the technician's own tasks, so derive the exact counts from
+  /// the scoped `taskItemsProvider` (same visibility rule as Task Board / My
+  /// Tasks, deduplicated per task).
+  TaskCounts? get _counts {
+    final role = ref.watch(currentUserRoleProvider);
+    if (!kIsWeb && role == UserRole.seniorTechnician) {
+      final user = ref.watch(currentUserProvider);
+      final items = ref.watch(taskItemsProvider).valueOrNull;
+      if (items == null) return null;
+      final uid = user?.backendId ?? 0;
+      final seen = <String>{};
+      final byStatus = <TaskStatus, int>{
+        TaskStatus.open: 0,
+        TaskStatus.hold: 0,
+        TaskStatus.inProgress: 0,
+        TaskStatus.completed: 0,
+        TaskStatus.closed: 0,
+      };
+      for (final t in items) {
+        if (!t.visibleToTechnician(uid)) continue;
+        final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
+        if (!seen.add(key)) continue;
+        final status = switch (t.serviceStatus) {
+          ti.ServiceStatus.open => TaskStatus.open,
+          ti.ServiceStatus.hold => TaskStatus.hold,
+          ti.ServiceStatus.inProgress => TaskStatus.inProgress,
+          ti.ServiceStatus.completed => TaskStatus.completed,
+          ti.ServiceStatus.closed => TaskStatus.closed,
+        };
+        byStatus[status] = (byStatus[status] ?? 0) + 1;
+      }
+      return TaskCounts(byStatus);
+    }
+    return ref.watch(taskCountsProvider).valueOrNull;
+  }
 
   /// Users visible to the caller; null when the role can't list users.
   List<User>? get _users => ref.watch(dashboardUsersProvider).valueOrNull;
@@ -1215,7 +1254,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildKpiGrid() {
-    final openTasks = _counts?.active ?? 0;
+    final openTasks = _counts?.of(TaskStatus.open) ?? 0;
+    final closedTasks = _counts?.done ?? 0;
 
     final openTrend = ref.watch(trendProvider(TrendMetric.openTasks));
     final closedTrend = ref.watch(trendProvider(TrendMetric.closedTasks));
@@ -1243,8 +1283,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: _kpiCard(
                   icon: Icons.task_alt,
                   tint: const Color(0xFF5B899E),
-                  label: 'Closed (mo)',
-                  value: '${closedTrend.current}',
+                  label: 'Closed Tasks',
+                  value: '$closedTasks',
                   trend: closedTrend,
                   series: _series(TrendMetric.closedTasks),
                   onTap: _openTasks(TaskStatus.closed),
@@ -1375,11 +1415,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       child: _inkCard(
         onTap: _open(Routes.analytics),
         pressScale: false,
-        radius: 24,
-        padding: const EdgeInsets.all(16),
+        radius: 20,
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.07),
@@ -1399,7 +1439,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     _reportTitle(),
                     style: const TextStyle(
                       fontFamily: 'Montserrat',
-                      fontSize: 16,
+                      fontSize: 15.5,
                       fontWeight: FontWeight.w700,
                       color: _Palette.ink,
                       letterSpacing: -0.48,
@@ -1410,7 +1450,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   '${DateTime.now().year}',
                   style: const TextStyle(
                     fontFamily: 'Montserrat',
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: Colors.black,
                     letterSpacing: -0.42,
@@ -1418,21 +1458,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             // Inline legend.
             Wrap(
-              spacing: 16,
-              runSpacing: 6,
+              spacing: 14,
+              runSpacing: 4,
               children: [
                 _legendDot(_Palette.green, barLabel),
                 _legendDot(_Palette.accentBlue, lineLabel),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             _metricToggle(),
-            const SizedBox(height: 18),
+            const SizedBox(height: 12),
             SizedBox(
-              height: 210,
+              height: 168,
               child: _buildFlCombinedChart(bars, line, labels),
             ),
           ],
@@ -1750,7 +1790,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _buildTaskStatusGrid() {
-    final byStatus = tasksByStatusOf(_counts ?? const TaskCounts({}));
+    final counts = _counts ?? const TaskCounts({});
+    final byStatus = tasksByStatusOf(counts);
     final open = byStatus['Open']!;
     final hold = byStatus['Hold']!;
     final inProgress = byStatus['In Progress']!;
@@ -1771,7 +1812,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 TaskStatus.open,
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: _taskCard(
                 Icons.pause_circle_outline,
@@ -1783,7 +1824,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
@@ -1795,7 +1836,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 TaskStatus.inProgress,
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: _taskCard(
                 Icons.done_rounded,
@@ -1821,6 +1862,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cardWidth = (constraints.maxWidth - 12) / 2;
+            return Center(
+              child: SizedBox(
+                width: cardWidth,
+                child: _taskCard(
+                  Icons.verified_outlined,
+                  l10n?.confirmed ?? 'Confirmed',
+                  confirmed,
+                  _Palette.green,
+                  onTapOverride: _openConfirmedTasks(),
+                ),
+              ),
+            );
+          },
+        ),
       ],
     );
   }
@@ -1835,33 +1894,49 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return _inkCard(
       onTap: _openTasks(status),
       splash: tint,
-      radius: 24,
-      padding: const EdgeInsets.all(16),
+      radius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
             color: tint.withValues(alpha: 0.16),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _cardHeading(
-            icon: icon,
-            tint: tint,
-            title: title,
-            style: TextStyle(
-              fontFamily: 'Montserrat',
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: Colors.black.withValues(alpha: 0.6),
-              letterSpacing: -0.4,
-            ),
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: tint, size: 16),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black.withValues(alpha: 0.65),
+                    letterSpacing: -0.35,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           TweenAnimationBuilder<int>(
@@ -1874,10 +1949,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 maxLines: 1,
                 style: TextStyle(
                   fontFamily: 'Montserrat',
-                  fontSize: 30,
+                  fontSize: 26,
                   fontWeight: FontWeight.w700,
                   color: tint,
-                  letterSpacing: -0.9,
+                  letterSpacing: -0.8,
                 ),
               ),
             ),

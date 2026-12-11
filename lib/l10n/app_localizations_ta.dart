@@ -30,7 +30,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get logout => 'வெளியேறு';
 
   @override
-  String get search => 'தேடல்';
+  String get search => 'தேடு';
 
   @override
   String get users => 'பயனர்கள்';
@@ -42,7 +42,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get amcs => 'ஏஎம்சி';
 
   @override
-  String get reports => 'அறிக்கைகள் மற்றும் ஏற்றுமதி';
+  String get reports => 'அறிக்கைகள் & ஏற்றுமதி';
 
   @override
   String get profile => 'சுயவிவரம்';
@@ -51,27 +51,27 @@ class AppLocalizationsTa extends AppLocalizations {
   String get accountSettings => 'கணக்கு அமைப்புகள்';
 
   @override
-  String get preferences => 'விருப்பங்கள்';
+  String get preferences => 'விருப்பத்தேர்வுகள்';
 
   @override
   String get account => 'கணக்கு';
 
   @override
-  String get changePassword => 'கடவுச்சொல்லை மாற்றவும்';
+  String get changePassword => 'கடவுச்சொல் மாற்று';
 
   @override
-  String get manageRoles => 'பாத்திரங்கள் மற்றும் அனுமதிகளை நிர்வகிக்கவும்';
+  String get manageRoles => 'பாத்திரங்கள் & அனுமதிகள்';
 
   @override
   String languageSelected(Object language) {
-    return 'மொழி $language ஆக அமைக்கப்பட்டது';
+    return 'மொழி $language ஆக மாற்றப்பட்டது';
   }
 
   @override
   String get notificationsEnabled => 'அறிவிப்புகள் இயக்கப்பட்டன';
 
   @override
-  String get notificationsDisabled => 'அறிவிப்புகள் அணைக்கப்பட்டன';
+  String get notificationsDisabled => 'அறிவிப்புகள் நிறுத்தப்பட்டன';
 
   @override
   String get darkModeOn => 'டார்க் மோட் ஆன்';
@@ -83,7 +83,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get businessSummary => 'வணிக சுருக்கம்';
 
   @override
-  String get currentTotals => 'தற்போதைய மொத்தங்கள்';
+  String get currentTotals => 'தற்போதைய மொத்தம்';
 
   @override
   String get totalUsers => 'பயனர்கள்';
@@ -95,7 +95,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get totalAmcs => 'ஏஎம்சி';
 
   @override
-  String get overview => 'கண்ணோட்டம்';
+  String get overview => 'மேலோட்டம்';
 
   @override
   String get thisMonth => 'இந்த மாதம்';
@@ -104,22 +104,25 @@ class AppLocalizationsTa extends AppLocalizations {
   String get openTasks => 'திறந்த பணிகள்';
 
   @override
-  String get closedTasks => 'மூடப்பட்ட பணிகள்';
+  String get closedTasks => 'முடிந்த பணிகள்';
 
   @override
   String get open => 'திறந்த';
 
   @override
-  String get hold => 'ஹோல்ட்';
+  String get hold => 'நிறுத்தம்';
 
   @override
-  String get inProgress => 'செயலில்';
+  String get inProgress => 'நடைபெறுகிறது';
 
   @override
-  String get closed => 'மூடப்பட்ட';
+  String get closed => 'முடிந்தது';
 
   @override
-  String get poc => 'பீஓசி';
+  String get confirmed => 'உறுதிப்படுத்தப்பட்டது';
+
+  @override
+  String get poc => 'பிஓசி';
 
   @override
   String get companyManagers => 'நிறுவன மேலாளர்கள்';
@@ -137,13 +140,22 @@ class AppLocalizationsTa extends AppLocalizations {
   String get home => 'முகப்பு';
 
   @override
-  String get all => 'அனைத்து';
+  String get all => 'அனைத்தும்';
 
   @override
-  String get cancel => 'ரத்து';
+  String get cancel => 'ரத்து செய்';
 
   @override
   String get save => 'சேமி';
+
+  @override
+  String get create => 'உருவாக்கு';
+
+  @override
+  String get add => 'சேர்';
+
+  @override
+  String get bulkUpload => 'மொத்த பதிவேற்றம்';
 
   @override
   String get submit => 'சமர்ப்பி';
@@ -152,11 +164,11 @@ class AppLocalizationsTa extends AppLocalizations {
   String get retry => 'மீண்டும் முயற்சி';
 
   @override
-  String get taskTotalsCouldNotBeLoaded => 'Task totals could not be loaded.';
+  String get taskTotalsCouldNotBeLoaded => 'பணி எண்ணிக்கையை ஏற்ற முடியவில்லை.';
 
   @override
   String get orgAnalyticsCouldNotBeLoaded =>
-      'Organization analytics could not be loaded.';
+      'நிறுவன பகுப்பாய்வை ஏற்ற முடியவில்லை.';
 
   @override
   String get loading => 'ஏற்றுகிறது...';
@@ -198,7 +210,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get createTask => 'பணி உருவாக்கு';
 
   @override
-  String get addUser => 'பயனரைச் சேர்';
+  String get addUser => 'பயனரை சேர்';
 
   @override
   String get technicians => 'சேவை பொறியாளர்கள்';
@@ -216,7 +228,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get enquiries => 'விசாரணைகள்';
 
   @override
-  String get globalSearch => 'குளோபல் தேடல்';
+  String get globalSearch => 'உலகளாவிய தேடல்';
 
   @override
   String get addEquipment => 'உபகரணம் சேர்';
@@ -228,7 +240,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get upload => 'பதிவேற்று';
 
   @override
-  String get downloadQr => 'க்யூஆர் பதிவிறக்கு';
+  String get downloadQr => 'கியூஆர் பதிவிறக்கு';
 
   @override
   String get technicianPerformance => 'சேவை பொறியாளர் செயல்திறன்';
@@ -243,7 +255,10 @@ class AppLocalizationsTa extends AppLocalizations {
   String get noData => 'தரவு இல்லை';
 
   @override
-  String get welcome => 'வரவேற்கிறோம்';
+  String get welcome => 'வணக்கம்';
+
+  @override
+  String get welcomeBack => 'மீண்டும் வருக,';
 
   @override
   String get support => 'ஆதரவு';
@@ -255,7 +270,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get offlineData => 'ஆஃப்லைன் தரவு';
 
   @override
-  String get cached => 'தற்காலிகமாக சேமிக்கப்பட்டது';
+  String get cached => 'சேமிக்கப்பட்டது';
 
   @override
   String get helpCenter => 'உதவி மையம்';
@@ -267,7 +282,7 @@ class AppLocalizationsTa extends AppLocalizations {
   String get termsOfService => 'சேவை விதிமுறைகள்';
 
   @override
-  String get privacyPolicy => 'தனியுரிமை கொள்கை';
+  String get privacyPolicy => 'தனியுரிமைக் கொள்கை';
 
   @override
   String get equipmentList => 'உபகரண பட்டியல்';
@@ -276,272 +291,411 @@ class AppLocalizationsTa extends AppLocalizations {
   String get createIndividualTask => 'தனிப்பட்ட பணி உருவாக்கு';
 
   @override
-  String get issueTypes => 'சிக்கல் வகைகள்';
+  String get issueTypes => 'பிரச்சனை வகைகள்';
 
   @override
-  String get uploadEquipments => 'உபகரண எக்செல் தரவு பதிவேற்றம்';
+  String get uploadEquipments => 'உபகரண எக்செல் பதிவேற்றம்';
 
   @override
-  String get uploadTechnicians => 'சேவை பொறியாளர் எக்செல் தரவு பதிவேற்றம்';
+  String get uploadTechnicians => 'சேவை பொறியாளர் எக்செல் பதிவேற்றம்';
 
   @override
-  String get uploadCompanies => 'நிறுவன எக்செல் தரவு பதிவேற்றம்';
+  String get uploadCompanies => 'நிறுவன எக்செல் பதிவேற்றம்';
 
   @override
-  String get menu => 'பட்டியல்';
+  String get menu => 'மெனு';
 
   @override
-  String get searchUsers => 'Search Users';
+  String get searchUsers => 'பயனர்களைத் தேடு';
 
   @override
-  String get createdBy => 'Created By';
+  String get createdBy => 'உருவாக்கியவர்';
 
   @override
-  String get createdOn => 'Created On';
+  String get createdOn => 'உருவாக்கப்பட்ட தேதி';
 
   @override
-  String get active => 'Active';
+  String get active => 'செயலில்';
 
   @override
-  String get inactive => 'Inactive';
+  String get inactive => 'செயலற்றது';
 
   @override
-  String get email => 'Email';
+  String get email => 'மின்னஞ்சல்';
 
   @override
-  String get mobile => 'Mobile';
+  String get mobile => 'மொபைல்';
 
   @override
-  String get company => 'Company';
+  String get company => 'நிறுவனம்';
 
   @override
-  String get notAssigned => 'Not Assigned';
+  String get notAssigned => 'ஒதுக்கப்படவில்லை';
 
   @override
-  String get notAvailable => 'Not Available';
+  String get notAvailable => 'கிடைக்கவில்லை';
 
   @override
-  String get allUsersCount => 'All Users';
+  String get allUsersCount => 'அனைத்து பயனர்கள்';
 
   @override
-  String get superAdmins => 'Super Admins';
+  String get superAdmins => 'சூப்பர் அட்மின்கள்';
 
   @override
-  String get egManagersSection => 'EG Managers';
+  String get egManagersSection => 'ஈஜி மேலாளர்கள்';
 
   @override
-  String get companyManagersSection => 'Company Managers';
+  String get companyManagersSection => 'நிறுவன மேலாளர்கள்';
 
   @override
-  String get pocsSection => 'POCs';
+  String get pocsSection => 'பிஓசிகள்';
 
   @override
-  String get serviceEngineersSection => 'Service Engineers';
+  String get serviceEngineersSection => 'சேவை பொறியாளர்கள்';
 
   @override
-  String get othersSection => 'Others';
+  String get othersSection => 'மற்றவை';
 
   @override
-  String get equipmentListTitle => 'Equipment List';
+  String get equipmentListTitle => 'உபகரண பட்டியல்';
 
   @override
-  String get goodMorning => 'Good morning';
+  String get goodMorning => 'காலை வணக்கம்';
 
   @override
-  String get goodAfternoon => 'Good afternoon';
+  String get goodAfternoon => 'மதிய வணக்கம்';
 
   @override
-  String get goodEvening => 'Good evening';
+  String get goodEvening => 'மாலை வணக்கம்';
 
   @override
-  String get dashboardSubtitle =>
-      'Here\'s what\'s happening with your tasks today.';
+  String get dashboardSubtitle => 'இன்று உங்கள் பணிகளின் நிலை இங்கே உள்ளது.';
 
   @override
-  String get acrossAccessLevels => 'Across access levels';
+  String get acrossAccessLevels => 'அனைத்து அணுகல் நிலைகளிலும்';
 
   @override
-  String get serviceContracts => 'Service contracts';
+  String get serviceContracts => 'சேவை ஒப்பந்தங்கள்';
 
   @override
-  String get allStatuses => 'All statuses';
+  String get allStatuses => 'அனைத்து நிலைகள்';
 
   @override
-  String get pocLabel => 'POC';
+  String get pocLabel => 'பிஓசி';
 
   @override
-  String get usersByAccessLevel => 'Users by Access Level';
+  String get usersByAccessLevel => 'அணுகல் நிலை வாரியாக பயனர்கள்';
 
   @override
-  String get taskThroughput => 'Task Throughput';
+  String get taskThroughput => 'பணி முன்னேற்றம்';
 
   @override
-  String get equipmentAndContracts => 'Equipment & Contracts';
+  String get equipmentAndContracts => 'உபகரணங்கள் & ஒப்பந்தங்கள்';
 
   @override
-  String get openLabel => 'Open';
+  String get openLabel => 'திறந்த';
 
   @override
-  String get closedLabel => 'Closed';
+  String get closedLabel => 'முடிந்தது';
 
   @override
-  String get equipmentLabel => 'Equipment';
+  String get equipmentLabel => 'உபகரணங்கள்';
 
   @override
-  String get amcsLabel => 'AMCs';
+  String get amcsLabel => 'ஏஎம்சி';
 
   @override
-  String get reportsTitle => 'Reports';
+  String get reportsTitle => 'அறிக்கைகள்';
 
   @override
-  String get openTasksCard => 'Open Tasks';
+  String get openTasksCard => 'திறந்த பணிகள்';
 
   @override
-  String get closedMoCard => 'Closed (mo)';
+  String get closedMoCard => 'முடிந்தது (மாதம்)';
 
   @override
-  String get taskStatusOverview => 'Task Status Overview';
+  String get taskStatus => 'பணி நிலை';
 
   @override
-  String get taskStatusDistribution => 'Distribution of tasks by status';
+  String get taskStatusOverview => 'பணி நிலை மேலோட்டம்';
 
   @override
-  String get noTasksYet => 'No tasks yet';
+  String get taskStatusDistribution => 'நிலை வாரியாக பணிகள்';
 
   @override
-  String get totalLabel => 'total';
+  String get noTasksYet => 'இன்னும் பணிகள் இல்லை';
 
   @override
-  String get taskStatusOpen => 'Open';
+  String get totalLabel => 'மொத்தம்';
 
   @override
-  String get taskStatusInProgress => 'In Progress';
+  String get taskStatusOpen => 'திறந்த';
 
   @override
-  String get taskStatusHold => 'Hold';
+  String get taskStatusInProgress => 'நடைபெறுகிறது';
 
   @override
-  String get taskStatusClosed => 'Closed';
+  String get taskStatusHold => 'நிறுத்தம்';
+
+  @override
+  String get taskStatusClosed => 'முடிந்தது';
 
   @override
   String get equipmentListSubtitle =>
-      'All equipment assigned to your companies';
+      'உங்கள் நிறுவனங்களுக்கு ஒதுக்கப்பட்ட அனைத்து உபகரணங்கள்';
 
   @override
-  String get amcRenewalsDue => 'AMC Renewals Due';
+  String get amcRenewalsDue => 'ஏஎம்சி புதுப்பிப்புகள்';
 
   @override
-  String get viewAll => 'View all';
+  String get viewAll => 'அனைத்தையும் காண்க';
 
   @override
   String expiredDaysAgo(Object days) {
-    return 'Expired $days day(s) ago';
+    return '$days நாட்களுக்கு முன் காலாவதியானது';
   }
 
   @override
   String expiresInDays(Object days) {
-    return 'Expires in $days days';
+    return '$days நாட்களில் காலாவதியாகிறது';
   }
 
   @override
-  String get expiresInDay => 'Expires in 1 day';
+  String get expiresInDay => '1 நாளில் காலாவதியாகிறது';
 
   @override
-  String get uploadImage => 'Upload Image';
+  String get uploadImage => 'படத்தை பதிவேற்று';
 
   @override
-  String get gallery => 'Gallery';
+  String get gallery => 'கேலரி';
 
   @override
-  String get camera => 'Camera';
+  String get camera => 'கேமரா';
 
   @override
-  String get pleaseSelectCompany => 'Please select a company';
+  String get pleaseSelectCompany =>
+      'தயவுசெய்து ஒரு நிறுவனத்தைத் தேர்ந்தெடுக்கவும்';
 
   @override
-  String get pleaseSelectBranch => 'Please select a branch';
+  String get pleaseSelectBranch => 'தயவுசெய்து ஒரு கிளையைத் தேர்ந்தெடுக்கவும்';
 
   @override
-  String get pleaseSelectEquipment => 'Please select equipment';
+  String get pleaseSelectEquipment =>
+      'தயவுசெய்து உபகரணத்தைத் தேர்ந்தெடுக்கவும்';
 
   @override
-  String get closeItBeforeRaisingAnother => 'Close it before raising another.';
+  String get closeItBeforeRaisingAnother =>
+      'புதியதை உருவாக்குவதற்கு முன் இதை மூடவும்.';
 
   @override
-  String get pleaseChooseIssueType => 'Please choose an issue type';
+  String get pleaseChooseIssueType =>
+      'தயவுசெய்து பிரச்சனை வகையைத் தேர்ந்தெடுக்கவும்';
 
   @override
-  String get pleaseEnterSubject => 'Please enter a subject';
+  String get pleaseEnterSubject => 'தயவுசெய்து தலைப்பை உள்ளிடவும்';
 
   @override
-  String get taskNoLongerAvailable => 'This task is no longer available';
+  String get taskNoLongerAvailable => 'இந்தப் பணி இனி கிடைக்காது';
 
   @override
-  String get taskUpdatedSuccessfully => 'Task updated successfully';
+  String get taskUpdatedSuccessfully => 'பணி வெற்றிகரமாக புதுப்பிக்கப்பட்டது';
 
   @override
-  String get pleaseSignInAgain => 'Please sign in again';
+  String get pleaseSignInAgain => 'தயவுசெய்து மீண்டும் உள்நுழையவும்';
 
   @override
-  String get taskCreatedSuccessfully => 'Task created successfully';
+  String get taskCreatedSuccessfully => 'பணி வெற்றிகரமாக உருவாக்கப்பட்டது';
 
   @override
-  String get issueType => 'Issue Type';
+  String get issueType => 'பிரச்சனை வகை';
 
   @override
-  String get subject => 'Subject';
+  String get subject => 'தலைப்பு';
 
   @override
-  String get enterSubject => 'Enter subject';
+  String get enterSubject => 'தலைப்பை உள்ளிடவும்';
 
   @override
-  String get description => 'Description';
+  String get description => 'விளக்கம்';
 
   @override
-  String get enterDescription => 'Enter description';
+  String get enterDescription => 'விளக்கத்தை உள்ளிடவும்';
 
   @override
-  String get reset => 'Reset';
+  String get reset => 'மீட்டமை';
 
   @override
-  String get branch => 'Branch';
+  String get branch => 'கிளை';
 
   @override
-  String get location => 'Location';
+  String get location => 'இடம்';
 
   @override
-  String get equipment => 'Equipment';
+  String get equipment => 'உபகரணம்';
 
   @override
-  String get taskInformation => 'Task Information';
+  String get taskInformation => 'பணி தகவல்';
 
   @override
-  String get provideBasicDetailsOfTask => 'Provide basic details of the Task';
+  String get provideBasicDetailsOfTask =>
+      'பணியின் அடிப்படை விவரங்களை வழங்கவும்';
 
   @override
-  String get noIssueTypesAvailable => 'No issue types available';
+  String get noIssueTypesAvailable => 'பிரச்சனை வகைகள் இல்லை';
 
   @override
-  String get noBranchesAvailable => 'No branches available';
+  String get noBranchesAvailable => 'கிளைகள் இல்லை';
 
   @override
-  String get createTaskTitle => 'Create Task';
+  String get createTaskTitle => 'பணி உருவாக்கு';
 
   @override
-  String get updateTaskTitle => 'Update Task';
+  String get updateTaskTitle => 'பணி புதுப்பி';
 
   @override
-  String get addTaskTitle => 'Add Task';
+  String get addTaskTitle => 'பணி சேர்';
 
   @override
-  String get editTaskTitle => 'Edit Task';
+  String get editTaskTitle => 'பணி திருத்து';
 
   @override
-  String get searchEquipment => 'Search by name, serial number, location...';
+  String get searchEquipment => 'பெயர், சீரியல் எண் அல்லது இடம் மூலம் தேடு...';
 
   @override
-  String get noEquipmentFound => 'No equipment found.';
+  String get noEquipmentFound => 'உபகரணங்கள் கிடைக்கவில்லை.';
 
   @override
-  String get couldNotLoadEquipment => 'Could not load equipment';
+  String get couldNotLoadEquipment => 'உபகரணங்களை ஏற்ற முடியவில்லை';
+
+  @override
+  String get selectLanguage => 'மொழியைத் தேர்ந்தெடு';
+
+  @override
+  String get quickActions => 'விரைவு செயல்கள்';
+
+  @override
+  String get addCompany => 'நிறுவனம் சேர்';
+
+  @override
+  String get searchTasks => 'பணிகளைத் தேடு';
+
+  @override
+  String get allTasks => 'அனைத்து பணிகள்';
+
+  @override
+  String get report => 'அறிக்கை';
+
+  @override
+  String get reassign => 'மறு ஒதுக்கீடு';
+
+  @override
+  String get createdAt => 'உருவாக்கப்பட்ட தேதி';
+
+  @override
+  String get taskDetails => 'பணி விவரங்கள்';
+
+  @override
+  String get companyInformation => 'நிறுவன தகவல்';
+
+  @override
+  String get contactInformation => 'தொடர்பு தகவல்';
+
+  @override
+  String get actions => 'செயல்கள்';
+
+  @override
+  String get edit => 'திருத்து';
+
+  @override
+  String get name => 'பெயர்';
+
+  @override
+  String get raisedBy => 'உருவாக்கியவர்';
+
+  @override
+  String get assignedTo => 'ஒதுக்கப்பட்டது';
+
+  @override
+  String get acceptedBy => 'ஏற்றுக்கொண்டவர்';
+
+  @override
+  String get engineerMobile => 'பொறியாளர் மொபைல்';
+
+  @override
+  String get ticketId => 'டிக்கெட் ஐடி';
+
+  @override
+  String get serviceType => 'சேவை வகை';
+
+  @override
+  String get serviceEngineer => 'சேவை பொறியாளர்';
+
+  @override
+  String get equipmentSerialNo => 'உபகரண சீரியல் எண்';
+
+  @override
+  String get lastUpdatedOn => 'கடைசி புதுப்பிப்பு';
+
+  @override
+  String get myProfile => 'என் சுயவிவரம்';
+
+  @override
+  String get accountInformation => 'கணக்கு தகவல்';
+
+  @override
+  String get fullName => 'முழுப் பெயர்';
+
+  @override
+  String get emailAddress => 'மின்னஞ்சல் முகவரி';
+
+  @override
+  String get mobileNumber => 'மொபைல் எண்';
+
+  @override
+  String get roleDesignation => 'பாத்திரம் / பதவி';
+
+  @override
+  String get addPhoto => 'படம் சேர்';
+
+  @override
+  String get changePhoto => 'படம் மாற்று';
+
+  @override
+  String get removePhoto => 'படம் நீக்கு';
+
+  @override
+  String get companyProfile => 'நிறுவன சுயவிவரம்';
+
+  @override
+  String get myTasksHistory => 'என் பணிகளின் வரலாறு';
+
+  @override
+  String get myServiceHistory => 'என் சேவை வரலாறு';
+
+  @override
+  String get manageEmployees => 'ஊழியர்களை நிர்வகி';
+
+  @override
+  String get editProfile => 'சுயவிவரத்தைத் திருத்து';
+
+  @override
+  String get chooseFromGallery => 'கேலரியிலிருந்து தேர்ந்தெடு';
+
+  @override
+  String get takeAPhoto => 'புகைப்படம் எடு';
+
+  @override
+  String get total => 'மொத்தம்';
+
+  @override
+  String get unread => 'படிக்காதவை';
+
+  @override
+  String get read => 'படித்தவை';
+
+  @override
+  String get markAllAsRead => 'அனைத்தையும் படித்ததாக குறி';
+
+  @override
+  String get searchNotifications => 'அறிவிப்புகளைத் தேடு...';
 }
