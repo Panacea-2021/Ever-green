@@ -37,6 +37,48 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
   QueueTab _tab = QueueTab.unassigned;
   bool _webHeaderActionsCleared = false;
   String? _selectedTicketId;
+  final TextEditingController _webSearchController = TextEditingController();
+  String _webSearchQuery = '';
+
+  @override
+  void dispose() {
+    _webSearchController.dispose();
+    super.dispose();
+  }
+
+  bool _matchesWebSearch(TaskItem t, String query) {
+    if (query.isEmpty) return true;
+    final ticketNo = t.ticketNo.toLowerCase();
+    final subject = t.title.toLowerCase();
+    final equipment = t.equipment.toLowerCase();
+    final company = t.companyName.toLowerCase();
+    return ticketNo.contains(query) ||
+        '#$ticketNo'.contains(query) ||
+        t.id.toLowerCase().contains(query) ||
+        subject.contains(query) ||
+        equipment.contains(query) ||
+        company.contains(query);
+  }
+
+  void _onWebSearchChanged(String value, Map<QueueTab, List<TaskItem>> tabs) {
+    final query = value.trim().toLowerCase();
+    QueueTab nextTab = _tab;
+    if (query.isNotEmpty) {
+      final matchingTabs = <QueueTab>[
+        for (final tab in QueueTab.values)
+          if (tabs[tab]!.any((t) => _matchesWebSearch(t, query))) tab,
+      ];
+      if (matchingTabs.length == 1) {
+        nextTab = matchingTabs.first;
+      } else if (matchingTabs.isNotEmpty && !matchingTabs.contains(_tab)) {
+        nextTab = matchingTabs.first;
+      }
+    }
+    setState(() {
+      _webSearchQuery = value;
+      _tab = nextTab;
+    });
+  }
 
   TaskActionHandler get _handler => TaskActionHandler(context, ref);
 
@@ -177,6 +219,10 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     required int escalationCount,
   }) {
     const cream = Color(0xFFFBFCFA);
+    final query = _webSearchQuery.trim().toLowerCase();
+    final visibleList = query.isEmpty
+        ? list
+        : list.where((t) => _matchesWebSearch(t, query)).toList();
 
     Widget content;
     if (all.isEmpty && async.isLoading) {
@@ -192,16 +238,37 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
         padding: const EdgeInsets.symmetric(horizontal: 28),
         child: _error(async.error),
       );
-    } else if (list.isEmpty) {
+    } else if (visibleList.isEmpty) {
       content = ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           const SizedBox(height: 100),
-          _empty(),
+          if (query.isNotEmpty)
+            const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.search_off_rounded,
+                      size: 48, color: Color(0xFFB5B5B5)),
+                  SizedBox(height: 12),
+                  Text(
+                    'No tickets found',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF4B5A50),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            _empty(),
         ],
       );
     } else {
-      content = _webGrid(list);
+      content = _webGrid(visibleList);
     }
 
     return Scaffold(
@@ -235,6 +302,11 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                   ),
                 ),
               Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 42),
+                child: _webSearchBar(tabs),
+              ),
+              const SizedBox(height: 16),
+              Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 28),
                 child: _webTabs(tabs),
               ),
@@ -250,6 +322,77 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _webSearchBar(Map<QueueTab, List<TaskItem>> tabs) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: TextField(
+        controller: _webSearchController,
+        onChanged: (value) => _onWebSearchChanged(value, tabs),
+        style: const TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 14,
+          color: Color(0xFF14201A),
+          fontWeight: FontWeight.w500,
+        ),
+        decoration: InputDecoration(
+          hintText: 'Search by Ticket Number, Subject, Equipment or Company...',
+          hintStyle: const TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 14,
+            color: Color(0xFF8A988E),
+            fontWeight: FontWeight.w400,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: Color(0xFF8A988E),
+            size: 20,
+          ),
+          suffixIcon: _webSearchQuery.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: Color(0xFF8A988E),
+                    size: 18,
+                  ),
+                  onPressed: () {
+                    _webSearchController.clear();
+                    setState(() => _webSearchQuery = '');
+                  },
+                )
+              : null,
+          filled: true,
+          fillColor: Colors.white,
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFFE2E8E3)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: Color(0xFFE2E8E3)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: _green, width: 1.5),
           ),
         ),
       ),

@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -366,12 +367,18 @@ Future<bool> runTaskAction(
   try {
     await action();
     navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(success, style: const TextStyle(color: Colors.white)),
-        backgroundColor: _green,
-      ),
-    );
+    if (kIsWeb) {
+      if (context.mounted) {
+        showWebSuccessToast(context, success);
+      }
+    } else {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(success, style: const TextStyle(color: Colors.white)),
+          backgroundColor: _green,
+        ),
+      );
+    }
     return true;
   } catch (e) {
     navigator.pop();
