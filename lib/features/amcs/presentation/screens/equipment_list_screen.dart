@@ -138,28 +138,154 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
                   );
                 }
                 return RefreshIndicator(
+                  color: _green,
                   onRefresh: () =>
                       ref.refresh(equipmentsProvider(null).future),
-                  child: ListView.builder(
+                  child: ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
                     itemCount: visible.length,
-                    itemBuilder: (context, index) {
-                      final e = visible[index];
-                      return ListTile(
-                        leading: const Icon(Icons.precision_manufacturing),
-                        title: Text(e.name),
-                        subtitle: Text(
-                          '${e.company?.name ?? ''} • ${e.serialNumber ?? e.egSerialNumber}',
-                        ),
-                        trailing: Text(e.location ?? ''),
-                        onTap: () => _openEquipmentDetails(e),
-                      );
-                    },
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) =>
+                        _mobileCard(visible[index]),
                   ),
                 );
               },
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _mobileCard(Equipment e) {
+    final company = (e.company?.name ?? '').trim();
+    final serial = (e.serialNumber ?? '').trim().isNotEmpty
+        ? e.serialNumber!.trim()
+        : e.egSerialNumber.trim();
+    final displayName = e.name.trim().isNotEmpty
+        ? e.name.trim()
+        : (serial.isNotEmpty ? serial : 'Equipment #${e.id}');
+    final location = (e.location ?? '').trim();
+    final makeModel = [
+      if ((e.make ?? '').trim().isNotEmpty) e.make!.trim(),
+      if ((e.model ?? '').trim().isNotEmpty) e.model!.trim(),
+    ].join(' • ');
+    final imageUrl = (e.imageUrl ?? '').trim();
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openEquipmentDetails(e),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE2E8E3)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  color: const Color(0xFFE8F5E9),
+                  child: imageUrl.isNotEmpty
+                      ? Image.network(
+                          imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Icon(
+                            Icons.precision_manufacturing,
+                            color: _green,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.precision_manufacturing,
+                          color: _green,
+                        ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displayName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                        color: Color(0xFF1A1A1A),
+                      ),
+                    ),
+                    if (company.isNotEmpty || serial.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        [
+                          if (company.isNotEmpty) company,
+                          if (serial.isNotEmpty) serial,
+                        ].join(' • '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF555555),
+                        ),
+                      ),
+                    ],
+                    if (makeModel.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        makeModel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF6B6B6B),
+                        ),
+                      ),
+                    ],
+                    if (location.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 14,
+                            color: Color(0xFF6B6B6B),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              location,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF6B6B6B),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right,
+                color: Color(0xFF8A8A8A),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
