@@ -19,6 +19,7 @@ import 'features/dashboard/data/analytics_provider.dart';
 import 'features/dashboard/data/analytics_history_provider.dart';
 import 'l10n/app_localizations.dart';
 import 'web/widgets/web_module_frame.dart';
+import 'web/widgets/web_success_toast.dart';
 
 class EverGreenApp extends ConsumerStatefulWidget {
   const EverGreenApp({super.key});
@@ -137,10 +138,12 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
         supportedLocales: AppLocalizations.supportedLocales,
         routerConfig: router,
         builder: (context, child) => kIsWeb
-            ? GlobalScrollToTop(
-                child: WebModuleFrame(
-                  router: router,
-                  child: child ?? const SizedBox.shrink(),
+            ? WebSuccessToastHost(
+                child: GlobalScrollToTop(
+                  child: WebModuleFrame(
+                    router: router,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
               )
             // Android back on AMCs/Tasks/Profile returns to Home instead of

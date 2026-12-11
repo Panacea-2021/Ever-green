@@ -7,6 +7,7 @@ import '../../../../core/auth/permissions.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/theme/web_tokens.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import '../../../../web/widgets/web_search_state.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/announcement_provider.dart';
@@ -107,12 +108,16 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _pageHeading(),
-                    if (canCreate && data.managementError != null) ...[
+                    if (!kIsWeb &&
+                        canCreate &&
+                        data.managementError != null) ...[
                       const SizedBox(height: 18),
                       _managementLoadError(data.managementError!),
                     ],
                     const SizedBox(height: 18),
-                    if (canCreate && data.managementError == null) ...[
+                    if (canCreate &&
+                        (data.managementError == null ||
+                            (kIsWeb && recipients.isNotEmpty))) ...[
                       const SizedBox(height: 24),
                       const _SectionHeading(
                         title: 'Create announcement',
@@ -139,6 +144,10 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                         onTogglePerson: _togglePerson,
                         onSend: () => _send(selectedRecipients),
                       ),
+                    ],
+                    if (canCreate &&
+                        (data.managementError == null ||
+                            (kIsWeb && history.isNotEmpty))) ...[
                       const SizedBox(height: 28),
                       const _SectionHeading(
                         title: 'Announcement history',
@@ -406,10 +415,17 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
       _message.clear();
       setState(() {
         _allEligible = false;
+        _activeRecipientFilters.clear();
         _selectedPeople.clear();
         _excludedPeople.clear();
       });
-      _showMessage('Announcement sent successfully.');
+      if (kIsWeb) {
+        if (mounted) {
+          showWebSuccessToast(context, 'Announcement sent successfully!');
+        }
+      } else {
+        _showMessage('Announcement sent successfully.');
+      }
     } catch (error) {
       _showMessage('Could not send announcement: $error');
     } finally {

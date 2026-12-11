@@ -72,10 +72,37 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
 
   _TypeFilter _typeFilter = _TypeFilter.all;
   final ScrollController _filterScrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _filterScrollController.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
 
   List<Company> _visible(List<Company> companies) {
     final seen = <int>{};
-    return companies.where((c) => seen.add(c.id) && _typeFilter.matches(c)).toList();
+    final query = _searchQuery.trim().toLowerCase();
+    return companies.where((c) {
+      if (!seen.add(c.id)) return false;
+      if (!_typeFilter.matches(c)) return false;
+      if (query.isEmpty) return true;
+      final name = c.name.toLowerCase();
+      final gst = (c.gstNumber ?? '').toLowerCase();
+      final service = c.serviceLabel.toLowerCase();
+      final serviceNormalized = service.replaceAll('-', ' ');
+      final manager = (c.managerName.isNotEmpty
+              ? c.managerName
+              : (c.poc?.name ?? ''))
+          .toLowerCase();
+      return name.contains(query) ||
+          gst.contains(query) ||
+          service.contains(query) ||
+          serviceNormalized.contains(query) ||
+          manager.contains(query);
+    }).toList();
   }
 
   @override
@@ -146,12 +173,78 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  _searchBar(),
+                  const SizedBox(height: 16),
                   _toolbar(all),
                   const SizedBox(height: 18),
                   body,
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _searchBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: WebTokens.softShadow,
+      ),
+      child: TextField(
+        controller: _searchController,
+        onChanged: (value) => setState(() => _searchQuery = value),
+        style: const TextStyle(
+          fontSize: 14,
+          color: WebTokens.ink,
+          fontWeight: FontWeight.w500,
+        ),
+        decoration: InputDecoration(
+          hintText:
+              'Search by Company Name, GST Number, Services or Manager Name...',
+          hintStyle: const TextStyle(
+            fontSize: 14,
+            color: WebTokens.faint,
+            fontWeight: FontWeight.w400,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: WebTokens.faint,
+            size: 20,
+          ),
+          suffixIcon: _searchQuery.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: WebTokens.faint,
+                    size: 18,
+                  ),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                )
+              : null,
+          filled: true,
+          fillColor: Colors.white,
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: WebTokens.line),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: WebTokens.line),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: _green, width: 1.5),
           ),
         ),
       ),
@@ -331,9 +424,13 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
     switch (choice) {
       case 'edit':
         await context.push<Object?>(
-          Routes.createAmc,
+          '${Routes.createAmc}?companyId=${company.id}',
           extra: <String, dynamic>{'companyId': company.id, 'company': company},
         );
+        if (mounted) {
+          ref.invalidate(companiesProvider);
+          setState(() {});
+        }
       case 'inactive':
         _confirmStatusChange(company, activate: false);
       case 'active':

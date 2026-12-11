@@ -12,6 +12,7 @@ import '../../../../core/router/routes.dart';
 import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../pickers/presentation/screens/company_picker_screen.dart';
 import '../../data/equipment_provider.dart';
@@ -68,6 +69,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   bool _uploadingImage = false;
   bool _saving = false;
   bool _pickingCompany = false;
+  final Map<String, String> _webErrors = {};
 
   static const Color _green = Color(0xFF106220);
   static const Color _resetBorder = Color(0x80155622); // rgba(21,86,34,0.5)
@@ -374,6 +376,83 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     );
   }
 
+  bool _validateWebEquipment() {
+    final errors = <String, String>{};
+    if (_needsCompany && _companyId == null) {
+      errors['company'] = 'Please select Company';
+    }
+    if (_equipmentNameController.text.trim().isEmpty) {
+      errors['name'] = 'Please fill Equipment Name';
+    }
+    if (_makeController.text.trim().isEmpty) {
+      errors['make'] = 'Please enter Equipment Make';
+    }
+    if (_modelController.text.trim().isEmpty) {
+      errors['model'] = 'Please enter Model Number';
+    }
+    if (_serialNumberController.text.trim().isEmpty) {
+      errors['serial'] = 'Please enter Serial Number';
+    }
+    if (_locationController.text.trim().isEmpty) {
+      errors['location'] = 'Please fill Location';
+    }
+    if ((_selectedYear ?? '').trim().isEmpty) {
+      errors['year'] = 'Please select Manufacturer Year';
+    }
+    if ((_selectedFrequency ?? '').trim().isEmpty) {
+      errors['frequency'] = 'Please select PM Frequency';
+    }
+    if (_descriptionController.text.trim().isEmpty) {
+      errors['description'] = 'Please enter Description';
+    }
+    if (!widget.isEdit && (_imageUrl ?? '').trim().isEmpty) {
+      errors['image'] = 'Please upload Equipment Image';
+    }
+    setState(() {
+      _webErrors
+        ..clear()
+        ..addAll(errors);
+    });
+    return errors.isEmpty;
+  }
+
+  Widget _withWebError(String key, Widget child) {
+    final err = _webErrors[key];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DecoratedBox(
+          decoration: err != null
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: const Color(0xFFD32F2F),
+                    width: 1.2,
+                  ),
+                )
+              : const BoxDecoration(),
+          child: child,
+        ),
+        if (err != null) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text(
+              err,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12,
+                color: Color(0xFFD32F2F),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   /// Web layout of the form: the same fields paired in two columns inside a
   /// section card, then the description and the upload box.
   Widget _webFormCard() {
@@ -386,49 +465,68 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: WebForm.pairs([
-              if (_needsCompany) _buildCompanyPicker(),
-              _pillField(_equipmentNameController, 'Equipment Name'),
-              _pillField(_makeController, 'Make'),
-              _pillField(_modelController, 'Model Number'),
-              _pillField(_serialNumberController, 'Serial Number'),
-              _pillField(_locationController, 'Location'),
-              _keyboardClearable(
-                focusNode: _yearFocus,
-                onClear: () => setState(() => _selectedYear = null),
-                child: _dropdownField(
-                  'Manufacturer Year',
-                  _selectedYear,
-                  const [],
-                  (_) {},
-                  onTapOverride: _pickYear,
+              if (_needsCompany)
+                _withWebError('company', _buildCompanyPicker()),
+              _withWebError(
+                'name',
+                _pillField(_equipmentNameController, 'Equipment Name *'),
+              ),
+              _withWebError('make', _pillField(_makeController, 'Make *')),
+              _withWebError(
+                'model',
+                _pillField(_modelController, 'Model Number *'),
+              ),
+              _withWebError(
+                'serial',
+                _pillField(_serialNumberController, 'Serial Number *'),
+              ),
+              _withWebError(
+                'location',
+                _pillField(_locationController, 'Location *'),
+              ),
+              _withWebError(
+                'year',
+                _keyboardClearable(
+                  focusNode: _yearFocus,
+                  onClear: () => setState(() => _selectedYear = null),
+                  child: _dropdownField(
+                    'Manufacturer Year *',
+                    _selectedYear,
+                    const [],
+                    (_) {},
+                    onTapOverride: _pickYear,
+                  ),
                 ),
               ),
-              _keyboardClearable(
-                focusNode: _frequencyFocus,
-                onClear: () => setState(() => _selectedFrequency = null),
-                child: kIsWeb
-                    ? _dropdownField(
-                        'PM Frequency',
-                        _selectedFrequency,
-                        const [],
-                        (_) {},
-                        onTapOverride: _pickPmFrequency,
-                      )
-                    : _dropdownField(
-                        'PM Frequency',
-                        _selectedFrequency,
-                        _frequencies,
-                        (v) => setState(() => _selectedFrequency = v),
-                      ),
+              _withWebError(
+                'frequency',
+                _keyboardClearable(
+                  focusNode: _frequencyFocus,
+                  onClear: () => setState(() => _selectedFrequency = null),
+                  child: kIsWeb
+                      ? _dropdownField(
+                          'PM Frequency *',
+                          _selectedFrequency,
+                          const [],
+                          (_) {},
+                          onTapOverride: _pickPmFrequency,
+                        )
+                      : _dropdownField(
+                          'PM Frequency',
+                          _selectedFrequency,
+                          _frequencies,
+                          (v) => setState(() => _selectedFrequency = v),
+                        ),
+                ),
               ),
             ]),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildDescriptionField(),
+              _withWebError('description', _buildDescriptionField()),
               const SizedBox(height: 20),
-              _buildUploadBox(),
+              _withWebError('image', _buildUploadBox()),
               if (!widget.isEdit) ...[
                 const SizedBox(height: 20),
                 Align(
@@ -532,8 +630,11 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         ref.invalidate(companiesProvider);
       }
       if (!mounted) return;
-      final picked =
-          await CompanyPickerScreen.open(context, selectedId: _companyId);
+      final picked = await CompanyPickerScreen.open(
+        context,
+        selectedId: _companyId,
+        disableInactive: kIsWeb && !widget.isEdit,
+      );
       if (picked != null && mounted) setState(() => _companyId = picked.id);
     } catch (error) {
       if (mounted) _snack('Could not load companies: $error', error: true);
@@ -1056,7 +1157,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          widget.isEdit ? 'Update' : 'Save',
+                          widget.isEdit ? 'Save' : 'Add',
                           style: const TextStyle(
                             fontFamily: 'Montserrat',
                             fontSize: 13,
@@ -1513,6 +1614,29 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   }
 
   Future<void> _saveEquipment() async {
+    if (kIsWeb && !_validateWebEquipment()) {
+      return;
+    }
+    if (kIsWeb && !widget.isEdit && _companyId != null) {
+      try {
+        final latestCompanies = await ref.refresh(companiesProvider.future);
+        if (!mounted) return;
+        Company? matched;
+        for (final c in latestCompanies) {
+          if (c.id == _companyId) {
+            matched = c;
+            break;
+          }
+        }
+        if (matched != null && !matched.isActive) {
+          const msg =
+              'Cannot add equipment to an inactive company. Please select an active company.';
+          setState(() => _webErrors['company'] = msg);
+          _snack(msg, error: true);
+          return;
+        }
+      } catch (_) {}
+    }
     final name = _equipmentNameController.text.trim();
     if (name.isEmpty) {
       _snack('Please enter equipment name', error: true);
@@ -1587,11 +1711,14 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       }
       ref.invalidate(equipmentsProvider);
       ref.invalidate(equipmentInfoProvider);
-      _snack(
-        widget.isEdit
-            ? 'Equipment updated successfully'
-            : 'Equipment added successfully',
-      );
+      final successMsg = widget.isEdit
+          ? 'Equipment updated successfully!'
+          : 'Equipment added successfully!';
+      if (kIsWeb) {
+        showWebSuccessToast(context, successMsg);
+      } else {
+        _snack(successMsg);
+      }
       if (mounted) {
         final createdFor = _companyId;
         if (!widget.isEdit && createdFor != null) {

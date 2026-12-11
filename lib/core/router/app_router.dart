@@ -107,6 +107,9 @@ String _gatePath(String path) {
 }
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  if (kIsWeb) {
+    GoRouter.optionURLReflectsImperativeAPIs = true;
+  }
   final refresh = _AuthRefresh(ref);
   ref.onDispose(refresh.dispose);
 
@@ -329,8 +332,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'createAmc',
         builder: (context, state) {
           final e = state.extra;
+          final queryId = int.tryParse(
+            state.uri.queryParameters['companyId'] ?? '',
+          );
+          Map<String, dynamic>? editMap;
+          if (e is Map) {
+            editMap = Map<String, dynamic>.from(e);
+            if (queryId != null && editMap['companyId'] == null) {
+              editMap['companyId'] = queryId;
+            }
+          } else if (queryId != null) {
+            editMap = <String, dynamic>{'companyId': queryId};
+          }
           return CreateAmcScreen(
-            editCompany: e is Map ? Map<String, dynamic>.from(e) : null,
+            key: ValueKey('create-amc-${editMap?['companyId'] ?? 'new'}'),
+            editCompany: editMap,
           );
         },
       ),

@@ -314,6 +314,13 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
     for (final entry in WebSideNav.entriesFor(role, l10n: l10n)) {
       if (entry.route == _location) return entry.label;
     }
+    if (_location == Routes.createAmc &&
+        (widget.router.routerDelegate.currentConfiguration.uri
+                    .queryParameters['companyId'] ??
+                '')
+            .isNotEmpty) {
+      return 'Edit Company';
+    }
     for (final e in WebModuleFrame._detailTitles.entries) {
       if (_location == e.key || _location.startsWith('${e.key}/')) {
         return e.value;
@@ -657,10 +664,17 @@ class _WebTopBar extends ConsumerWidget {
     final userName = user?.name ?? '';
     final unreadCount =
         ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
-    // Never show list-page actions (e.g. Users List "+ Add") on Add User.
+    // Never show list-page actions (e.g. Users List "+ Add") on Add User
+    // or Company Edit.
     final onAddUser = location == Routes.addUser ||
         location.startsWith('${Routes.addUser}/');
-    final headerActions = onAddUser
+    final isEditCompany = (location == Routes.createAmc ||
+            location.startsWith('${Routes.createAmc}/')) &&
+        (router.routerDelegate.currentConfiguration.uri
+                    .queryParameters['companyId'] ??
+                '')
+            .isNotEmpty;
+    final headerActions = (onAddUser || isEditCompany)
         ? const <WebHeaderAction>[]
         : ref.watch(webHeaderActionsProvider).actions;
 
