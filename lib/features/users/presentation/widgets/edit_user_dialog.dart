@@ -227,28 +227,61 @@ class _EditUserDialogState extends State<EditUserDialog> {
               const SizedBox(height: 24),
               _sectionLabel('Access & assignment'),
               const SizedBox(height: 12),
-              _fieldLabel('Access type'),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<UserRole>(
-                initialValue: _role,
-                isExpanded: true,
-                style: const TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 14,
-                  color: AppColors.textPrimaryLight,
-                ),
-                decoration: _inputDecoration(hintText: 'Select access type'),
-                items: [
-                  for (final role in widget.roleChoices)
-                    DropdownMenuItem(
-                      value: role,
-                      child: Text(role.label, overflow: TextOverflow.ellipsis),
+              if (widget.initialRole == UserRole.superAdmin) ...[
+                Row(
+                  children: [
+                    _fieldLabel('Access type'),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.lock_outline,
+                      size: 13,
+                      color: Colors.grey.shade500,
                     ),
-                ],
-                onChanged: (role) {
-                  if (role != null) setState(() => _role = role);
-                },
-              ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  initialValue: UserRole.superAdmin.label,
+                  enabled: false,
+                  readOnly: true,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 14,
+                    color: Color(0xFF808080),
+                  ),
+                  decoration: _inputDecoration().copyWith(
+                    filled: true,
+                    fillColor: const Color(0xFFF3F4F6),
+                    disabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppColors.divider),
+                    ),
+                  ),
+                ),
+              ] else ...[
+                _fieldLabel('Access type'),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<UserRole>(
+                  initialValue: _role,
+                  isExpanded: true,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 14,
+                    color: AppColors.textPrimaryLight,
+                  ),
+                  decoration: _inputDecoration(hintText: 'Select access type'),
+                  items: [
+                    for (final role in widget.roleChoices)
+                      DropdownMenuItem(
+                        value: role,
+                        child: Text(role.label, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (role) {
+                    if (role != null) setState(() => _role = role);
+                  },
+                ),
+              ],
               const SizedBox(height: 16),
               _fieldLabel('Assign to company / AMC'),
               const SizedBox(height: 8),
