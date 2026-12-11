@@ -91,6 +91,7 @@ class _EquipmentDetailsScreenState
   }
 
   void _createTask(Equipment e) {
+    if (!e.isActive) return;
     final companyId = e.companyId?.toString() ?? widget.companyId;
     if (companyId == null || companyId.isEmpty) return;
     context.push(
@@ -429,8 +430,8 @@ class _EquipmentDetailsScreenState
                       ),
                       const SizedBox(width: 10),
                     ],
-                    // Task-add button (white circle, green icon)
-                    if (canAddTask)
+                    // Task-add button (white circle, green icon) — active equipment only
+                    if (canAddTask && (equipment?.isActive ?? false))
                       _circleAction(
                         onTap: () {
                           if (equipment != null) _createTask(equipment);
@@ -620,7 +621,6 @@ class _EquipmentDetailsScreenState
     String v(String? value) =>
         value == null || value.trim().isEmpty ? '-' : value.trim();
     final rows = <(String, String)>[
-      ('Service Type', v(e.serviceType?.name ?? e.type)),
       ('Make', v(e.make)),
       ('Model', v(e.model)),
       ('S.No', v(e.serialNumber ?? e.egSerialNumber)),

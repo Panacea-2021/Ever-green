@@ -263,6 +263,7 @@ class TaskDetailsScreen extends ConsumerWidget {
           lastUpdated,
           task?.source?.equipment?.serviceType?.name,
           equipmentImageUrl: task?.source?.equipment?.imageUrl,
+          priority: task?.priority.label,
         ),
         if (task != null && actions.isNotEmpty) ...[
           const SizedBox(height: kIsWeb ? 14 : 20),
@@ -1030,6 +1031,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     String lastUpdated,
     String? serviceType, {
     String? equipmentImageUrl,
+    String? priority,
   }) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
@@ -1098,6 +1100,14 @@ class TaskDetailsScreen extends ConsumerWidget {
                           ),
                         ),
                         const SizedBox(height: 12),
+
+                        if (priority != null && priority.isNotEmpty) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Priority', priority),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
 
                         if (serviceType != null) ...[
                           Align(
@@ -1236,6 +1246,8 @@ class TaskDetailsScreen extends ConsumerWidget {
                         'Issue Type',
                         issueType.isEmpty ? '-' : issueType,
                       ),
+                      if (priority != null && priority.isNotEmpty)
+                        _mobileDetailRow('Priority', priority),
                       if (serviceType != null)
                         _mobileDetailRow('Service Type', serviceType),
                       _mobileDetailRow(

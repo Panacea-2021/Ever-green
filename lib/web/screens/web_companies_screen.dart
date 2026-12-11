@@ -70,10 +70,25 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
 
   _TypeFilter _typeFilter = _TypeFilter.all;
   final ScrollController _filterScrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _filterScrollController.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
 
   List<Company> _visible(List<Company> companies) {
     final seen = <int>{};
-    return companies.where((c) => seen.add(c.id) && _typeFilter.matches(c)).toList();
+    final q = _searchQuery.trim().toLowerCase();
+    return companies.where((c) {
+      if (!seen.add(c.id) || !_typeFilter.matches(c)) return false;
+      if (q.isEmpty) return true;
+      return c.name.toLowerCase().contains(q) ||
+          c.displayName.toLowerCase().contains(q);
+    }).toList();
   }
 
   @override
@@ -128,6 +143,65 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                      width: 280,
+                      height: 38,
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (value) =>
+                            setState(() => _searchQuery = value),
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Search company by name...',
+                          hintStyle: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            color: Color(0xFF7B8794),
+                          ),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                            color: Color(0xFF52606D),
+                          ),
+                          suffixIcon: _searchQuery.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.close_rounded, size: 16),
+                                  padding: EdgeInsets.zero,
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                ),
+                          filled: true,
+                          fillColor: Colors.white,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: WebTokens.line),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: WebTokens.line),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: _green, width: 1.4),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   _toolbar(all),
                   const SizedBox(height: 18),
                   body,
