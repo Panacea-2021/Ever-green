@@ -50,7 +50,6 @@ Future<void> pumpCard(
   TaskItem t, {
   VoidCallback? onReport,
   VoidCallback? onAssign,
-  VoidCallback? onToggleStar,
 }) {
   return tester.pumpWidget(
     MaterialApp(
@@ -61,7 +60,6 @@ Future<void> pumpCard(
             onTap: () {},
             onReport: onReport ?? () {},
             onAssign: onAssign,
-            onToggleStar: onToggleStar,
           ),
         ),
       ),
@@ -106,7 +104,7 @@ void main() {
   });
 
   testWidgets('star is hidden on mobile task cards', (tester) async {
-    await pumpCard(tester, item(row()), onToggleStar: () {});
+    await pumpCard(tester, item(row()));
     expect(find.byIcon(Icons.star), findsNothing);
     expect(find.byIcon(Icons.star_border), findsNothing);
 

@@ -355,7 +355,9 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     final tabs = kIsWeb
         ? webSearchTabsFor(role)
         : (role.isTechnicianLevel
-            ? const [SearchTab.tasks]
+            ? searchTabsFor(role)
+                .where((t) => t != SearchTab.equipments)
+                .toList()
             : searchTabsFor(role));
     final selected = tabs.contains(_selected) ? _selected! : tabs.first;
 

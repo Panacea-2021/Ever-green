@@ -566,6 +566,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     }
 
     return Container(
+      width: kIsWeb ? null : double.infinity,
       margin: const EdgeInsets.symmetric(horizontal: 11),
       padding: const EdgeInsets.fromLTRB(15, 18, 15, 20),
       decoration: BoxDecoration(

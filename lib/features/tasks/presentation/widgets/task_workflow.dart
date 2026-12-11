@@ -93,7 +93,6 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
     if (!t.isClosed) {
       if (t.hasAssignee) {
         add(TaskAction.reassign);
-        add(TaskAction.unassign);
       } else {
         add(TaskAction.assign, TaskButtonKind.filled);
       }
@@ -126,6 +125,10 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
         add(TaskAction.startWork, TaskButtonKind.filled);
         if (t.status != TaskStatus.hold) add(TaskAction.hold);
       }
+    }
+    if (!t.escalated &&
+        (isMine || (t.isUnassigned && t.status == TaskStatus.open))) {
+      add(TaskAction.escalate, TaskButtonKind.danger);
     }
   }
 

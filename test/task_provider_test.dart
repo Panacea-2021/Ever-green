@@ -123,7 +123,8 @@ void main() {
 
     test('overdue, unescalated tickets can be escalated by managers', () {
       final a = taskActionsFor(item(row(technician: tech)), user(UserRole.manager, 1));
-      expect(a, containsAll([TaskAction.reassign, TaskAction.unassign, TaskAction.escalate]));
+      expect(a, containsAll([TaskAction.reassign, TaskAction.escalate]));
+      expect(a, isNot(contains(TaskAction.unassign)));
     });
 
     test('assigned technician accepts, then starts, holds and completes', () {
@@ -222,7 +223,7 @@ void main() {
       );
       expect(
         taskDetailActionsFor(item(row(technician: tech)), user(UserRole.superAdmin, 1)),
-        containsAll([TaskAction.escalate, TaskAction.unassign, TaskAction.status, TaskAction.delete]),
+        containsAll([TaskAction.escalate, TaskAction.status, TaskAction.delete]),
       );
       final done = item(row(status: 'completed', approval: 'completed', technician: tech));
       expect(taskDetailActionsFor(done, user(UserRole.client, 5)), contains(TaskAction.rate));

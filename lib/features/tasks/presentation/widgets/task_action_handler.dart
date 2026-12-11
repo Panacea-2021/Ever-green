@@ -107,11 +107,12 @@ class TaskActionHandler {
           context,
           () => _actions.setStatus(
             t,
-            closing ? ServiceStatus.closed : ServiceStatus.completed,
+            closing && kIsWeb ? ServiceStatus.closed : ServiceStatus.completed,
             note: note,
           ),
-          success:
-              closing ? '${t.title} closed' : '${t.title} marked completed',
+          success: closing && kIsWeb
+              ? '${t.title} closed'
+              : '${t.title} moved to completed',
         );
       case TaskAction.delete:
         final reason = await askTaskDeleteReason(context, t);
@@ -982,8 +983,11 @@ class TaskActionHandler {
       case TaskStatus.closed:
         await runTaskAction(
           context,
-          () => _actions.setStatus(t, ServiceStatus.closed),
-          success: 'Status -> ${s.label}',
+          () => _actions.setStatus(
+            t,
+            kIsWeb ? ServiceStatus.closed : ServiceStatus.completed,
+          ),
+          success: kIsWeb ? 'Status -> ${s.label}' : 'Status -> Completed',
         );
     }
   }

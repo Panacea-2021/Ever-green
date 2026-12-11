@@ -175,7 +175,8 @@ void main() {
     expect(count('All'), '3');
     expect(count('Open'), '2');
     expect(count('Hold'), '1');
-    expect(count('Closed'), '0');
+    expect(count('Completed'), '0');
+    expect(count('Confirmed'), '0');
     expect(count('Deleted'), '0');
     expect(
       find.descendant(

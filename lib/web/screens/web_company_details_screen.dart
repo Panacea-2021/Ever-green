@@ -134,7 +134,11 @@ class WebCompanyDetailsScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _Banner(name: name, place: place),
+                _Banner(
+                  name: name,
+                  place: place,
+                  imageUrl: mediaUrl(company?.imageUrl),
+                ),
                 const SizedBox(height: 22),
                 LayoutBuilder(
                   builder: (context, c) {
@@ -168,9 +172,25 @@ class WebCompanyDetailsScreen extends ConsumerWidget {
 }
 
 class _Banner extends StatelessWidget {
-  const _Banner({required this.name, required this.place});
+  const _Banner({required this.name, required this.place, this.imageUrl});
   final String name;
   final String place;
+  final String? imageUrl;
+
+  static Widget _stockImage() => Image.asset(
+        'assets/images/company_header_bg.png',
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        errorBuilder: (_, __, ___) => Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.orange.shade400, Colors.orange.shade700],
+            ),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -184,20 +204,14 @@ class _Banner extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Image.asset(
-            'assets/images/company_header_bg.png',
-            fit: BoxFit.cover,
-            alignment: Alignment.center,
-            errorBuilder: (_, __, ___) => Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.orange.shade400, Colors.orange.shade700],
-                ),
-              ),
-            ),
-          ),
+          (imageUrl ?? '').startsWith('http')
+              ? Image.network(
+                  imageUrl!,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
+                  errorBuilder: (_, __, ___) => _stockImage(),
+                )
+              : _stockImage(),
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(

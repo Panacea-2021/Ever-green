@@ -297,6 +297,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         case TaskStatus.inProgress:
           designStatus = ti.TaskStatus.inProgress;
         case TaskStatus.completed:
+          // Completed has its own board filter, so it is passed as a marker.
+          return () => context.go(Routes.tasks, extra: 'completed');
         case TaskStatus.closed:
           designStatus = ti.TaskStatus.closed;
       }
@@ -1793,8 +1795,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final open = byStatus['Open']!;
     final hold = byStatus['Hold']!;
     final inProgress = byStatus['In Progress']!;
-    final closed = counts.done;
-    final confirmed = counts.of(TaskStatus.closed);
+    final completed = byStatus['Completed']!;
+    final confirmed = byStatus['Closed']!;
     final l10n = AppLocalizations.of(context);
 
     return Column(
@@ -1807,6 +1809,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 l10n?.open ?? 'Open',
                 open,
                 const Color(0xFF2E8B45),
+                TaskStatus.open,
               ),
             ),
             const SizedBox(width: 12),
@@ -1816,6 +1819,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 l10n?.hold ?? 'Hold',
                 hold,
                 const Color(0xFF775DAC),
+                TaskStatus.hold,
               ),
             ),
           ],
@@ -1829,15 +1833,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 l10n?.inProgress ?? 'In Progress',
                 inProgress,
                 const Color(0xFF9E663B),
+                TaskStatus.inProgress,
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _taskCard(
+                Icons.done_rounded,
+                'Completed',
+                completed,
+                const Color(0xFF0288D1),
+                TaskStatus.completed,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: _taskCard(
                 Icons.check_circle_outline,
-                l10n?.closed ?? 'Closed',
-                closed,
+                'Confirmed',
+                confirmed,
                 const Color(0xFF5B899E),
+                TaskStatus.closed,
               ),
             ),
           ],
@@ -1854,7 +1874,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   l10n?.confirmed ?? 'Confirmed',
                   confirmed,
                   _Palette.green,
-                  onTapOverride: _openConfirmedTasks(),
+                  TaskStatus.closed,
                 ),
               ),
             );
@@ -1864,27 +1884,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  VoidCallback? _openConfirmedTasks() {
-    final role = ref.watch(currentUserRoleProvider);
-    if (!Permissions.canAccessRoute(role, Routes.tasks)) return null;
-    return () => context.go('${Routes.tasks}?tab=confirmed', extra: 'confirmed');
-  }
-
   Widget _taskCard(
     IconData icon,
     String title,
     int value,
-    Color tint, {
-    VoidCallback? onTapOverride,
-  }) {
-    const statusByTitle = {
-      'Open': TaskStatus.open,
-      'Hold': TaskStatus.hold,
-      'In Progress': TaskStatus.inProgress,
-      'Closed': TaskStatus.closed,
-    };
+    Color tint,
+    TaskStatus status,
+  ) {
     return _inkCard(
-      onTap: onTapOverride ?? _openTasks(statusByTitle[title]),
+      onTap: _openTasks(status),
       splash: tint,
       radius: 20,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
