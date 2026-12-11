@@ -23,8 +23,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
   String _webFilter = 'all';
   String _webSearch = '';
-  String _mobileFilter = 'all';
-  String _mobileSearch = '';
   final bool _loadingAllPages = false;
   bool _markingAllRead = false;
 
@@ -112,26 +110,31 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return _buildMobileNotifications(feed);
   }
 
-    final data = feed.valueOrNull;
-    final items = data?.items ?? const <NotificationEntry>[];
-    final loadedUnread = items.where((e) => !e.notification.isRead).length;
+  Widget _buildMobileNotifications(AsyncValue<NotificationsFeed> state) {
+    final feed = state.valueOrNull;
+    final items = feed?.items ?? const <NotificationEntry>[];
+    final loadedUnread =
+        items.where((entry) => !entry.notification.isRead).length;
     final apiUnread = ref.watch(unreadNotificationsCountProvider).valueOrNull;
     final unreadCount = apiUnread ?? loadedUnread;
-    final totalCount = data?.totalCount ?? items.length;
-    final readCount = (totalCount - unreadCount).clamp(0, totalCount);
-    final query = _mobileSearch.trim().toLowerCase();
+    final total = feed?.totalCount ?? items.length;
+    final totalLabel = '$total';
+    final unreadLabel = '$unreadCount';
+    final readLabel = '${(total - unreadCount).clamp(0, total)}';
+    final query = _webSearch.trim().toLowerCase();
     final filteredItems = items.where((entry) {
-      final n = entry.notification;
-      final matchesFilter = switch (_mobileFilter) {
-        'unread' => !n.isRead,
-        'read' => n.isRead,
+      final notification = entry.notification;
+      final matchesFilter = switch (_webFilter) {
+        'unread' => !notification.isRead,
+        'read' => notification.isRead,
         _ => true,
       };
       final matchesSearch = query.isEmpty ||
-          n.title.toLowerCase().contains(query) ||
-          n.description.toLowerCase().contains(query) ||
-          (n.taskId?.toString().contains(query) ?? false) ||
-          (n.taskId != null && '#${n.taskId}'.contains(query));
+          notification.title.toLowerCase().contains(query) ||
+          notification.description.toLowerCase().contains(query) ||
+          (notification.taskId?.toString().contains(query) ?? false) ||
+          (notification.taskId != null &&
+              '#${notification.taskId}'.contains(query));
       return matchesFilter && matchesSearch;
     }).toList();
 
@@ -494,94 +497,26 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Header
-                _buildHeader(context, unreadCount > 0),
-                // Summary cards: Total, Unread, Read
-                _buildMobileSummaryRow(
-                  total: totalCount,
-                  unread: unreadCount,
-                  read: readCount,
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 15,
+                    height: 1.1,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF17201A),
+                  ),
                 ),
-                const SizedBox(height: 12),
-                // Search & filter chips (All, Unread, Read)
-                _buildMobileSearchAndFilters(
-                  total: totalCount,
-                  unread: unreadCount,
-                  read: readCount,
-                ),
-                const SizedBox(height: 8),
-                // Notifications List
-                Expanded(
-                  child: RefreshIndicator(
-                    color: _green,
-                    onRefresh: _refresh,
-                    child: feed.when(
-                      loading: () {
-                        if (data != null) {
-                          return filteredItems.isEmpty
-                              ? _message(
-                                  icon: Icons.notifications_none,
-                                  title: query.isNotEmpty
-                                      ? 'No matching notifications'
-                                      : _mobileFilter == 'all'
-                                          ? 'No notifications yet'
-                                          : 'No $_mobileFilter notifications',
-                                  subtitle: query.isNotEmpty
-                                      ? 'Try another search.'
-                                      : 'Task updates will show up here.',
-                                )
-                              : _buildNotificationsList(
-                                  data,
-                                  filteredItems: filteredItems,
-                                );
-                        }
-                        return const Center(
-                          child: CircularProgressIndicator(color: _green),
-                        );
-                      },
-                      error: (e, _) {
-                        if (data != null) {
-                          return filteredItems.isEmpty
-                              ? _message(
-                                  icon: Icons.notifications_none,
-                                  title: query.isNotEmpty
-                                      ? 'No matching notifications'
-                                      : _mobileFilter == 'all'
-                                          ? 'No notifications yet'
-                                          : 'No $_mobileFilter notifications',
-                                  subtitle: query.isNotEmpty
-                                      ? 'Try another search.'
-                                      : 'Task updates will show up here.',
-                                )
-                              : _buildNotificationsList(
-                                  data,
-                                  filteredItems: filteredItems,
-                                );
-                        }
-                        return _message(
-                          icon: Icons.cloud_off_outlined,
-                          title: "Couldn't load notifications",
-                          subtitle: '$e',
-                          onRetry: _refresh,
-                        );
-                      },
-                      data: (loaded) => filteredItems.isEmpty
-                          ? _message(
-                              icon: Icons.notifications_none,
-                              title: query.isNotEmpty
-                                  ? 'No matching notifications'
-                                  : _mobileFilter == 'all'
-                                      ? 'No notifications yet'
-                                      : 'No $_mobileFilter notifications',
-                              subtitle: query.isNotEmpty
-                                  ? 'Try another search.'
-                                  : 'Task updates will show up here.',
-                            )
-                          : _buildNotificationsList(
-                              loaded,
-                              filteredItems: filteredItems,
-                            ),
-                    ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 10.5,
+                    color: Color(0xFF68716B),
                   ),
                 ),
               ],
@@ -1687,33 +1622,20 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             )
           else
             const Spacer(),
-          TextButton.icon(
-            onPressed: (!hasUnread || _markingAllRead)
-                ? null
-                : _markAllWebNotificationsRead,
-            icon: _markingAllRead
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Color(0xFF125420),
-                    ),
-                  )
-                : const Icon(Icons.done_all, size: 16),
-            label: const Text(
-              'Mark all read',
-              style: TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+          if (hasUnread)
+            TextButton(
+              onPressed: () =>
+                  ref.read(notificationsControllerProvider.notifier).markRead(),
+              child: const Text(
+                'Mark all read',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF125420),
+                ),
               ),
             ),
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFF125420),
-              disabledForegroundColor: const Color(0xFF9EA9A0),
-            ),
-          ),
         ],
       ),
     );
@@ -1773,173 +1695,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     );
   }
 
-  Widget _buildMobileSummaryRow({
-    required int total,
-    required int unread,
-    required int read,
-  }) {
-    Widget card(IconData icon, String label, int count, Color color) {
-      return Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE8EEE9)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x100E3E1B),
-                blurRadius: 10,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(icon, size: 14, color: color),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF68716B),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '$count',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          card(Icons.layers_rounded, 'Total', total, const Color(0xFF17201A)),
-          const SizedBox(width: 10),
-          card(Icons.circle, 'Unread', unread, _green),
-          const SizedBox(width: 10),
-          card(Icons.check_circle_outline, 'Read', read, const Color(0xFF5B899E)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMobileSearchAndFilters({
-    required int total,
-    required int unread,
-    required int read,
-  }) {
-    final chips = <(String, String, int)>[
-      ('all', 'All', total),
-      ('unread', 'Unread', unread),
-      ('read', 'Read', read),
-    ];
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        children: [
-          TextField(
-            onChanged: (v) => setState(() => _mobileSearch = v),
-            decoration: InputDecoration(
-              hintText: 'Search notifications...',
-              hintStyle: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 13,
-                color: Color(0xFF8C948E),
-              ),
-              prefixIcon: const Icon(Icons.search, size: 20, color: Color(0xFF68716B)),
-              filled: true,
-              fillColor: Colors.white,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFE0E6E1)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFE0E6E1)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: _green, width: 1.4),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              for (var i = 0; i < chips.length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() => _mobileFilter = chips[i].$1),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _mobileFilter == chips[i].$1
-                            ? _green
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: _mobileFilter == chips[i].$1
-                              ? _green
-                              : const Color(0xFFE0E0E0),
-                        ),
-                      ),
-                      child: Text(
-                        '${chips[i].$2} (${chips[i].$3})',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: _mobileFilter == chips[i].$1
-                              ? Colors.white
-                              : const Color(0xFF1F1F1F),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNotificationsList(
-    NotificationsFeed feed, {
-    List<NotificationEntry>? filteredItems,
-  }) {
-    final items = filteredItems ?? feed.items;
+  Widget _buildNotificationsList(NotificationsFeed feed) {
+    final items = feed.items;
     final showFooter = feed.hasMore || feed.loadMoreError != null;
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),

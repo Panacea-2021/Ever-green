@@ -1268,7 +1268,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           }
                           setSheetState(() => submitting = true);
                           Navigator.pop(ctx);
-                          await _shareFeedback(text);
+                          await _submitFeedback(text);
                         },
                       ),
                     ),
@@ -1276,17 +1276,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            _gradientButton('Submit Feedback', () async {
-              final text = controller.text.trim();
-              if (text.isEmpty) {
-                _toast('Please write your feedback first', error: true);
-                return;
-              }
-              Navigator.pop(ctx);
-              await _submitFeedback(text);
-            }),
-          ],
+          ),
         ),
       ),
     );

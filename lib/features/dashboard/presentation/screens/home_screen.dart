@@ -1874,7 +1874,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   l10n?.confirmed ?? 'Confirmed',
                   confirmed,
                   _Palette.green,
-                  onTapOverride: _openConfirmedTasks(),
+                  TaskStatus.closed,
                 ),
               ),
             );
