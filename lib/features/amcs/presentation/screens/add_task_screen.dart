@@ -1095,11 +1095,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   Future<void> _pickEquipment() async {
     final companyId = _companyId;
     if (companyId == null) return;
-    // Refresh equipment list to ensure newly created equipment is visible
+    // Refresh equipment list to ensure newly created equipment is visible.
+    // On mobile, open the picker immediately instead of blocking the tap on
+    // the network round-trip; PickerScaffold renders the loading/list state.
     ref.invalidate(equipmentsProvider(companyId));
-    // Wait for the refresh to complete before showing picker
-    await ref.read(equipmentsProvider(companyId).future);
-    if (!mounted) return;
+    if (kIsWeb) {
+      await ref.read(equipmentsProvider(companyId).future);
+      if (!mounted) return;
+    }
     final picked = await EquipmentPickerScreen.open(
       context,
       companyId: companyId,

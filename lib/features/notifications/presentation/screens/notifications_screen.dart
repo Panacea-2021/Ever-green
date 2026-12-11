@@ -142,7 +142,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       backgroundColor: _webBackground,
       body: SafeArea(
         child: Column(
-          children: [
+        children: [
             // Mobile top bar with back navigation
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 6, 16, 4),
@@ -168,10 +168,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 ],
               ),
             ),
-            Expanded(
-              child: RefreshIndicator(
-                color: _green,
-                onRefresh: _refresh,
+                Expanded(
+                  child: RefreshIndicator(
+                    color: _green,
+                    onRefresh: _refresh,
                 child: CustomScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   keyboardDismissBehavior:
@@ -751,9 +751,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                     width: 2,
                                   ),
                                 ),
-                              ),
-                            ),
-                        ],
+            ),
+          ),
+        ],
                       ),
                     ),
                     const SizedBox(width: 12),
