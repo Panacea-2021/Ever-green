@@ -179,6 +179,9 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
     if (widget.scope != null) {
       scoped = all.where(taskInScope);
+    } else if (!kIsWeb && role == UserRole.seniorTechnician) {
+      final uid = user?.backendId ?? 0;
+      scoped = all.where((t) => t.visibleToTechnician(uid));
     } else if (role.isTechnicianLevel) {
       // The backend already returns exactly what this technician may see
       // (own tickets plus the open unassigned pool, or the full team for
@@ -189,6 +192,14 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       scoped = all.where(
         (t) => t.clientId != null && t.clientId == user?.backendId,
       );
+    }
+
+    if (!kIsWeb && role == UserRole.seniorTechnician) {
+      final seen = <String>{};
+      scoped = scoped.where((t) {
+        final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
+        return seen.add(key);
+      });
     }
 
     final searched = scoped.where((t) => t.matchesQuery(_query)).toList();
