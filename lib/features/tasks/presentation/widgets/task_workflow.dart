@@ -126,7 +126,8 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
         if (t.status != TaskStatus.hold) add(TaskAction.hold);
       }
     }
-    if (!t.escalated) {
+    if (!t.escalated &&
+        (isMine || (t.isUnassigned && t.status == TaskStatus.open))) {
       add(TaskAction.escalate, TaskButtonKind.danger);
     }
   }
