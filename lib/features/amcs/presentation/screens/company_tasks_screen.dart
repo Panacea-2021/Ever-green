@@ -179,6 +179,19 @@ class _CompanyTasksScreenState extends ConsumerState<CompanyTasksScreen> {
   bool get _canManage =>
       Permissions.canManageTasks(ref.watch(currentUserRoleProvider));
 
+  /// Company List "Inactive" (marked inactive or expired contract). The
+  /// website keeps its own add button.
+  bool get _mobileCompanyOpenForCreate {
+    if (kIsWeb) return true;
+    final id = int.tryParse(widget.companyId);
+    final companies = ref.watch(companiesProvider).valueOrNull;
+    if (id == null || companies == null) return true;
+    for (final company in companies) {
+      if (company.id == id) return company.hasActiveStatus;
+    }
+    return true;
+  }
+
   Widget _buildHeader(BuildContext context) {
     final canAdd = Permissions.canAccessRoute(
       ref.watch(currentUserRoleProvider),
@@ -210,7 +223,7 @@ class _CompanyTasksScreenState extends ConsumerState<CompanyTasksScreen> {
             ),
           ),
           const Spacer(),
-          if (canAdd) _buildAddButton(context),
+          if (canAdd && _mobileCompanyOpenForCreate) _buildAddButton(context),
         ],
       ),
     );

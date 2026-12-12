@@ -8,6 +8,7 @@ import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../data/equipment_provider.dart';
+import '../../domain/models/amc_contract.dart';
 import '../../../pickers/presentation/screens/equipment_picker_screen.dart' show equipmentMatches;
 
 class CompanyEquipmentsScreen extends ConsumerStatefulWidget {
@@ -37,6 +38,19 @@ class _CompanyEquipmentsScreenState
   static const Color _red = Color(0xFFD32F2F);
 
   int? get _companyId => int.tryParse(widget.companyId);
+
+  /// Company List "Inactive" (marked inactive or expired contract). The
+  /// website keeps its own add button.
+  bool get _mobileCompanyOpenForCreate {
+    if (kIsWeb) return true;
+    final id = _companyId;
+    final companies = ref.watch(companiesProvider).valueOrNull;
+    if (id == null || companies == null) return true;
+    for (final company in companies) {
+      if (company.id == id) return company.hasActiveStatus;
+    }
+    return true;
+  }
 
   @override
   void dispose() {
@@ -260,7 +274,8 @@ class _CompanyEquipmentsScreenState
           ),
           const Spacer(),
           // Add button (outlined pill with green text + filled circle)
-          if (canManage && _companyId != null) _buildAddButton(context),
+          if (canManage && _companyId != null && _mobileCompanyOpenForCreate)
+            _buildAddButton(context),
         ],
       ),
     );

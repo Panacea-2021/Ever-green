@@ -19,6 +19,7 @@ import '../../../tasks/data/task_provider.dart';
 import '../../../tasks/domain/models/task_event.dart';
 import '../../../tasks/domain/models/task_item.dart' hide TaskStatus;
 import '../../data/equipment_provider.dart';
+import '../../domain/models/amc_contract.dart';
 
 class EquipmentDetailsScreen extends ConsumerStatefulWidget {
   /// Equipment id (or EG serial / serial number; the backend resolves both).
@@ -90,7 +91,31 @@ class _EquipmentDetailsScreenState
     );
   }
 
+  bool _companyOpenForNewTask(Equipment e) {
+    final id = e.companyId ??
+        (e.company != null && e.company!.id > 0 ? e.company!.id : null);
+    final companies = ref.read(companiesProvider).valueOrNull;
+    if (id != null && companies != null) {
+      for (final company in companies) {
+        if (company.id == id) return company.hasActiveStatus;
+      }
+    }
+    final nested = e.company;
+    if (nested != null && nested.id > 0) return nested.hasActiveStatus;
+    return true;
+  }
+
   void _createTask(Equipment e) {
+    if (!kIsWeb && !_companyOpenForNewTask(e)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This company is inactive. Task and Equipment creation is not allowed.',
+          ),
+        ),
+      );
+      return;
+    }
     if (!e.isActive) return;
     final companyId = e.companyId?.toString() ?? widget.companyId;
     if (companyId == null || companyId.isEmpty) return;
@@ -200,6 +225,9 @@ class _EquipmentDetailsScreenState
     final canManage = Permissions.canAccessRoute(role, Routes.addEquipment);
     final canAddTask = Permissions.canAccessRoute(role, Routes.addTask);
     final info = async.valueOrNull;
+    final companyOpenForTask = kIsWeb ||
+        info?.equipment == null ||
+        _companyOpenForNewTask(info!.equipment);
 
     if (async.error is ForeignEquipmentException) {
       return Scaffold(
@@ -248,6 +276,7 @@ class _EquipmentDetailsScreenState
                 info?.equipment,
                 canManage: canManage,
                 canAddTask: canAddTask,
+                companyOpenForTask: companyOpenForTask,
               ),
 
               const SizedBox(height: 20),
@@ -344,6 +373,7 @@ class _EquipmentDetailsScreenState
     Equipment? equipment, {
     required bool canManage,
     required bool canAddTask,
+    required bool companyOpenForTask,
   }) {
     final image = mediaUrl(equipment?.imageUrl ?? widget.imageUrl);
     Widget fallback() => Image.asset(
@@ -431,7 +461,9 @@ class _EquipmentDetailsScreenState
                       const SizedBox(width: 10),
                     ],
                     // Task-add button (white circle, green icon) — active equipment only
-                    if (canAddTask && (equipment?.isActive ?? false))
+                    if (canAddTask &&
+                        (equipment?.isActive ?? false) &&
+                        companyOpenForTask)
                       _circleAction(
                         onTap: () {
                           if (equipment != null) _createTask(equipment);

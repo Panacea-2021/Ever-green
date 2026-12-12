@@ -203,7 +203,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       await Future.wait([
         ref.read(taskCountsProvider.future),
         if (!kIsWeb &&
-            ref.read(currentUserRoleProvider) == UserRole.seniorTechnician)
+            (ref.read(currentUserRoleProvider) == UserRole.seniorTechnician ||
+                ref.read(currentUserRoleProvider) == UserRole.technician ||
+                ref.read(currentUserRoleProvider) == UserRole.client))
           ref.read(tasksProvider.future),
         ref.read(analyticsHistoryProvider.future),
       ]);
@@ -253,7 +255,62 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
       return TaskCounts(byStatus);
     }
+    // POC Home was using getAllTasksCount, which counts every ticket in the
+    // company and can include deleted rows. My Service Tasks counts only
+    // tickets this POC created, with deleted rows kept off All.
+    if (!kIsWeb && role == UserRole.client) {
+      return _pocTaskCounts();
+    }
     return ref.watch(taskCountsProvider).valueOrNull;
+  }
+
+  /// Same records as mobile My Service Tasks for [UserRole.client]:
+  /// `clientId` is the user who created the ticket, and `deletedAt` stays
+  /// out of Open, Hold, In Progress, Completed, Confirmed and the total.
+  TaskCounts? _pocTaskCounts() {
+    final user = ref.watch(currentUserProvider);
+    final items = ref.watch(taskItemsProvider).valueOrNull;
+    if (items == null) return null;
+    final uid = user?.backendId ?? 0;
+    final byStatus = <TaskStatus, int>{
+      TaskStatus.open: 0,
+      TaskStatus.hold: 0,
+      TaskStatus.inProgress: 0,
+      TaskStatus.completed: 0,
+      TaskStatus.closed: 0,
+    };
+    for (final task in items) {
+      if (task.clientId == null || task.clientId != uid || task.isDeleted) {
+        continue;
+      }
+      final status = switch (task.serviceStatus) {
+        ti.ServiceStatus.open => TaskStatus.open,
+        ti.ServiceStatus.hold => TaskStatus.hold,
+        ti.ServiceStatus.inProgress => TaskStatus.inProgress,
+        ti.ServiceStatus.completed => TaskStatus.completed,
+        ti.ServiceStatus.closed => TaskStatus.closed,
+      };
+      byStatus[status] = (byStatus[status] ?? 0) + 1;
+    }
+    return TaskCounts(byStatus);
+  }
+
+  /// Open rows on Technician My Tasks. [ti.TaskStatus.open] is only a task
+  /// whose service status is open. Hold, in progress, completed and confirmed
+  /// stay out. Same list `getAllTasks` already returns for this role.
+  /// Null until that list has loaded.
+  int? _technicianOpenCount() {
+    if (kIsWeb || ref.watch(currentUserRoleProvider) != UserRole.technician) {
+      return null;
+    }
+    final items = ref.watch(taskItemsProvider).valueOrNull;
+    if (items == null) return null;
+    var count = 0;
+    for (final task in items) {
+      // task_item.TaskStatus, not the backend enum. My Tasks uses this one.
+      if (task.status == ti.TaskStatus.open) count++;
+    }
+    return count;
   }
 
   /// Users visible to the caller; null when the role can't list users.
@@ -633,11 +690,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// engineers) or their companies' tickets (client roles).
   Widget _buildMyTasksSummaryBar() {
     final counts = _counts;
+    final role = ref.watch(currentUserRoleProvider);
+    final technicianOpen = _technicianOpenCount();
+    final open = !kIsWeb && role == UserRole.technician
+        ? technicianOpen
+        : counts?.of(TaskStatus.open);
     return _summaryCard([
       _summaryCell(
         Icons.pending_actions_outlined,
         'Open',
-        counts?.of(TaskStatus.open),
+        open,
         _Palette.amber,
         onTap: _openTasks(TaskStatus.open),
       ),
@@ -877,7 +939,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
     // `getAllTasksCount` is already scoped to the technician's own tickets or
     // the client's companies.
-    final openCount = _counts?.active ?? 0;
+    final openCount = !kIsWeb && role == UserRole.technician
+        ? (_technicianOpenCount() ?? 0)
+        : !kIsWeb && role == UserRole.client
+            ? (_counts?.of(TaskStatus.open) ?? 0)
+            : (_counts?.active ?? 0);
     final label = role.isTechnicianLevel ? 'My Tasks' : 'My Service Tasks';
 
     return Padding(
@@ -1792,7 +1858,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _buildTaskStatusGrid() {
     final counts = _counts ?? const TaskCounts({});
     final byStatus = tasksByStatusOf(counts);
-    final open = byStatus['Open']!;
+    final role = ref.watch(currentUserRoleProvider);
+    final open = !kIsWeb && role == UserRole.technician
+        ? (_technicianOpenCount() ?? 0)
+        : byStatus['Open']!;
     final hold = byStatus['Hold']!;
     final inProgress = byStatus['In Progress']!;
     final completed = byStatus['Completed']!;

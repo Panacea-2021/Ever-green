@@ -95,8 +95,9 @@ class Permissions {
   static bool canAccessRoute(UserRole role, String path) {
     // The announcements inbox is accessible to all authenticated roles.
     if (path.startsWith(Routes.announcements)) return true;
-    // EG Manager can open My Tasks on web.
-    if (kIsWeb && role == UserRole.manager && path.startsWith(Routes.myTasks)) {
+    // EG Manager My Tasks. Website already allows this; mobile uses the
+    // same route and the existing task board.
+    if (role == UserRole.manager && path.startsWith(Routes.myTasks)) {
       return true;
     }
     if (role == UserRole.superAdmin) return true;

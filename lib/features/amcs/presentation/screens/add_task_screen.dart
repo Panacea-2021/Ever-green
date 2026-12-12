@@ -13,6 +13,7 @@ import '../../../../web/widgets/web_form_kit.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../pickers/presentation/screens/location_picker_screen.dart';
+import '../../domain/models/amc_contract.dart';
 import '../../../pickers/presentation/screens/company_picker_screen.dart';
 import '../../../pickers/presentation/screens/equipment_picker_screen.dart';
 import '../../../tasks/data/task_provider.dart';
@@ -306,7 +307,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   static const _inactiveCompanyMessage =
-      'This company is inactive. You cannot create Tasks or Equipment for this company.';
+      'This company is inactive. Task and Equipment creation is not allowed.';
 
   /// Fresh company status from the existing companies API. Blocks only a
   /// create when that record is inactive. Edit and the website keep their
@@ -321,7 +322,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     }
     if (!mounted) return true;
     for (final company in latest) {
-      if (company.id == _companyId) return !company.isActive;
+      if (company.id == _companyId) return !company.hasActiveStatus;
     }
     return false;
   }
@@ -1117,7 +1118,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       context,
       selectedId: _companyId,
       allowedIds: _allowedCompanyIds,
-      disableInactive: kIsWeb && !widget.isEdit,
+      disableInactive: !widget.isEdit,
     );
     if (picked == null || !mounted || picked.id == _companyId) return;
     setState(() {
