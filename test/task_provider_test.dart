@@ -229,16 +229,18 @@ void main() {
       expect(taskDetailActionsFor(done, user(UserRole.client, 5)), contains(TaskAction.rate));
     });
 
-    test('priority star is editable only for triage roles', () {
+    test('priority star is editable only for super admin, manager, client admin, and POC', () {
       final open = item(row(status: 'in_progress', technician: tech));
       final closed = item(row(status: 'closed', approval: 'confirmed', technician: tech));
+      expect(canToggleTaskPriority(open, UserRole.superAdmin), isTrue);
       expect(canToggleTaskPriority(open, UserRole.manager), isTrue);
-      expect(canToggleTaskPriority(open, UserRole.seniorTechnician), isTrue);
+      expect(canToggleTaskPriority(open, UserRole.clientAdmin), isTrue);
+      expect(canToggleTaskPriority(open, UserRole.client), isTrue);
+      expect(canToggleTaskPriority(open, UserRole.seniorTechnician), isFalse);
       expect(canToggleTaskPriority(open, UserRole.technician), isFalse);
-      expect(canToggleTaskPriority(open, UserRole.client), isFalse);
-      expect(canToggleTaskPriority(open, UserRole.clientAdmin), isFalse);
-      expect(canToggleTaskPriority(closed, UserRole.superAdmin), isTrue);
+      expect(canToggleTaskPriority(closed, UserRole.superAdmin), isFalse);
       expect(canToggleTaskPriority(closed, UserRole.manager), isFalse);
+      expect(canToggleTaskPriority(closed, UserRole.clientAdmin), isFalse);
     });
 
     test('card Assign shows only for assigning roles', () {
