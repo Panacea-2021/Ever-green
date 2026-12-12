@@ -29,6 +29,33 @@ extension AmcStatusX on AmcStatus {
 /// dates as UTC midnight, so the calendar day is read from the raw
 /// `YYYY-MM-DD` prefix instead of converting to local time (which can shift
 /// the day in negative-offset time zones).
+/// AMC totals used by Reports. Every company counts. Active matches the
+/// company list: stored active, and an AMC whose end day is already past
+/// counts as inactive.
+class CompanyAmcCounts {
+  final int total;
+  final int active;
+  final int expiringSoon;
+  final int expired;
+
+  const CompanyAmcCounts({
+    required this.total,
+    required this.active,
+    required this.expiringSoon,
+    required this.expired,
+  });
+}
+
+CompanyAmcCounts companyAmcCounts(Iterable<Company> companies) {
+  final list = companies.toList();
+  return CompanyAmcCounts(
+    total: list.length,
+    active: list.where((c) => c.hasActiveStatus).length,
+    expiringSoon: list.where((c) => c.isExpiringSoon).length,
+    expired: list.where((c) => c.isContractExpired).length,
+  );
+}
+
 extension CompanyAmcX on Company {
   /// AMC companies, plus legacy rows created before `service_type` existed
   /// (NULL service type) that still carry a contract end date.
@@ -50,6 +77,18 @@ extension CompanyAmcX on Company {
   /// Shown status: Inactive when the company was marked inactive, or its
   /// contract has expired.
   bool get hasActiveStatus => isActive && !isContractExpired;
+
+  /// An AMC contract whose end day is today or within the next 30 days.
+  /// Non-AMC and Regular companies are never expiring.
+  bool get isExpiringSoon {
+    if (!isActive || !isAmc) return false;
+    final end = amcEndDay;
+    if (end == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final days = DateTime(end.year, end.month, end.day).difference(today).inDays;
+    return days >= 0 && days <= AmcContract.expiryWindowDays;
+  }
 
   DateTime? get amcStartDay => _day(raw['start_date']) ?? _local(startDate);
   DateTime? get amcEndDay => _day(raw['end_date']) ?? _local(endDate);
