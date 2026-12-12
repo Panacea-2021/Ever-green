@@ -75,7 +75,7 @@ class _NoopPushService extends PushService {
   _NoopPushService(super.apiClient, super.tokenStorage);
 
   @override
-  Future<void> registerForUser() async {}
+  Future<bool> registerForUser() async => false;
 }
 
 void main() {

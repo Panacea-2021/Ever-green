@@ -41,6 +41,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   /// Mirrors the OS notification permission for this app (or saved web pref).
   bool _pushNotifications = false;
   String? _loadedWebPushKey;
+  int _pushPrefEpoch = 0;
 
   String? _webPushPrefKey(User? user) {
     final id = user?.id.trim();
@@ -62,6 +63,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   Future<void> _loadPushPreference({User? userOverride}) async {
+    final epoch = ++_pushPrefEpoch;
     final prefs = await SharedPreferences.getInstance();
     if (kIsWeb) {
       final user = userOverride ?? ref.read(currentUserProvider);
@@ -69,18 +71,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       _loadedWebPushKey = key;
       // Default OFF until this specific user explicitly enables push on web.
       final saved = key != null ? (prefs.getBool(key) ?? false) : false;
-      if (mounted) setState(() => _pushNotifications = saved);
+      if (mounted && epoch == _pushPrefEpoch) {
+        setState(() => _pushNotifications = saved);
+      }
       return;
     }
     // Default OFF until the user explicitly enables push in Settings.
     final saved = prefs.getBool('push_notifications_enabled') ?? false;
     if (!saved) {
-      if (mounted) setState(() => _pushNotifications = false);
+      if (mounted && epoch == _pushPrefEpoch) {
+        setState(() => _pushNotifications = false);
+      }
       return;
     }
     // Preference is on — mirror OS permission; if revoked, turn preference off.
-    await _refreshPushStatus();
-    if (mounted && !_pushNotifications) {
+    await _refreshPushStatus(epoch: epoch);
+    if (!mounted || epoch != _pushPrefEpoch) return;
+    if (!_pushNotifications) {
       await prefs.setBool('push_notifications_enabled', false);
     }
   }
@@ -108,7 +115,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
   }
 
-  Future<void> _refreshPushStatus() async {
+  Future<void> _refreshPushStatus({int? epoch}) async {
     bool enabled;
     try {
       final settings =
@@ -119,46 +126,59 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     } catch (_) {
       enabled = false;
     }
-    if (mounted) setState(() => _pushNotifications = enabled);
+    if (!mounted) return;
+    if (epoch != null && epoch != _pushPrefEpoch) return;
+    setState(() => _pushNotifications = enabled);
   }
 
   /// Turning on asks for the permission and registers this device's token
   /// with the backend; the OS only lets the user revoke it in system settings.
-  Future<void> _setPushNotifications(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
+  Future<void> _savePushPref(SharedPreferences prefs, bool value) async {
     if (kIsWeb) {
       final key = _webPushPrefKey(ref.read(currentUserProvider));
       if (key != null) {
         await prefs.setBool(key, value);
         _loadedWebPushKey = key;
       }
-      if (mounted) setState(() => _pushNotifications = value);
-      _toast(
-        value
-            ? 'Push notification preference saved as ON'
-            : 'Push notification preference saved as OFF',
-      );
       return;
     }
+    await prefs.setBool('push_notifications_enabled', value);
+  }
+
+  /// Turning on asks for permission and registers this device's token.
+  /// Turning off deletes that token so the server stops sending pushes.
+  Future<void> _setPushNotifications(bool value) async {
+    final epoch = ++_pushPrefEpoch;
+    final prefs = await SharedPreferences.getInstance();
+    final push = ref.read(pushServiceProvider);
     if (!value) {
-      await prefs.setBool('push_notifications_enabled', false);
-      if (mounted) setState(() => _pushNotifications = false);
+      await _savePushPref(prefs, false);
+      await push.unregisterForUser();
+      if (!mounted || epoch != _pushPrefEpoch) return;
+      setState(() => _pushNotifications = false);
       _toast(
-        'Notifications turned off. You can also revoke permission in your '
-        'phone’s Settings',
+        kIsWeb
+            ? 'Push notifications turned off for this browser'
+            : 'Push notifications turned off for this phone',
       );
       return;
     }
-    await ref.read(pushServiceProvider).registerForUser();
-    await _refreshPushStatus();
-    if (!mounted) return;
-    await prefs.setBool('push_notifications_enabled', _pushNotifications);
-    _toast(
-      _pushNotifications
-          ? 'Notifications enabled'
-          : 'Allow notifications for EverGreen in your phone’s Settings',
-      error: !_pushNotifications,
-    );
+    final registered = await push.registerForUser();
+    if (!mounted || epoch != _pushPrefEpoch) return;
+    if (!registered) {
+      await _savePushPref(prefs, false);
+      setState(() => _pushNotifications = false);
+      _toast(
+        kIsWeb
+            ? 'This website is not set up to receive push notifications. Use the EverGreen phone app.'
+            : 'Allow notifications for EverGreen in your phone’s Settings',
+        error: true,
+      );
+      return;
+    }
+    await _savePushPref(prefs, true);
+    setState(() => _pushNotifications = true);
+    _toast('Push notifications turned on');
   }
 
   @override

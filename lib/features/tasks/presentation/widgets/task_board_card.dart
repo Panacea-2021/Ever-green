@@ -112,6 +112,7 @@ class TaskBoardCard extends StatelessWidget {
                           ),
                           if (t.isIndividual) _pill('Individual', dot: false),
                           _pill(t.lifecycleLabel),
+                          _priorityPill(t.priority),
                         ],
                       ),
                       const SizedBox(height: 10),
@@ -246,6 +247,38 @@ class TaskBoardCard extends StatelessWidget {
               fontSize: 12,
               fontWeight: FontWeight.w600,
               color: _darkGreen,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _priorityPill(TaskPriority p) {
+    final color = switch (p) {
+      TaskPriority.critical => const Color(0xFFD32F2F),
+      TaskPriority.high => const Color(0xFFE08600),
+      TaskPriority.medium => const Color(0xFF1565C0),
+      TaskPriority.low => const Color(0xFF6B6B6B),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.flag_rounded, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(
+            p.label,
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color,
             ),
           ),
         ],

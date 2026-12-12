@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -159,7 +160,13 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
   Future<void> _registerPushIfEnabled() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('push_notifications_enabled') != true) return;
+      final webKey = state.user?.id.trim();
+      final enabled = kIsWeb
+          ? webKey != null &&
+              webKey.isNotEmpty &&
+              prefs.getBool('push_notifications_enabled_web_$webKey') == true
+          : prefs.getBool('push_notifications_enabled') == true;
+      if (!enabled) return;
       await _ref.read(pushServiceProvider).registerForUser();
     } catch (_) {
       // Non-critical; user can retry from Settings.

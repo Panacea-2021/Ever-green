@@ -111,6 +111,12 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
     }
   }
 
+  // Client Admin and POC can also set priority on non-closed tasks.
+  if ((role == UserRole.clientAdmin || role == UserRole.client) &&
+      !t.isClosed) {
+    add(TaskAction.priority);
+  }
+
   // Technicians: claim open unassigned tickets, or progress their own.
   if (role.isTechnicianLevel && !t.isClosed) {
     if (t.isUnassigned && t.status == TaskStatus.open) {
@@ -329,13 +335,13 @@ bool canDeleteTask(TaskItem t) => t.serviceStatus == ServiceStatus.open;
 List<TaskAction> taskDetailActionsFor(TaskItem t, User? user) =>
     [for (final b in taskDetailButtonsFor(t, user)) b.action];
 
-/// The backend lets admins and senior service engineers triage priority;
-/// only Super Admin keeps that on closed tickets.
+/// Only Super Admin, Manager, Client Admin, and POC can change task priority.
 bool canToggleTaskPriority(TaskItem t, UserRole role) {
-  if (t.isDeleted) return false;
-  if (role == UserRole.superAdmin) return true;
-  if (t.isClosed) return false;
-  return role == UserRole.manager || role == UserRole.seniorTechnician;
+  if (t.isDeleted || t.isClosed) return false;
+  return role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin ||
+      role == UserRole.client;
 }
 
 /// Whether the board card shows Assign / Reassign for [role].
