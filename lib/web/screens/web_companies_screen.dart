@@ -51,7 +51,7 @@ enum _TypeFilter {
         _TypeFilter.ncAmc => c.isAmc && c.amcType == AmcType.ncAmc,
         _TypeFilter.nonAmc => c.serviceType == CompanyServiceType.nonAmc,
         _TypeFilter.regular => c.serviceType == CompanyServiceType.regular,
-        _TypeFilter.inactive => !c.isActive,
+        _TypeFilter.inactive => !c.hasActiveStatus,
       };
 }
 
@@ -84,24 +84,12 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
 
   List<Company> _visible(List<Company> companies) {
     final seen = <int>{};
-    final query = _searchQuery.trim().toLowerCase();
+    final q = _searchQuery.trim().toLowerCase();
     return companies.where((c) {
-      if (!seen.add(c.id)) return false;
-      if (!_typeFilter.matches(c)) return false;
-      if (query.isEmpty) return true;
-      final name = c.name.toLowerCase();
-      final gst = (c.gstNumber ?? '').toLowerCase();
-      final service = c.serviceLabel.toLowerCase();
-      final serviceNormalized = service.replaceAll('-', ' ');
-      final manager = (c.managerName.isNotEmpty
-              ? c.managerName
-              : (c.poc?.name ?? ''))
-          .toLowerCase();
-      return name.contains(query) ||
-          gst.contains(query) ||
-          service.contains(query) ||
-          serviceNormalized.contains(query) ||
-          manager.contains(query);
+      if (!seen.add(c.id) || !_typeFilter.matches(c)) return false;
+      if (q.isEmpty) return true;
+      return c.name.toLowerCase().contains(q) ||
+          c.displayName.toLowerCase().contains(q);
     }).toList();
   }
 
@@ -173,8 +161,65 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _searchBar(),
-                  const SizedBox(height: 16),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                      width: 280,
+                      height: 38,
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (value) =>
+                            setState(() => _searchQuery = value),
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Search company by name...',
+                          hintStyle: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            color: Color(0xFF7B8794),
+                          ),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                            color: Color(0xFF52606D),
+                          ),
+                          suffixIcon: _searchQuery.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.close_rounded, size: 16),
+                                  padding: EdgeInsets.zero,
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                ),
+                          filled: true,
+                          fillColor: Colors.white,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: WebTokens.line),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: WebTokens.line),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(color: _green, width: 1.4),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   _toolbar(all),
                   const SizedBox(height: 18),
                   body,
@@ -316,8 +361,10 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
               WebCellText(c.email),
               _contractCell(c),
               WebCellPill(
-                c.isActive ? 'Active' : 'Inactive',
-                c.isActive ? const Color(0xFF125420) : const Color(0xFFC62828),
+                c.hasActiveStatus ? 'Active' : 'Inactive',
+                c.hasActiveStatus
+                    ? const Color(0xFF125420)
+                    : const Color(0xFFC62828),
               ),
               if (canManage)
                 Align(
@@ -720,7 +767,7 @@ class _WebCompanyCardState extends State<_WebCompanyCard> {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          _statusPill(c.isActive),
+                          _statusPill(c.hasActiveStatus),
                         ],
                       ),
                     ),

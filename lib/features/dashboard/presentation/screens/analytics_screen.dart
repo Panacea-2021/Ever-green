@@ -297,8 +297,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
 
   Color _amcColor(AmcHealth s) => switch (s) {
         AmcHealth.active => const Color(0xFF106220),
-        AmcHealth.expiringSoon => const Color(0xFFE08600),
-        AmcHealth.expired => const Color(0xFFD32F2F),
+        AmcHealth.inactive => const Color(0xFFD32F2F),
       };
 }
 

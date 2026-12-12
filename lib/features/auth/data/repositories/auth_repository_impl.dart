@@ -1,5 +1,6 @@
 import 'package:fpdart/fpdart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/errors/error_handler.dart';
 import '../../../../core/errors/failures.dart';
@@ -30,9 +31,10 @@ class AuthRepositoryImpl implements AuthRepository {
   }) async {
     final phone = email.replaceAll(RegExp(r'[\s\-\(\)]'), '');
     final deviceIdFuture = _tokenStorage.getDeviceId();
-    final fcmIdFuture = PushService.currentToken();
+    final prefs = await SharedPreferences.getInstance();
+    final pushOn = prefs.getBool('push_notifications_enabled') == true;
     final deviceId = await deviceIdFuture;
-    final fcmId = await fcmIdFuture;
+    final fcmId = pushOn ? await PushService.currentToken() : null;
 
     final result = await _apiClient.post<Map<String, dynamic>>(
       'auth/signIn',

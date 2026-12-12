@@ -513,11 +513,12 @@ class ServiceReportService {
   static String _yesNo(bool? v) => v == null ? '-' : (v ? 'Yes' : 'No');
 
   static String _fmtDateTime(DateTime d) {
-    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-    final ampm = d.hour < 12 ? 'AM' : 'PM';
+    final local = d.toLocal();
+    final h = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final ampm = local.hour < 12 ? 'AM' : 'PM';
     final date =
-        '${d.day.toString().padLeft(2, '0')} ${_month(d.month)} ${d.year}';
-    return '$date, ${h.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')} $ampm';
+        '${local.day.toString().padLeft(2, '0')} ${_month(local.month)} ${local.year}';
+    return '$date, ${h.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')} $ampm';
   }
 
   static String _month(int m) => const [

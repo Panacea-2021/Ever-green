@@ -466,6 +466,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                       if (t.isIndividual)
                         const WebCellPill('Individual', Color(0xFF6B6B6B)),
                       WebCellPill(t.lifecycleLabel, _statusColor(t)),
+                      _TablePriorityPill(priority: t.priority),
                     ],
                   ),
                   if (t.acceptedByName != null &&
@@ -850,6 +851,45 @@ class _CreatedCell extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Small flag + label showing a task's priority in the table view.
+class _TablePriorityPill extends StatelessWidget {
+  const _TablePriorityPill({required this.priority});
+  final TaskPriority priority;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (priority) {
+      TaskPriority.critical => const Color(0xFFD32F2F),
+      TaskPriority.high => const Color(0xFFE08600),
+      TaskPriority.medium => const Color(0xFF1565C0),
+      TaskPriority.low => const Color(0xFF6B6B6B),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.flag_rounded, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(
+            priority.label,
+            style: TextStyle(
+              fontFamily: WebTokens.fontFamily,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
