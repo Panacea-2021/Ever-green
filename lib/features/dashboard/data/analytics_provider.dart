@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
+import '../../amcs/domain/models/amc_contract.dart';
 import '../../auth/domain/models/user_model.dart';
 import 'dashboard_repository.dart';
 
@@ -15,7 +16,7 @@ enum AmcHealth {
   final String label;
 
   static AmcHealth of(Company c) =>
-      c.isActive ? AmcHealth.active : AmcHealth.inactive;
+      c.hasActiveStatus ? AmcHealth.active : AmcHealth.inactive;
 }
 
 /// Task status buckets shown on the dashboard and analytics screen.

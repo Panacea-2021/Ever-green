@@ -36,6 +36,21 @@ extension CompanyAmcX on Company {
 
   bool get isLegacyAmc => serviceType == null && amcEndDay != null;
 
+  /// The contract end day is already before today. Non-AMC and Regular
+  /// companies do not expire.
+  bool get isContractExpired {
+    if (!isAmc) return false;
+    final end = amcEndDay;
+    if (end == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return end.isBefore(today);
+  }
+
+  /// Shown status: Inactive when the company was marked inactive, or its
+  /// contract has expired.
+  bool get hasActiveStatus => isActive && !isContractExpired;
+
   DateTime? get amcStartDay => _day(raw['start_date']) ?? _local(startDate);
   DateTime? get amcEndDay => _day(raw['end_date']) ?? _local(endDate);
 

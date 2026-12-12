@@ -51,7 +51,7 @@ enum _TypeFilter {
         _TypeFilter.ncAmc => c.isAmc && c.amcType == AmcType.ncAmc,
         _TypeFilter.nonAmc => c.serviceType == CompanyServiceType.nonAmc,
         _TypeFilter.regular => c.serviceType == CompanyServiceType.regular,
-        _TypeFilter.inactive => !c.isActive,
+        _TypeFilter.inactive => !c.hasActiveStatus,
       };
 }
 
@@ -361,8 +361,10 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
               WebCellText(c.email),
               _contractCell(c),
               WebCellPill(
-                c.isActive ? 'Active' : 'Inactive',
-                c.isActive ? const Color(0xFF125420) : const Color(0xFFC62828),
+                c.hasActiveStatus ? 'Active' : 'Inactive',
+                c.hasActiveStatus
+                    ? const Color(0xFF125420)
+                    : const Color(0xFFC62828),
               ),
               if (canManage)
                 Align(
@@ -765,7 +767,7 @@ class _WebCompanyCardState extends State<_WebCompanyCard> {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          _statusPill(c.isActive),
+                          _statusPill(c.hasActiveStatus),
                         ],
                       ),
                     ),
