@@ -1849,22 +1849,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ],
         ),
         const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final cardWidth = (constraints.maxWidth - 12) / 2;
-            return Center(
-              child: SizedBox(
-                width: cardWidth,
-                child: _taskCard(
-                  Icons.verified_outlined,
-                  l10n?.confirmed ?? 'Confirmed',
-                  confirmed,
-                  _Palette.green,
-                  TaskStatus.closed,
-                ),
-              ),
-            );
-          },
+        SizedBox(
+          width: double.infinity,
+          child: _taskCard(
+            Icons.verified_outlined,
+            l10n?.confirmed ?? 'Confirmed',
+            confirmed,
+            _Palette.green,
+            TaskStatus.closed,
+          ),
         ),
       ],
     );

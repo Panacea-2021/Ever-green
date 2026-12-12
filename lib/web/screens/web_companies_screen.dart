@@ -12,6 +12,7 @@ import '../../features/amcs/presentation/widgets/amc_async_states.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
+import '../widgets/web_header_actions.dart';
 import '../widgets/web_side_nav.dart' show WebSideNav;
 import '../widgets/web_table.dart';
 
@@ -64,7 +65,8 @@ class WebCompaniesScreen extends ConsumerStatefulWidget {
   ConsumerState<WebCompaniesScreen> createState() => _WebCompaniesScreenState();
 }
 
-class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
+class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
+    with WebHeaderActionsMixin {
   static const Color _green = Color(0xFF106220);
   static const Color _danger = Color(0xFFD32F2F);
 
@@ -96,6 +98,22 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
     final companiesAsync = ref.watch(companiesProvider);
     final canManage =
         Permissions.canManageAmcs(ref.watch(currentUserRoleProvider));
+
+    if (canManage) {
+      setHeaderActions([
+        WebHeaderAction(
+          label: 'Add',
+          icon: Icons.add,
+          isPrimary: true,
+          onPressed: () async {
+            await context.push(Routes.createAmc);
+            if (mounted) ref.invalidate(companiesProvider);
+          },
+        ),
+      ]);
+    } else {
+      setHeaderActions([]);
+    }
 
     final Widget body = companiesAsync.when(
       skipLoadingOnRefresh: true,
@@ -208,6 +226,70 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _searchBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: WebTokens.softShadow,
+      ),
+      child: TextField(
+        controller: _searchController,
+        onChanged: (value) => setState(() => _searchQuery = value),
+        style: const TextStyle(
+          fontSize: 14,
+          color: WebTokens.ink,
+          fontWeight: FontWeight.w500,
+        ),
+        decoration: InputDecoration(
+          hintText:
+              'Search by Company Name, GST Number, Services or Manager Name...',
+          hintStyle: const TextStyle(
+            fontSize: 14,
+            color: WebTokens.faint,
+            fontWeight: FontWeight.w400,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: WebTokens.faint,
+            size: 20,
+          ),
+          suffixIcon: _searchQuery.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: WebTokens.faint,
+                    size: 18,
+                  ),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                )
+              : null,
+          filled: true,
+          fillColor: Colors.white,
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: WebTokens.line),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: WebTokens.line),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: _green, width: 1.5),
           ),
         ),
       ),
@@ -387,9 +469,13 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
     switch (choice) {
       case 'edit':
         await context.push<Object?>(
-          Routes.createAmc,
+          '${Routes.createAmc}?companyId=${company.id}',
           extra: <String, dynamic>{'companyId': company.id, 'company': company},
         );
+        if (mounted) {
+          ref.invalidate(companiesProvider);
+          setState(() {});
+        }
       case 'inactive':
         _confirmStatusChange(company, activate: false);
       case 'active':

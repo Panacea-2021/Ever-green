@@ -146,7 +146,7 @@ class AppDrawer extends ConsumerWidget {
                             isSelected: location == Routes.equipmentList,
                             onTap: () {
                               Navigator.pop(context);
-                              context.go(Routes.equipmentList);
+                              context.push(Routes.equipmentList);
                             },
                           ),
                         _buildMenuItem(

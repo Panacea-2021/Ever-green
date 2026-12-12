@@ -314,6 +314,25 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final l10n = AppLocalizations.of(context);
     if (_companyName == null) return _snack(l10n?.pleaseSelectCompany ?? 'Please select a company');
     if (_companyId == null) return _snack(l10n?.pleaseSelectBranch ?? 'Please select a branch');
+    if (kIsWeb && !widget.isEdit) {
+      try {
+        final latestCompanies = await ref.refresh(companiesProvider.future);
+        if (!mounted) return;
+        Company? matched;
+        for (final c in latestCompanies) {
+          if (c.id == _companyId) {
+            matched = c;
+            break;
+          }
+        }
+        if (matched != null && !matched.isActive) {
+          _snack(
+            'Cannot create a task for an inactive company. Please select an active company.',
+          );
+          return;
+        }
+      } catch (_) {}
+    }
     if (_equipmentId == null) return _snack(l10n?.pleaseSelectEquipment ?? 'Please select equipment');
     if (!widget.isEdit && activeTask != null) {
       await showDialog<void>(
@@ -1072,6 +1091,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       context,
       selectedId: _companyId,
       allowedIds: _allowedCompanyIds,
+      disableInactive: kIsWeb && !widget.isEdit,
     );
     if (picked == null || !mounted || picked.id == _companyId) return;
     setState(() {

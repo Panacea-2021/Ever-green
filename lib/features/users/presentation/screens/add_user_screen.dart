@@ -1976,7 +1976,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     color: Colors.white,
                   ),
                 )
-              : const Text('Save'),
+              : const Text('Create'),
         );
 
         return Container(

@@ -71,11 +71,12 @@ mixin WebHeaderActionsMixin<T extends ConsumerStatefulWidget>
   void setHeaderActions(List<WebHeaderAction> actions) {
     // Schedule the action update for after the current build
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        final notifier = ref.read(webHeaderActionsProvider);
-        _cachedNotifier = notifier;
-        notifier.setActions(actions, pageKey: _pageKey);
-      }
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+      final notifier = ref.read(webHeaderActionsProvider);
+      _cachedNotifier = notifier;
+      notifier.setActions(actions, pageKey: _pageKey);
     });
   }
 

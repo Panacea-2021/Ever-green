@@ -243,11 +243,15 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     }
 
     final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim();
     final location = _locationController.text.trim();
     final bio = _bioController.text.trim();
     final result = await ref.read(usersRepositoryProvider).updateUser(
           user.backendId,
           name: name,
+          email: email,
+          phone: phone,
           location: location,
           bio: bio,
           dateOfBirth: _dateOfBirth,
@@ -265,6 +269,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         notifier.updateUser(
           user.copyWith(
             name: name,
+            email: email,
+            phone: phone,
             location: location,
             bio: bio,
             dateOfBirth: _dateOfBirth,
@@ -365,7 +371,21 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   label: 'Email Address',
                                   controller: _emailController,
                                   icon: Icons.email_outlined,
-                                  enabled: false,
+                                  keyboardType: TextInputType.emailAddress,
+                                  enabled: true,
+                                  validator: (value) {
+                                    final v = value?.trim() ?? '';
+                                    if (v.isEmpty) {
+                                      return 'Email address is required';
+                                    }
+                                    final emailRegex = RegExp(
+                                      r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                                    );
+                                    if (!emailRegex.hasMatch(v)) {
+                                      return 'Enter a valid email address';
+                                    }
+                                    return null;
+                                  },
                                 ),
                                 const SizedBox(height: 16),
                                 _buildFormField(
@@ -373,7 +393,20 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   controller: _phoneController,
                                   icon: Icons.phone_outlined,
                                   keyboardType: TextInputType.phone,
-                                  enabled: false,
+                                  enabled: true,
+                                  validator: (value) {
+                                    final v = value?.trim() ?? '';
+                                    if (v.isEmpty) {
+                                      return 'Phone number is required';
+                                    }
+                                    final digits =
+                                        v.replaceAll(RegExp(r'\D'), '');
+                                    if (digits.length < 7 ||
+                                        digits.length > 15) {
+                                      return 'Enter a valid phone number';
+                                    }
+                                    return null;
+                                  },
                                 ),
                                 const SizedBox(height: 16),
                                 _buildFormField(

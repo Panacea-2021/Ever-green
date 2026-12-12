@@ -17,6 +17,7 @@ import '../../data/users_repository.dart';
 import '../widgets/edit_user_dialog.dart';
 import '../../../../web/widgets/web_filter_tiles.dart';
 import '../../../../web/widgets/web_header_actions.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 
 class UsersListScreen extends ConsumerStatefulWidget {
   const UsersListScreen({super.key, this.initialTab = 0});
@@ -1591,7 +1592,14 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     result.fold(
       (failure) => _snack(failure.displayMessage, error: true),
       (message) async {
-        _snack(message);
+        if (kIsWeb) {
+          showWebSuccessToast(
+            context,
+            message.isNotEmpty ? message : 'User updated successfully!',
+          );
+        } else {
+          _snack(message);
+        }
         final signedIn = ref.read(currentUserProvider);
         if (signedIn?.id == user.id) {
           ref.read(authStateProvider.notifier).updateUser(
@@ -1738,9 +1746,20 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
 
   void _showCreateResult(String? result) {
     if (result == 'created') {
-      _snack('User created successfully');
+      if (kIsWeb) {
+        showWebSuccessToast(context, 'User created successfully!');
+      } else {
+        _snack('User created successfully');
+      }
     } else if (result == 'email_failed') {
-      _snack('User created, but the login email could not be sent');
+      if (kIsWeb) {
+        showWebSuccessToast(
+          context,
+          'User created successfully! The login email could not be sent.',
+        );
+      } else {
+        _snack('User created, but the login email could not be sent');
+      }
     }
   }
 
