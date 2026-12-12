@@ -486,6 +486,7 @@ class Equipment {
   final TaskPerson? verifier;
   final ServiceType? serviceType;
   final String? createdByName;
+  final DateTime? createdAt;
   final Map<String, dynamic> raw;
 
   const Equipment({
@@ -512,6 +513,7 @@ class Equipment {
     this.verifier,
     this.serviceType,
     this.createdByName,
+    this.createdAt,
     this.raw = const {},
   });
 
@@ -555,6 +557,7 @@ class Equipment {
           : null,
       serviceType: ServiceType.fromNullable(json['service_type'] ?? json['serviceType']),
       createdByName: _strOrNull(json['created_by_name'] ?? json['createdByName']),
+      createdAt: _date(json['created_at'] ?? json['createdAt']),
       raw: json,
     );
   }

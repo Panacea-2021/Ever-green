@@ -3,6 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/models/backend_models.dart';
+import '../../../../core/router/routes.dart';
+import '../../../amcs/domain/models/amc_contract.dart';
+import '../../data/report_exporter.dart';
 import '../../data/reports_provider.dart';
 import '../../domain/models/report_models.dart';
 
@@ -19,6 +24,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   static const Color _cream = Color(0xFFFBFCFA);
 
   int _selectedReport = 0; // 0=Dashboard, 1=Tasks, 2=Technicians, 3=AMCs, 4=Equipment, 5=SLA
+  String? _amcCard;
+  String? _equipmentCard;
 
   static const _reportTypes = [
     ('Dashboard', Icons.dashboard_outlined),
@@ -140,21 +147,24 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Widget _webDateRangeHeader() {
+  String _selectedRangeLabel() {
     final range = ref.watch(reportDateRangeProvider);
-    String label() {
-      final ranges = [
-        ('This Month', ReportDateRange.thisMonth),
-        ('Last Month', ReportDateRange.lastMonth),
-        ('Last 30 Days', ReportDateRange.last30Days),
-        ('Last 90 Days', ReportDateRange.last90Days),
-        ('This Year', ReportDateRange.thisYear),
-      ];
-      for (final r in ranges) {
-        if (_isSameRange(range, r.$2())) return r.$1;
-      }
-      return 'Custom';
+    if (range.isAll) return 'All';
+    final ranges = [
+      ('This Month', ReportDateRange.thisMonth),
+      ('Last Month', ReportDateRange.lastMonth),
+      ('Last 30 Days', ReportDateRange.last30Days),
+      ('Last 90 Days', ReportDateRange.last90Days),
+      ('This Year', ReportDateRange.thisYear),
+    ];
+    for (final r in ranges) {
+      if (_isSameRange(range, r.$2())) return r.$1;
     }
+    return 'Custom';
+  }
+
+  Widget _webDateRangeHeader() {
+    final label = _selectedRangeLabel();
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
@@ -167,7 +177,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             border: Border.all(color: const Color(0xFFE3ECE5)),
           ),
           child: Text(
-            label(),
+            label,
             style: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 13,
@@ -182,6 +192,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           icon: const Icon(Icons.calendar_today, color: Color(0xFF106220)),
           onSelected: (value) {
             switch (value) {
+              case 'All':
+                ref.read(reportDateRangeProvider.notifier).state =
+                    ReportDateRange.all;
+                break;
               case 'This Month':
                 ref.read(reportDateRangeProvider.notifier).state =
                     ReportDateRange.thisMonth();
@@ -208,6 +222,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             }
           },
           itemBuilder: (_) => const [
+            PopupMenuItem(value: 'All', child: Text('All')),
             PopupMenuItem(value: 'This Month', child: Text('This Month')),
             PopupMenuItem(value: 'Last Month', child: Text('Last Month')),
             PopupMenuItem(value: 'Last 30 Days', child: Text('Last 30 Days')),
@@ -228,7 +243,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       lastDate: DateTime(now.year + 1, now.month, now.day),
       initialDateRange: () {
         final r = ref.read(reportDateRangeProvider);
-        return DateTimeRange(start: r.from, end: r.to);
+        return DateTimeRange(
+          start: r.from ?? DateTime(now.year, now.month, 1),
+          end: r.to ?? now,
+        );
       }(),
     );
     if (picked != null) {
@@ -238,12 +256,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }
 
   bool _isSameRange(ReportDateRange a, ReportDateRange b) {
-    return a.from.day == b.from.day &&
-        a.from.month == b.from.month &&
-        a.from.year == b.from.year &&
-        a.to.day == b.to.day &&
-        a.to.month == b.to.month &&
-        a.to.year == b.to.year;
+    if (a.isAll || b.isAll) return a.isAll && b.isAll;
+    return a.from!.day == b.from!.day &&
+        a.from!.month == b.from!.month &&
+        a.from!.year == b.from!.year &&
+        a.to!.day == b.to!.day &&
+        a.to!.month == b.to!.month &&
+        a.to!.year == b.to!.year;
   }
 
   Widget _webContent() {
@@ -291,11 +310,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                       _kpiCard('Technicians', '${data.techniciansSummary.total}',
                           Icons.engineering_outlined, const Color(0xFF6A4BC4),
                           '${data.techniciansSummary.active} active',),
-                      _kpiCard('Active AMCs', '${data.amcsSummary.active}',
+                      _kpiCard('Active AMCs', '${_amcCounts(data).active}',
                           Icons.handshake_outlined, const Color(0xFFE08600),
-                          '${data.amcsSummary.expiringSoon} expiring soon',),
+                          '${_amcCounts(data).expiringSoon} expiring soon',),
                       _kpiCard('SLA Compliance', '${data.slaCompliance}%',
-                          Icons.verified_outlined, _green, 'Last 30 days',),
+                          Icons.verified_outlined, _green, _selectedRangeLabel(),),
                     ])
                       SizedBox(width: (constraints.maxWidth - 16) / 2, child: card),
                   ],
@@ -326,10 +345,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   Expanded(
                     child: _kpiCard(
                       'Active AMCs',
-                      '${data.amcsSummary.active}',
+                      '${_amcCounts(data).active}',
                       Icons.handshake_outlined,
                       const Color(0xFFE08600),
-                      '${data.amcsSummary.expiringSoon} expiring soon',
+                      '${_amcCounts(data).expiringSoon} expiring soon',
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -339,7 +358,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                       '${data.slaCompliance}%',
                       Icons.verified_outlined,
                       _green,
-                      'Last 30 days',
+                      _selectedRangeLabel(),
                     ),
                   ),
                 ],
@@ -406,7 +425,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 child: _dashboardCard(
                   'AMC Summary',
                   Icons.handshake_outlined,
-                  child: _amcSummary(data.amcsSummary),
+                  child: _amcSummary(_amcCounts(data)),
                 ),
               ),
             ],
@@ -525,22 +544,83 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           children: [
             _exportOption(Icons.table_chart, 'Export as CSV', () {
               Navigator.pop(ctx);
-              _showSnack('CSV export coming soon');
+              _exportCurrent('csv');
             }),
             const SizedBox(height: 8),
             _exportOption(Icons.picture_as_pdf, 'Export as PDF', () {
               Navigator.pop(ctx);
-              _showSnack('PDF export coming soon');
+              _exportCurrent('pdf');
             }),
             const SizedBox(height: 8),
             _exportOption(Icons.grid_on, 'Export as Excel', () {
               Navigator.pop(ctx);
-              _showSnack('Excel export coming soon');
+              _exportCurrent('excel');
             }),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _exportCurrent(String kind) async {
+    final range = ref.read(reportDateRangeProvider);
+    final period = range.isAll
+        ? 'All'
+        : '${_ymd(range.from!)} to ${_ymd(range.to!)}';
+    final stamp = range.isAll
+        ? 'all'
+        : '${_ymd(range.from!)}_${_ymd(range.to!)}';
+    final names = [
+      'reports_dashboard',
+      'task_summary',
+      'technician_performance',
+      'amc_status',
+      'equipment_health',
+      'sla_compliance',
+    ];
+    final name = names[_selectedReport.clamp(0, names.length - 1)];
+    try {
+      final sheets = await _sheetsForSelection();
+      await downloadReport(
+        kind: kind,
+        filenameBase: '${name}_$stamp',
+        period: period,
+        sheets: sheets,
+      );
+      if (mounted) _showSnack('Report downloaded');
+    } catch (_) {
+      if (mounted) _showSnack('Could not export this report');
+    }
+  }
+
+  Future<List<ReportSheet>> _sheetsForSelection() async {
+    switch (_selectedReport) {
+      case 1:
+        return taskSummarySheets(await _ready(taskSummaryReportProvider));
+      case 2:
+        return technicianSheets(
+          await _ready(technicianPerformanceReportProvider),
+        );
+      case 3:
+        return amcSheets(await _ready(amcStatusReportProvider));
+      case 4:
+        return equipmentSheets(await _ready(equipmentHealthReportProvider));
+      case 5:
+        return slaSheets(await _ready(slaComplianceReportProvider));
+      default:
+        return dashboardSheets(await _ready(reportsDashboardProvider));
+    }
+  }
+
+  Future<T> _ready<T>(FutureProvider<T> provider) {
+    final current = ref.read(provider);
+    if (current.hasValue) return Future.value(current.requireValue);
+    return ref.read(provider.future);
+  }
+
+  String _ymd(DateTime value) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${value.year}-${two(value.month)}-${two(value.day)}';
   }
 
   Widget _exportOption(IconData icon, String label, VoidCallback onTap) {
@@ -630,9 +710,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   Widget _tasksPieChart(TasksSummary data) {
     final segments = [
       ('Open', data.open, const Color(0xFFE08600)),
+      ('Hold', data.hold, const Color(0xFF6A4BC4)),
+      ('In Progress', data.inProgress, const Color(0xFF1565C0)),
       ('Completed', data.completed, _green),
-      ('Overdue', data.overdue, const Color(0xFFD32F2F)),
+      ('Confirmed', data.confirmed, const Color(0xFF0F766E)),
+      ('Deleted', data.deleted, const Color(0xFFD32F2F)),
     ];
+    final ring = segments.where((s) => s.$1 != 'Deleted').toList();
     final total = data.total > 0 ? data.total : 1;
 
     return Column(
@@ -647,7 +731,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 height: 120,
                 child: CustomPaint(
                   painter: _PieChartPainter(
-                    segments.map((s) => (s.$2 / total, s.$3)).toList(),
+                    ring.map((s) => (s.$2 / total, s.$3)).toList(),
                   ),
                 ),
               ),
@@ -884,10 +968,40 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
+  /// Company-list totals when the company list is loaded. The reports API
+  /// used to count only C-AMC and NC-AMC rows.
+  Iterable<Company> _companiesInRange(Iterable<Company> companies) {
+    final range = ref.watch(reportDateRangeProvider);
+    if (range.isAll) return companies;
+    final from = DateTime(range.from!.year, range.from!.month, range.from!.day);
+    final to = DateTime(range.to!.year, range.to!.month, range.to!.day);
+    return companies.where((company) {
+      final raw = company.raw['created_at'] ?? company.raw['createdAt'];
+      final created = DateTime.tryParse('$raw')?.toLocal();
+      if (created == null) return false;
+      final day = DateTime(created.year, created.month, created.day);
+      return !day.isBefore(from) && !day.isAfter(to);
+    });
+  }
+
+  AmcsSummary _amcCounts(ReportsDashboard data) {
+    final companies = ref.watch(companiesProvider).valueOrNull;
+    if (companies == null) return data.amcsSummary;
+    final counts = companyAmcCounts(_companiesInRange(companies));
+    return AmcsSummary(
+      total: counts.total,
+      active: counts.active,
+      inactive: counts.total - counts.active,
+      expiringSoon: counts.expiringSoon,
+    );
+  }
+
   Widget _amcSummary(AmcsSummary data) {
     return Column(
       children: [
         _statusRow('Active', data.active, _green),
+        const SizedBox(height: 12),
+        _statusRow('Inactive', data.inactive, const Color(0xFFD32F2F)),
         const SizedBox(height: 12),
         _statusRow('Expiring Soon', data.expiringSoon, const Color(0xFFE08600)),
         const SizedBox(height: 16),
@@ -951,18 +1065,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           _webHeader('Task Summary Report', 'Detailed task analytics'),
           const SizedBox(height: 24),
           // Stats row
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
             children: [
-              Expanded(child: _taskKpiCard('Total', data.totalTasks, Icons.assignment, const Color(0xFF1565C0))),
-              const SizedBox(width: 12),
-              Expanded(child: _taskKpiCard('Open', data.openTasks, Icons.pending_actions, const Color(0xFFE08600))),
-              const SizedBox(width: 12),
-              Expanded(child: _taskKpiCard('In Progress', data.inProgressTasks, Icons.autorenew, const Color(0xFF1565C0))),
-              const SizedBox(width: 12),
-              Expanded(child: _taskKpiCard('Completed', data.completedTasks, Icons.check_circle_outline, _green)),
-              const SizedBox(width: 12),
-              Expanded(child: _taskKpiCard('Overdue', data.overdueCount, Icons.warning_amber, const Color(0xFFD32F2F))),
-            ],
+              _taskKpiCard('Total', data.totalTasks, Icons.assignment, const Color(0xFF1565C0)),
+              _taskKpiCard('Open', data.openTasks, Icons.pending_actions, const Color(0xFFE08600)),
+              _taskKpiCard('Hold', data.holdTasks, Icons.pause_circle_outline, const Color(0xFF6A4BC4)),
+              _taskKpiCard('In Progress', data.inProgressTasks, Icons.autorenew, const Color(0xFF1565C0)),
+              _taskKpiCard('Completed', data.completedTasks, Icons.check_circle_outline, _green),
+              _taskKpiCard('Confirmed', data.closedTasks, Icons.verified_outlined, const Color(0xFF0F766E)),
+              _taskKpiCard('Deleted', data.deletedTasks, Icons.delete_outline, const Color(0xFFD32F2F)),
+            ].map((card) => SizedBox(width: 150, child: card)).toList(),
           ),
           const SizedBox(height: 24),
           Row(
@@ -1040,10 +1154,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Widget _summaryCard(String label, dynamic value, IconData icon, {Color color = const Color(0xFF1565C0), double padding = 16}) {
+  Widget _summaryCard(
+    String label,
+    dynamic value,
+    IconData icon, {
+    Color color = const Color(0xFF1565C0),
+    double padding = 16,
+    VoidCallback? onTap,
+    bool selected = false,
+  }) {
     var hovered = false;
     return StatefulBuilder(builder: (context, setState) {
       return MouseRegion(
+        cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
         onEnter: (_) {
           if (!hovered) {
             hovered = true;
@@ -1056,22 +1179,24 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             setState(() {});
           }
         },
-        child: AnimatedContainer(
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
           transform: Matrix4.identity()
-            ..scaleByDouble(hovered ? 1.02 : 1.0, hovered ? 1.02 : 1.0, 1.0, 1.0)
-            ..translateByDouble(0, hovered ? -4 : 0, 0, 1),
+            ..scaleByDouble(hovered || selected ? 1.02 : 1.0, hovered || selected ? 1.02 : 1.0, 1.0, 1.0)
+            ..translateByDouble(0, hovered || selected ? -4 : 0, 0, 1),
           transformAlignment: Alignment.center,
           padding: EdgeInsets.all(padding),
           decoration: BoxDecoration(
-            color: hovered ? color.withValues(alpha: 0.08) : Colors.white,
+            color: (hovered || selected) ? color.withValues(alpha: 0.08) : Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: hovered ? color : color.withValues(alpha: 0.45),
+              color: (hovered || selected) ? color : color.withValues(alpha: 0.45),
               width: 1.4,
             ),
-            boxShadow: hovered
+            boxShadow: (hovered || selected)
                 ? [
                     BoxShadow(
                       color: color.withValues(alpha: 0.22),
@@ -1109,6 +1234,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ),
             ],
           ),
+        ),
         ),
       );
     },);
@@ -1451,7 +1577,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             children: [
               Expanded(child: _techKpiCard('Avg Resolution', '${data.averageResolutionTime}h', Icons.timer_outlined, const Color(0xFF00897B))),
               const SizedBox(width: 12),
-              Expanded(child: _techKpiCard('SLA Compliance', '${data.overallSlaCompliance}%', Icons.verified, _green)),
+              Expanded(child: _techKpiCard(
+                'SLA Compliance',
+                data.overallSlaCompliance == null ? 'Not measured' : '${data.overallSlaCompliance}%',
+                Icons.verified,
+                _green,
+              )),
               const SizedBox(width: 12),
               Expanded(child: _techKpiCard('Technicians', '${data.technicians.length}', Icons.engineering, const Color(0xFF1565C0))),
             ],
@@ -1504,7 +1635,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           DataCell(Text('${t.completed}')),
           DataCell(Text('${t.avgResolutionHours}')),
           DataCell(Text(t.avgRating != null ? '${t.avgRating}' : '-')),
-          DataCell(Text('${t.slaCompliance}%')),
+          DataCell(Text(t.slaCompliance == null ? 'Not measured' : '${t.slaCompliance}%')),
         ],),).toList(),
       ),   // DataTable
       ),   // ConstrainedBox
@@ -1524,6 +1655,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }
 
   Widget _webAmcContent(AmcStatusReport data) {
+    final companies = ref.watch(companiesProvider).valueOrNull;
+    final counts = companies == null
+        ? null
+        : companyAmcCounts(_companiesInRange(companies));
+    final total = counts?.total ?? data.totalAmcs;
+    final active = counts?.active ?? data.activeAmcs;
+    final inactive = counts == null
+        ? data.inactiveAmcs
+        : counts.total - counts.active;
+    final expiring = counts?.expiringSoon ?? data.expiringSoon;
+    final expired = counts?.expired ?? data.expired;
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 24),
       child: Column(
@@ -1533,17 +1675,32 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           const SizedBox(height: 24),
           Row(
             children: [
-              Expanded(child: _summaryCard('Total', data.totalAmcs, Icons.handshake, color: const Color(0xFF1565C0))),
+              Expanded(child: _amcCardButton('Total', total, Icons.handshake, const Color(0xFF1565C0))),
               const SizedBox(width: 12),
-              Expanded(child: _summaryCard('Active', data.activeAmcs, Icons.check_circle, color: _green)),
+              Expanded(child: _amcCardButton('Active', active, Icons.check_circle, _green)),
               const SizedBox(width: 12),
-              Expanded(child: _summaryCard('Expiring', data.expiringSoon, Icons.warning, color: const Color(0xFFE08600))),
+              Expanded(child: _amcCardButton('Inactive', inactive, Icons.pause_circle, const Color(0xFFD32F2F))),
               const SizedBox(width: 12),
-              Expanded(child: _summaryCard('Expired', data.expired, Icons.cancel, color: const Color(0xFFD32F2F))),
+              Expanded(child: _amcCardButton('Expiring', expiring, Icons.warning, const Color(0xFFE08600))),
+              const SizedBox(width: 12),
+              Expanded(child: _amcCardButton('Expired', expired, Icons.cancel, const Color(0xFFD32F2F))),
             ],
           ),
+          if (_amcCard != null) ...[
+            const SizedBox(height: 24),
+            _dashboardCard(
+              _amcCard!,
+              Icons.list_alt,
+              child: companies == null
+                  ? const Text(
+                      'Loading companies...',
+                      style: TextStyle(fontFamily: 'Montserrat', fontSize: 13),
+                    )
+                  : _amcCompanyList(_companiesForCard(companies)),
+            ),
+          ],
           const SizedBox(height: 24),
-          if (data.expiringContracts.isNotEmpty)
+          if (_amcCard == null && data.expiringContracts.isNotEmpty)
             _dashboardCard(
               'Expiring Soon',
               Icons.notification_important,
@@ -1551,6 +1708,108 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _amcCardButton(String label, int value, IconData icon, Color color) {
+    return _summaryCard(
+      label,
+      value,
+      icon,
+      color: color,
+      selected: _amcCard == label,
+      onTap: () => setState(() => _amcCard = _amcCard == label ? null : label),
+    );
+  }
+
+  List<Company> _companiesForCard(List<Company>? companies) {
+    final list = _companiesInRange(companies ?? const <Company>[]).toList();
+    bool match(Company company) {
+      switch (_amcCard) {
+        case 'Active':
+          return company.hasActiveStatus;
+        case 'Inactive':
+          return !company.hasActiveStatus;
+        case 'Expiring':
+          return company.isExpiringSoon;
+        case 'Expired':
+          return company.isContractExpired;
+        default:
+          return true;
+      }
+    }
+    list.retainWhere(match);
+    list.sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
+    return list;
+  }
+
+  String _companyStatusLabel(Company company) {
+    if (company.isContractExpired) return 'Expired';
+    if (!company.hasActiveStatus) return 'Inactive';
+    if (company.isExpiringSoon) return 'Expiring';
+    return 'Active';
+  }
+
+  Widget _amcCompanyList(List<Company> companies) {
+    if (companies.isEmpty) {
+      return Text(
+        'No companies in this group',
+        style: TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 13,
+          color: Colors.black.withValues(alpha: 0.45),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (final company in companies)
+          InkWell(
+            onTap: () => context.push('${Routes.companyDetails}/${company.id}'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.business, size: 18, color: _green),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          company.displayName,
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          company.amcEndDay == null
+                              ? 'No end date'
+                              : 'Ends ${company.amcEndDay!.year}-${company.amcEndDay!.month.toString().padLeft(2, '0')}-${company.amcEndDay!.day.toString().padLeft(2, '0')}',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 11,
+                            color: Colors.black.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    _companyStatusLabel(company),
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1626,6 +1885,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }
 
   Widget _webEquipmentContent(EquipmentHealthReport data) {
+    final equipment = ref.watch(equipmentsProvider(null)).valueOrNull;
+    final inRange = equipment == null ? null : _equipmentInRange(equipment);
+    final total = inRange?.length ?? data.totalEquipment;
+    final operational = inRange == null
+        ? data.operational
+        : inRange.where((e) => e.status == EquipmentCondition.operational).length;
+    final maintenance = inRange == null
+        ? data.underMaintenance
+        : inRange.where((e) => e.status == EquipmentCondition.underMaintenance).length;
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 24),
       child: Column(
@@ -1635,37 +1903,139 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           const SizedBox(height: 24),
           Row(
             children: [
-              Expanded(child: _summaryCard('Total', data.totalEquipment, Icons.precision_manufacturing, color: const Color(0xFF1565C0), padding: 20)),
+              Expanded(child: _equipmentCardButton('Total', total, Icons.precision_manufacturing, const Color(0xFF1565C0))),
               const SizedBox(width: 12),
-              Expanded(child: _summaryCard('Operational', data.operational, Icons.check_circle, color: _green, padding: 20)),
+              Expanded(child: _equipmentCardButton('Operational', operational, Icons.check_circle, _green)),
               const SizedBox(width: 12),
-              Expanded(child: _summaryCard('Maintenance', data.underMaintenance, Icons.build, color: const Color(0xFFE08600), padding: 20)),
-              const SizedBox(width: 12),
-              Expanded(child: _summaryCard('Faulty', data.faulty, Icons.error, color: const Color(0xFFD32F2F), padding: 20)),
+              Expanded(child: _equipmentCardButton('Maintenance', maintenance, Icons.build, const Color(0xFFE08600))),
             ],
           ),
-          const SizedBox(height: 24),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _dashboardCard(
-                  'By Status',
-                  Icons.pie_chart,
-                  child: _chartDataList(data.equipmentByStatus),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _dashboardCard(
-                  'By Service Type',
-                  Icons.category,
-                  child: _chartDataList(data.equipmentByServiceType),
-                ),
-              ),
-            ],
-          ),
+          if (_equipmentCard != null) ...[
+            const SizedBox(height: 24),
+            _dashboardCard(
+              _equipmentCard!,
+              Icons.list_alt,
+              child: inRange == null
+                  ? const Text(
+                      'Loading equipment...',
+                      style: TextStyle(fontFamily: 'Montserrat', fontSize: 13),
+                    )
+                  : _equipmentList(_equipmentForCard(inRange)),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+
+  Widget _equipmentCardButton(String label, int value, IconData icon, Color color) {
+    return _summaryCard(
+      label,
+      value,
+      icon,
+      color: color,
+      padding: 20,
+      selected: _equipmentCard == label,
+      onTap: () => setState(() => _equipmentCard = _equipmentCard == label ? null : label),
+    );
+  }
+
+  List<Equipment> _equipmentInRange(List<Equipment> equipment) {
+    final active = equipment.where((item) => item.isActive);
+    final range = ref.watch(reportDateRangeProvider);
+    if (range.isAll) return active.toList();
+    final from = DateTime(range.from!.year, range.from!.month, range.from!.day);
+    final to = DateTime(range.to!.year, range.to!.month, range.to!.day);
+    return active.where((item) {
+      final created = item.createdAt?.toLocal();
+      if (created == null) return false;
+      final day = DateTime(created.year, created.month, created.day);
+      return !day.isBefore(from) && !day.isAfter(to);
+    }).toList();
+  }
+
+  List<Equipment> _equipmentForCard(List<Equipment> equipment) {
+    final list = equipment.where((item) {
+      switch (_equipmentCard) {
+        case 'Operational':
+          return item.status == EquipmentCondition.operational;
+        case 'Maintenance':
+          return item.status == EquipmentCondition.underMaintenance;
+        default:
+          return true;
+      }
+    }).toList();
+    list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
+  }
+
+  Widget _equipmentList(List<Equipment> equipment) {
+    if (equipment.isEmpty) {
+      return Text(
+        'No equipment in this group',
+        style: TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 13,
+          color: Colors.black.withValues(alpha: 0.45),
+        ),
+      );
+    }
+    final height = (equipment.length * 52.0).clamp(52.0, 420.0);
+    return SizedBox(
+      height: height,
+      child: ListView.builder(
+        itemCount: equipment.length,
+        itemBuilder: (context, index) {
+          final item = equipment[index];
+          final company = item.company?.displayName ?? 'No company';
+          return InkWell(
+            onTap: () => context.push('${Routes.equipmentDetails}/${item.id}'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.precision_manufacturing, size: 18, color: _green),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          company,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 11,
+                            color: Colors.black.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    item.status.label,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1690,7 +2060,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           const SizedBox(height: 24),
           Row(
             children: [
-              Expanded(child: _statCard('Compliance', '${data.complianceRate}%', Icons.verified, color: _green)),
+              Expanded(child: _statCard(
+                'Compliance',
+                data.complianceRate == null ? 'Not measured' : '${data.complianceRate}%',
+                Icons.verified,
+                color: _green,
+              )),
               const SizedBox(width: 12),
               Expanded(child: _statCard('Within SLA', data.withinSla, Icons.check_circle, color: _green)),
               const SizedBox(width: 12),
@@ -1713,7 +2088,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               const SizedBox(width: 16),
               Expanded(
                 child: _dashboardCard(
-                  'Breach Reasons',
+                  'Holds & escalations',
                   Icons.report_problem,
                   child: _chartDataList(data.breachReasons),
                 ),
@@ -1742,12 +2117,16 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ),
             const Spacer(),
             Text(
-              '${p.rate}%',
+              p.rate == null ? 'Not measured' : '${p.rate}%',
               style: TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: p.rate >= 80 ? _green : (p.rate >= 60 ? const Color(0xFFE08600) : const Color(0xFFD32F2F)),
+                color: p.rate == null
+                    ? Colors.black.withValues(alpha: 0.4)
+                    : (p.rate! >= 80
+                        ? _green
+                        : (p.rate! >= 60 ? const Color(0xFFE08600) : const Color(0xFFD32F2F))),
               ),
             ),
           ],

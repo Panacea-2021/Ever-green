@@ -170,7 +170,7 @@ class ServiceReportService {
             statusLabel: t.lifecycleLabel,
           ),
           _stripCol('Ticket', t.ticketNo),
-          _stripCol('Generated', _fmtDateTime(DateTime.now())),
+          _stripCol('Created', _createdOn(t)),
         ],
       ),
     );
@@ -339,7 +339,7 @@ class ServiceReportService {
           ],
           row([
             cell('Call type', _dash(t.callType?.label)),
-            cell('Created on', _fmtDateTime(t.createdAt)),
+            cell('Created on', _equipmentCreatedOn(t)),
           ]),
         ],
       ),
@@ -388,7 +388,7 @@ class ServiceReportService {
 
   static List<(String, DateTime?, String)> _timestampSteps(TaskItem t) {
     return <(String, DateTime?, String)>[
-      ('Task created', t.createdAt, 'Ticket ${t.ticketNo} was raised.'),
+      ('Task created', t.source?.createdAt, 'Ticket ${t.ticketNo} was raised.'),
       if (t.hasAssignee)
         (
           'Service Engineer assigned',
@@ -511,6 +511,21 @@ class ServiceReportService {
   static String _dash(String? s) => (s == null || s.trim().isEmpty) ? '-' : s;
 
   static String _yesNo(bool? v) => v == null ? '-' : (v ? 'Yes' : 'No');
+
+  /// When this task's equipment was added. Not the task time and not the
+  /// clock at the moment the report is opened.
+  static String _equipmentCreatedOn(TaskItem t) {
+    final at = t.source?.equipment?.createdAt;
+    if (at == null) return '-';
+    return _fmtDateTime(at);
+  }
+
+  /// Task creation time. Never the clock at the moment the report is opened.
+  static String _createdOn(TaskItem t) {
+    final at = t.source?.createdAt;
+    if (at == null) return '-';
+    return _fmtDateTime(at);
+  }
 
   static String _fmtDateTime(DateTime d) {
     final local = d.toLocal();
