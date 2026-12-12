@@ -47,6 +47,16 @@ void main() {
       expect(contract.amcCategory, '');
     });
 
+    test('an expired contract shows as inactive', () {
+      final expired = legacyCompany(end: '2026-10-01T00:00:00.000Z');
+      final current = legacyCompany(end: '2099-10-01T00:00:00.000Z');
+      final markedOff = legacyCompany(isActive: false, end: '2099-10-01T00:00:00.000Z');
+      expect(expired.isContractExpired, isTrue);
+      expect(expired.hasActiveStatus, isFalse);
+      expect(current.hasActiveStatus, isTrue);
+      expect(markedOff.hasActiveStatus, isFalse);
+    });
+
     test('a NULL-service-type company without an end date is not', () {
       final c = legacyCompany(start: null, end: null);
       expect(c.isAmc, isFalse);

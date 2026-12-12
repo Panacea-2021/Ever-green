@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
+import '../../../amcs/domain/models/amc_contract.dart';
 import '../widgets/picker_scaffold.dart';
 
 /// Whether [c] matches the lower-cased [query] by name, branch, location or
@@ -72,7 +73,7 @@ class CompanyPickerScreen extends ConsumerWidget {
       onRetry: () => ref.invalidate(companiesProvider),
       emptyText: 'No companies yet',
       itemBuilder: (context, c) {
-        final blocked = disableInactive && !c.isActive;
+        final blocked = disableInactive && !c.hasActiveStatus;
         final card = PickerCard(
           icon: Icons.apartment_outlined,
           title: c.name.isEmpty ? 'Company #${c.id}' : c.name,

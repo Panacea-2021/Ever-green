@@ -628,6 +628,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
     final end = company.amcEndDay;
     final canManage =
         Permissions.canManageAmcs(ref.watch(currentUserRoleProvider));
+    final active = company.hasActiveStatus;
 
     return GestureDetector(
       onTap: () {
@@ -743,12 +744,12 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                 width: 70,
                 height: 25,
                 decoration: BoxDecoration(
-                  color: company.isActive
+                  color: active
                       ? const Color(0xFFEBF0EA)
                       : (kIsWeb
                           ? const Color(0xFFFDECEC)
                           : const Color(0xFFFFE4E6)),
-                  border: (!kIsWeb && !company.isActive)
+                  border: (!kIsWeb && !active)
                       ? Border.all(color: const Color(0xFFFECDD3), width: 1)
                       : null,
                   borderRadius: BorderRadius.circular(48),
@@ -760,7 +761,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                       width: 6,
                       height: 6,
                       decoration: BoxDecoration(
-                        color: company.isActive
+                        color: active
                             ? const Color(0xFF125420)
                             : (kIsWeb
                                 ? const Color(0xFFC62828)
@@ -770,12 +771,12 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      company.isActive ? 'Active' : 'Inactive',
+                      active ? 'Active' : 'Inactive',
                       style: TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: company.isActive
+                        color: active
                             ? const Color(0xFF125420)
                             : (kIsWeb
                                 ? const Color(0xFFC62828)

@@ -199,8 +199,8 @@ class TaskDetailsScreen extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildHeroHeader(context, img),
-        if (task != null && task.attachments.length > 1)
-          _buildImageGallery(task.attachments),
+        if (task != null && task.attachments.isNotEmpty)
+          _buildViewImages(context, task.attachments),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Text(
@@ -428,29 +428,71 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildImageGallery(List<String> images) {
-    return SizedBox(
-      height: 116,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        scrollDirection: Axis.horizontal,
-        itemCount: images.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, index) => ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.network(
-            mediaUrl(images[index]),
-            width: 120,
-            height: 92,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Container(
-              width: 120,
-              color: Colors.black12,
-              child: const Icon(Icons.broken_image_outlined),
+  Widget _buildViewImages(BuildContext context, List<String> images) {
+    final label = images.length == 1
+        ? 'View image'
+        : 'View images (${images.length})';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton.icon(
+            onPressed: () => _openTaskImages(context, images),
+            style: TextButton.styleFrom(
+              foregroundColor: _green,
+              backgroundColor: _lightGreenBg,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(Icons.photo_library_outlined, size: 18),
+            label: Text(
+              label,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
-        ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 72,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: images.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) => GestureDetector(
+                onTap: () => _openTaskImages(context, images, initial: index),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    mediaUrl(images[index]),
+                    width: 96,
+                    height: 72,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      width: 96,
+                      color: const Color(0xFFE4ECE5),
+                      child: const Icon(Icons.broken_image_outlined),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
+    );
+  }
+
+  void _openTaskImages(BuildContext context, List<String> images, {int initial = 0}) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (context) => _TaskImageViewer(images: images, initial: initial),
     );
   }
 
@@ -1685,6 +1727,94 @@ class TaskDetailsScreen extends ConsumerWidget {
         child: Row(
           children: [
             Expanded(child: button),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-size viewer for the photos attached when a task was created.
+class _TaskImageViewer extends StatefulWidget {
+  final List<String> images;
+  final int initial;
+
+  const _TaskImageViewer({required this.images, this.initial = 0});
+
+  @override
+  State<_TaskImageViewer> createState() => _TaskImageViewerState();
+}
+
+class _TaskImageViewerState extends State<_TaskImageViewer> {
+  late final PageController _page;
+  late int _index;
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.initial.clamp(0, widget.images.length - 1);
+    _page = PageController(initialPage: _index);
+  }
+
+  @override
+  void dispose() {
+    _page.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: kIsWeb ? 48 : 12,
+        vertical: kIsWeb ? 32 : 16,
+      ),
+      child: SizedBox(
+        width: kIsWeb ? 860 : size.width,
+        height: kIsWeb ? size.height * 0.82 : size.height * 0.88,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Text(
+                  '${_index + 1} of ${widget.images.length}',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close, color: Colors.white),
+                  tooltip: 'Close',
+                ),
+              ],
+            ),
+            Expanded(
+              child: PageView.builder(
+                controller: _page,
+                itemCount: widget.images.length,
+                onPageChanged: (i) => setState(() => _index = i),
+                itemBuilder: (context, index) => InteractiveViewer(
+                  child: Center(
+                    child: Image.network(
+                      mediaUrl(widget.images[index]),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.white70,
+                        size: 48,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
