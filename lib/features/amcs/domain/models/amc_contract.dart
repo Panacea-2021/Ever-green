@@ -36,6 +36,21 @@ extension CompanyAmcX on Company {
 
   bool get isLegacyAmc => serviceType == null && amcEndDay != null;
 
+  /// The contract end day is already before today. Non-AMC and Regular
+  /// companies do not expire.
+  bool get isContractExpired {
+    if (!isAmc) return false;
+    final end = amcEndDay;
+    if (end == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return end.isBefore(today);
+  }
+
+  /// Shown status: Inactive when the company was marked inactive, or its
+  /// contract has expired.
+  bool get hasActiveStatus => isActive && !isContractExpired;
+
   DateTime? get amcStartDay => _day(raw['start_date']) ?? _local(startDate);
   DateTime? get amcEndDay => _day(raw['end_date']) ?? _local(endDate);
 
@@ -87,8 +102,10 @@ const List<String> _months = [
 ];
 
 /// `07 Sept 2027`, the design's long date style.
-String longDate(DateTime d) =>
-    '${d.day.toString().padLeft(2, '0')} ${_months[d.month - 1]} ${d.year}';
+String longDate(DateTime d) {
+  final m = (d.month >= 1 && d.month <= _months.length) ? _months[d.month - 1] : '';
+  return '${d.day.toString().padLeft(2, '0')} $m ${d.year}'.trim();
+}
 
 /// One AMC company's contract, viewed through the renewal lens. Built from a
 /// backend [Company] via [AmcContract.fromCompany]; only AMC companies with
@@ -99,6 +116,9 @@ class AmcContract {
   final String branchName;
   final String pocName;
   final String mobile;
+  final String managerName;
+  final String managerPhone;
+  final int managerCount;
   final String email;
   final DateTime startDate;
   final DateTime endDate;
@@ -120,6 +140,9 @@ class AmcContract {
     required this.branchName,
     required this.pocName,
     required this.mobile,
+    this.managerName = '',
+    this.managerPhone = '',
+    this.managerCount = 0,
     required this.email,
     required this.startDate,
     required this.endDate,
@@ -141,6 +164,9 @@ class AmcContract {
       branchName: c.branchName,
       pocName: c.poc?.name ?? '',
       mobile: c.poc?.phone ?? '',
+      managerName: c.managerName,
+      managerPhone: c.managerPhone,
+      managerCount: c.managerCount,
       email: c.pocEmail ?? c.email,
       startDate: c.amcStartDay ?? end,
       endDate: end,
@@ -179,6 +205,9 @@ class AmcContract {
     String? branchName,
     String? pocName,
     String? mobile,
+    String? managerName,
+    String? managerPhone,
+    int? managerCount,
     String? email,
     DateTime? startDate,
     DateTime? endDate,
@@ -192,6 +221,9 @@ class AmcContract {
       branchName: branchName ?? this.branchName,
       pocName: pocName ?? this.pocName,
       mobile: mobile ?? this.mobile,
+      managerName: managerName ?? this.managerName,
+      managerPhone: managerPhone ?? this.managerPhone,
+      managerCount: managerCount ?? this.managerCount,
       email: email ?? this.email,
       startDate: startDate ?? this.startDate,
       endDate: endDate ?? this.endDate,
@@ -209,6 +241,9 @@ class AmcContract {
       'branchName': branchName,
       'pocName': pocName,
       'mobile': mobile,
+      'managerName': managerName,
+      'managerPhone': managerPhone,
+      'managerCount': managerCount,
       'email': email,
       'startDate': startDate.toIso8601String(),
       'endDate': endDate.toIso8601String(),
@@ -220,17 +255,22 @@ class AmcContract {
 
   factory AmcContract.fromJson(Map<String, dynamic> json) {
     return AmcContract(
-      id: json['id'] as String,
-      companyName: json['companyName'] as String? ?? '',
-      branchName: json['branchName'] as String? ?? '',
-      pocName: json['pocName'] as String? ?? '',
-      mobile: json['mobile'] as String? ?? '',
-      email: json['email'] as String? ?? '',
-      startDate: DateTime.parse(json['startDate'] as String),
-      endDate: DateTime.parse(json['endDate'] as String),
-      imageUrl: json['imageUrl'] as String?,
-      serviceType: json['serviceType'] as String? ?? 'AMC',
-      amcCategory: json['amcCategory'] as String? ?? '',
+      id: '${json['id'] ?? ''}',
+      companyName: '${json['companyName'] ?? ''}',
+      branchName: '${json['branchName'] ?? ''}',
+      pocName: '${json['pocName'] ?? ''}',
+      mobile: '${json['mobile'] ?? ''}',
+      managerName: '${json['managerName'] ?? ''}',
+      managerPhone: '${json['managerPhone'] ?? ''}',
+      managerCount: json['managerCount'] is num
+          ? (json['managerCount'] as num).toInt()
+          : int.tryParse('${json['managerCount']}') ?? 0,
+      email: '${json['email'] ?? ''}',
+      startDate: DateTime.tryParse('${json['startDate'] ?? ''}') ?? DateTime.now(),
+      endDate: DateTime.tryParse('${json['endDate'] ?? ''}') ?? DateTime.now(),
+      imageUrl: json['imageUrl']?.toString(),
+      serviceType: '${json['serviceType'] ?? 'AMC'}',
+      amcCategory: '${json['amcCategory'] ?? ''}',
     );
   }
 }

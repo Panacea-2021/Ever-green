@@ -1,5 +1,6 @@
 import 'package:fpdart/fpdart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/errors/error_handler.dart';
 import '../../../../core/errors/failures.dart';
@@ -30,9 +31,10 @@ class AuthRepositoryImpl implements AuthRepository {
   }) async {
     final phone = email.replaceAll(RegExp(r'[\s\-\(\)]'), '');
     final deviceIdFuture = _tokenStorage.getDeviceId();
-    final fcmIdFuture = PushService.currentToken();
+    final prefs = await SharedPreferences.getInstance();
+    final pushOn = prefs.getBool('push_notifications_enabled') == true;
     final deviceId = await deviceIdFuture;
-    final fcmId = await fcmIdFuture;
+    final fcmId = pushOn ? await PushService.currentToken() : null;
 
     final result = await _apiClient.post<Map<String, dynamic>>(
       'auth/signIn',
@@ -56,6 +58,19 @@ class AuthRepositoryImpl implements AuthRepository {
         final user = User.fromBackend(data);
         await _tokenStorage.saveAccessToken(token);
         await _tokenStorage.saveSessionUser(user.toJson());
+        
+        // Save permissions if returned by backend
+        final permissions = body['permissions'] as List<dynamic>?;
+        final roles = body['roles'] as List<dynamic>?;
+        if (permissions != null) {
+          await _tokenStorage.savePermissions(
+            permissions.map((p) => p.toString()).toList(),
+          );
+        }
+        if (roles != null) {
+          await _tokenStorage.saveRoles(roles);
+        }
+        
         return Right(
           AuthResponse(
             user: user,

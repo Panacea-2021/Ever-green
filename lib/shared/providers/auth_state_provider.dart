@@ -1,12 +1,16 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/data/evergreen_repository.dart';
 import '../../core/push/push_service.dart';
 import '../../core/storage/token_storage.dart';
+import '../../features/admin/data/admin_provider.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/auth/data/repositories/auth_repository_impl.dart';
+import '../../features/dashboard/data/dashboard_repository.dart';
 
 /// Tracks whether the app has finished checking persisted session on startup.
 enum AuthStatus { unknown, authenticated, unauthenticated }
@@ -63,15 +67,57 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
         state = const AuthState(status: AuthStatus.unauthenticated);
         return;
       }
+      // Unblock the UI immediately from the cached session user (if any) so
+      // the Dashboard can start rendering while `auth/me` refreshes in the
+      // background. This avoids waiting on a slow/cold backend before any
+      // screen can paint.
+      final storage = _ref.read(tokenStorageProvider);
+      final cachedJson = await storage
+          .getSessionUser()
+          .timeout(const Duration(milliseconds: 100), onTimeout: () => null);
+      User? cachedUser;
+      if (cachedJson != null) {
+        try {
+          cachedUser = User.fromJson(cachedJson);
+        } catch (_) {
+          cachedUser = null;
+        }
+      }
+      if (cachedUser != null) {
+        state = AuthState(
+          status: AuthStatus.authenticated,
+          isLoading: false,
+          user: cachedUser,
+        );
+      }
+      // Refresh the user from the backend (validates the token).
       final result = await repo.getCurrentUser();
       await result.fold(
         (_) async {
-          await repo.logout();
-          state = const AuthState(status: AuthStatus.unauthenticated);
+          if (cachedUser == null) {
+            await repo.logout();
+            state = const AuthState(status: AuthStatus.unauthenticated);
+          }
+          // Otherwise keep the cached session; a transient backend failure
+          // must not log the user out.
         },
         (user) async => setAuthenticated(user),
       );
     } catch (_) {
+      final cached = await _ref
+          .read(tokenStorageProvider)
+          .getSessionUser()
+          .timeout(const Duration(milliseconds: 100), onTimeout: () => null);
+      if (cached != null) {
+        try {
+          state = AuthState(
+            status: AuthStatus.authenticated,
+            isLoading: false,
+            user: User.fromJson(cached),
+          );
+          return;
+        } catch (_) {}
+      }
       state = const AuthState(status: AuthStatus.unauthenticated);
     }
   }
@@ -90,16 +136,41 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
     _ref.invalidate(deletedTasksProvider);
     _ref.invalidate(equipmentsProvider);
     _ref.invalidate(techniciansProvider);
+    _ref.invalidate(taskCountsProvider);
+    _ref.invalidate(myPermissionsProvider); // Clear permission cache
   }
 
   void setAuthenticated(User user) {
-    _clearSessionScopedCaches();
+    // Only drop session-scoped caches when the signed-in user actually
+    // changes, so a background refresh of the same user does not trigger a
+    // redundant refetch of dashboard/task data.
+    if (state.user?.id != user.id) {
+      _clearSessionScopedCaches();
+    }
     state = AuthState(
       status: AuthStatus.authenticated,
       isLoading: false,
       user: user,
     );
-    unawaited(_ref.read(pushServiceProvider).registerForUser());
+    // Only register the device token when the user has turned push on in
+    // Settings — never auto-enable or prompt on login.
+    unawaited(_registerPushIfEnabled());
+  }
+
+  Future<void> _registerPushIfEnabled() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final webKey = state.user?.id.trim();
+      final enabled = kIsWeb
+          ? webKey != null &&
+              webKey.isNotEmpty &&
+              prefs.getBool('push_notifications_enabled_web_$webKey') == true
+          : prefs.getBool('push_notifications_enabled') == true;
+      if (!enabled) return;
+      await _ref.read(pushServiceProvider).registerForUser();
+    } catch (_) {
+      // Non-critical; user can retry from Settings.
+    }
   }
 
   void setUnauthenticated([String? errorMessage]) {

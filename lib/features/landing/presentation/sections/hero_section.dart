@@ -16,7 +16,6 @@ class HeroSection extends StatelessWidget {
   final VoidCallback? onHome;
   final VoidCallback? onPrivacy;
   final VoidCallback? onSignIn;
-  final VoidCallback? onSearch;
 
   const HeroSection({
     super.key,
@@ -30,7 +29,6 @@ class HeroSection extends StatelessWidget {
     this.onHome,
     this.onPrivacy,
     this.onSignIn,
-    this.onSearch,
   });
 
   @override
@@ -84,7 +82,6 @@ class HeroSection extends StatelessWidget {
                   onPrivacy: onPrivacy,
                   onBookRepair: onBookRepair,
                   onSignIn: onSignIn ?? onBookRepair,
-                  onSearch: onSearch,
                 ),
                 Expanded(
                   child: _buildHeroContent(context, isMobile, isTablet),
@@ -207,18 +204,24 @@ class _HeroButtonState extends State<_HeroButton> {
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           decoration: BoxDecoration(
-            color: widget.isPrimary
-                ? (_isHovered ? Colors.white.withValues(alpha: 0.9) : Colors.white)
-                : (_isHovered
-                    ? Colors.black.withValues(alpha: 0.25)
-                    : Colors.black.withValues(alpha: 0.15)),
+            color: widget.label == 'Get Estimate'
+                ? Colors.white
+                : (widget.isPrimary
+                    ? (_isHovered
+                        ? Colors.white.withValues(alpha: 0.9)
+                        : Colors.white)
+                    : (_isHovered
+                        ? Colors.black.withValues(alpha: 0.25)
+                        : Colors.black.withValues(alpha: 0.15))),
             borderRadius: BorderRadius.circular(LandingRadius.pill),
           ),
           child: Text(
             widget.label,
-            style: widget.isPrimary
+            style: widget.label == 'Get Estimate'
                 ? LandingTypography.buttonPrimary
-                : LandingTypography.buttonSecondary,
+                : (widget.isPrimary
+                    ? LandingTypography.buttonPrimary
+                    : LandingTypography.buttonSecondary),
           ),
         ),
       ),

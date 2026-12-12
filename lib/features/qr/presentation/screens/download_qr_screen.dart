@@ -1,8 +1,13 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:io' show File;
+
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
@@ -184,7 +189,7 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
           onChanged: (v) => setState(() => selectedBranch = v),
         ),
         const SizedBox(height: 19),
-        _buildDownloadQrCard(),
+        _buildDownloadQrCard(company),
         const SizedBox(height: 24),
         _buildDownloadButton(company),
       ],
@@ -358,54 +363,76 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
     );
   }
 
-  Widget _buildDownloadQrCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: _lavender,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.qr_code_2, color: Colors.black87, size: 26),
+  Widget _buildDownloadQrCard(Company? company) {
+    return GestureDetector(
+      onTap: isDownloading
+          ? null
+          : company == null
+              ? () => _snack(
+                    'Please select the company and branch',
+                    error: true,
+                  )
+              : () => _downloadQr(company),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: _lavender,
+            borderRadius: BorderRadius.circular(16),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Download QR',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black,
-                  ),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Scan QR  to get the Template',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.black.withValues(alpha: 0.5),
-                  ),
+                child: const Icon(Icons.qr_code_2, color: Colors.black87, size: 26),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Download QR',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Scan QR  to get the Template',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.black.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              isDownloading
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        color: Colors.black54,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Icons.download, color: Colors.black, size: 24),
+            ],
           ),
-          const Icon(Icons.download, color: Colors.black, size: 24),
-        ],
+        ),
       ),
     );
   }
@@ -455,7 +482,10 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
     );
   }
 
+  static const _downloadsChannel = MethodChannel('com.evergreen/downloads');
+
   Future<void> _downloadQr(Company company) async {
+    if (isDownloading) return;
     setState(() => isDownloading = true);
     try {
       final equipment = await ref.read(equipmentsProvider(company.id).future);
@@ -466,18 +496,170 @@ class _DownloadQrScreenState extends ConsumerState<DownloadQrScreen> {
       final bytes = await ref.read(equipmentApiProvider).qrStickerPdf(
             companyId: company.id,
           );
-      final savedPath = await FilePicker.saveFile(
-        dialogTitle: 'Save QR stickers PDF',
-        fileName: 'qr_${qrFileSlug(company.displayName)}.pdf',
-        type: FileType.custom,
-        allowedExtensions: const ['pdf'],
-        bytes: bytes,
-      );
-      if (savedPath != null) _snack('QR Code saved to your device');
+      final filename = 'qr_${qrFileSlug(company.displayName)}.pdf';
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        final saved = await _downloadsChannel.invokeMapMethod<String, dynamic>(
+          'saveToDownloads',
+          <String, dynamic>{
+            'filename': filename,
+            'mimeType': 'application/pdf',
+            'bytes': bytes,
+          },
+        );
+        final savedUri = saved?['uri']?.toString();
+        final displayPath =
+            saved?['displayPath']?.toString() ?? 'Downloads/$filename';
+        if (savedUri == null || savedUri.isEmpty) {
+          throw Exception('Could not confirm that the QR file was saved');
+        }
+        if (mounted) {
+          await _showDownloadSuccessDialog(
+            savedUri: savedUri,
+            displayPath: displayPath,
+          );
+        }
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final dir = await getApplicationDocumentsDirectory();
+        final file = File('${dir.path}/$filename');
+        await file.writeAsBytes(bytes, flush: true);
+        _snack('QR PDF saved to Documents/$filename');
+      } else {
+        final savedPath = await FilePicker.saveFile(
+          dialogTitle: 'Save QR stickers PDF',
+          fileName: filename,
+          type: FileType.custom,
+          allowedExtensions: const ['pdf'],
+          bytes: bytes,
+        );
+        if (savedPath != null) _snack('QR Code saved to your device');
+      }
     } catch (e) {
       _snack('$e', error: true);
     } finally {
       if (mounted) setState(() => isDownloading = false);
+    }
+  }
+
+  Future<void> _showDownloadSuccessDialog({
+    required String savedUri,
+    required String displayPath,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: _green.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.check_circle_rounded,
+                color: _green,
+                size: 32,
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'QR downloaded successfully',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: Colors.black,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Saved to $displayPath',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: Colors.black.withValues(alpha: 0.6),
+              ),
+            ),
+          ],
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.black87,
+                    side: const BorderSide(color: Color(0xFFD6E0D8)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text(
+                    'OK',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    Navigator.of(dialogContext).pop();
+                    await _openSavedQr(savedUri);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _green,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text(
+                    'View QR',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openSavedQr(String savedUri) async {
+    try {
+      await _downloadsChannel.invokeMethod<bool>(
+        'openFile',
+        <String, dynamic>{
+          'uri': savedUri,
+          'mimeType': 'application/pdf',
+        },
+      );
+    } catch (e) {
+      _snack(
+        'Could not open QR file. You can view it in your Downloads folder.',
+        error: true,
+      );
     }
   }
 

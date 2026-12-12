@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,13 +48,16 @@ class AmcsScreen extends ConsumerStatefulWidget {
 
 class _AmcsScreenState extends ConsumerState<AmcsScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String _searchQuery = '';
   _TypeFilter _serviceTypeFilter = _TypeFilter.all;
 
   @override
   void initState() {
     super.initState();
-    ref.invalidate(companiesProvider);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.invalidate(companiesProvider);
+    });
   }
 
   @override
@@ -93,10 +97,21 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
     final counts = {
       for (final t in _TypeFilter.values) t: searched.where(t.matches).length,
     };
-    return GestureDetector(
-      onTap: () => FocusScope.of(context).unfocus(),
-      child: Scaffold(
-        backgroundColor: Colors.white,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+          _scaffoldKey.currentState?.closeDrawer();
+          return;
+        }
+        context.go(Routes.home);
+      },
+      child: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: Colors.white,
         resizeToAvoidBottomInset: true,
         drawer: const AppDrawer(),
         body: Stack(
@@ -197,9 +212,9 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
           ],
         ),
       ),
+    ),
     );
   }
-
   // ---------------------------------------------------------------------------
   //  Company card 3-dots menu
   // ---------------------------------------------------------------------------
@@ -613,6 +628,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
     final end = company.amcEndDay;
     final canManage =
         Permissions.canManageAmcs(ref.watch(currentUserRoleProvider));
+    final active = company.hasActiveStatus;
 
     return GestureDetector(
       onTap: () {
@@ -676,23 +692,17 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
               Positioned(
                 right: 12,
                 top: 10,
-                child: Builder(
-                  builder: (_) {
-                    Offset tapPos = Offset.zero;
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: (d) => tapPos = d.globalPosition,
-                      onTap: () => _showCompanyMenu(company, tapPos),
-                      child: const Padding(
-                        padding: EdgeInsets.all(10),
-                        child: Icon(
-                          Icons.more_vert,
-                          color: Colors.black54,
-                          size: 18,
-                        ),
-                      ),
-                    );
-                  },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (details) => _showCompanyMenu(company, details.globalPosition),
+                  child: const Padding(
+                    padding: EdgeInsets.all(10),
+                    child: Icon(
+                      Icons.more_vert,
+                      color: Colors.black54,
+                      size: 18,
+                    ),
+                  ),
                 ),
               ),
 
@@ -734,7 +744,14 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                 width: 70,
                 height: 25,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEBF0EA),
+                  color: active
+                      ? const Color(0xFFEBF0EA)
+                      : (kIsWeb
+                          ? const Color(0xFFFDECEC)
+                          : const Color(0xFFFFE4E6)),
+                  border: (!kIsWeb && !active)
+                      ? Border.all(color: const Color(0xFFFECDD3), width: 1)
+                      : null,
                   borderRadius: BorderRadius.circular(48),
                 ),
                 child: Row(
@@ -743,19 +760,27 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                     Container(
                       width: 6,
                       height: 6,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF125420),
+                      decoration: BoxDecoration(
+                        color: active
+                            ? const Color(0xFF125420)
+                            : (kIsWeb
+                                ? const Color(0xFFC62828)
+                                : const Color(0xFFB91C1C)),
                         shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      company.isActive ? 'Active' : 'Inactive',
-                      style: const TextStyle(
+                      active ? 'Active' : 'Inactive',
+                      style: TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF125420),
+                        color: active
+                            ? const Color(0xFF125420)
+                            : (kIsWeb
+                                ? const Color(0xFFC62828)
+                                : const Color(0xFFB91C1C)),
                       ),
                     ),
                   ],

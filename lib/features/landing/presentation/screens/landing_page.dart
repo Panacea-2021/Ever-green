@@ -5,6 +5,7 @@ import '../../../../core/router/routes.dart';
 import '../widgets/web_login_popup.dart';
 import '../landing_theme.dart';
 import '../widgets/book_repair_dialog.dart';
+import '../widgets/get_estimate_dialog.dart';
 import '../sections/hero_section.dart';
 import '../sections/home_intro_artwork.dart';
 import '../sections/services/services_bottom_sections.dart';
@@ -17,7 +18,9 @@ import '../sections/download_app_section.dart';
 
 /// Evergreen Landing Page — marketing homepage from the Figma Website frame.
 class LandingPage extends StatefulWidget {
-  const LandingPage({super.key});
+  const LandingPage({super.key, this.openSearch = false});
+
+  final bool openSearch;
 
   @override
   State<LandingPage> createState() => _LandingPageState();
@@ -30,6 +33,16 @@ class _LandingPageState extends State<LandingPage> {
   final _taskStepsKey = GlobalKey();
   final _whyKey = GlobalKey();
   final _faqKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openSearch) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollTo(_faqKey);
+      });
+    }
+  }
 
   void _scrollTo(GlobalKey key) {
     final target = key.currentContext;
@@ -62,8 +75,7 @@ class _LandingPageState extends State<LandingPage> {
                       onPrivacy: () => context.go(Routes.privacy),
                       onBookRepair: () => showBookRepairDialog(context),
                       onSignIn: () => showWebLoginPopup(context),
-                      onGetEstimate: () => showWebLoginPopup(context),
-                      onSearch: () => _scrollTo(_faqKey),
+                      onGetEstimate: () => showGetEstimateDialog(context),
                     ),
                   ),
                   KeyedSubtree(

@@ -1,39 +1,32 @@
-import '../../amcs/domain/models/amc_contract.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
+import '../../amcs/domain/models/amc_contract.dart';
 import '../../auth/domain/models/user_model.dart';
 import 'dashboard_repository.dart';
 
-/// AMC contract health derived from each AMC company's end date.
+/// Company status on Analytics. The company list is what the rest of the app
+/// calls AMCs, and each row's status is Active or Inactive.
 enum AmcHealth {
   active('Active'),
-  expiringSoon('Expiring Soon'),
-  expired('Expired');
+  inactive('Inactive');
 
   const AmcHealth(this.label);
   final String label;
 
-  static AmcHealth? of(Company c, DateTime now) {
-    if (!c.isAmc) return null;
-    final end = c.endDate;
-    if (end == null) return AmcHealth.active;
-    if (end.isBefore(now)) return AmcHealth.expired;
-    if (end.isBefore(now.add(const Duration(days: 30)))) {
-      return AmcHealth.expiringSoon;
-    }
-    return AmcHealth.active;
-  }
+  static AmcHealth of(Company c) =>
+      c.hasActiveStatus ? AmcHealth.active : AmcHealth.inactive;
 }
 
-/// Task status buckets shown on the dashboard and analytics screen. The
-/// backend's `completed` (awaiting client confirmation) counts as closed.
+/// Task status buckets shown on the dashboard and analytics screen.
+/// Shows all 5 statuses: Open, Hold, In Progress, Completed, and Closed.
 Map<String, int> tasksByStatusOf(TaskCounts c) => {
       'Open': c.of(TaskStatus.open),
       'Hold': c.of(TaskStatus.hold),
       'In Progress': c.of(TaskStatus.inProgress),
-      'Closed': c.done,
+      'Completed': c.of(TaskStatus.completed),
+      'Closed': c.of(TaskStatus.closed),
     };
 
 /// User counts per role. A full user list gives the exact split (senior vs
@@ -102,6 +95,7 @@ class DashboardAnalytics {
 /// Admin-only (uses global stats endpoints).
 final dashboardAnalyticsProvider =
     FutureProvider.autoDispose<DashboardAnalytics>((ref) async {
+  cacheFor(ref, listCacheDuration);
   final results = await Future.wait([
     ref.watch(dashboardUsersProvider.future),
     ref.watch(taskCountsProvider.future),
@@ -112,11 +106,10 @@ final dashboardAnalyticsProvider =
   final companies = results[2] as List<Company>;
   final equipment = results[3] as List<Equipment>;
 
-  final now = DateTime.now();
   final amcs = {for (final h in AmcHealth.values) h: 0};
   for (final c in companies) {
-    final h = AmcHealth.of(c, now);
-    if (h != null) amcs[h] = amcs[h]! + 1;
+    final h = AmcHealth.of(c);
+    amcs[h] = amcs[h]! + 1;
   }
   final byCondition = {for (final c in EquipmentCondition.values) c: 0};
   for (final e in equipment) {

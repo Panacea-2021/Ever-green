@@ -5,14 +5,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart' show mediaUrl;
 import '../../../../core/router/routes.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/task_provider.dart';
+import '../../../users/data/user_provider.dart' show usersListProvider;
 import '../../domain/models/task_item.dart';
 import '../widgets/task_timeline.dart';
 import '../widgets/task_action_button.dart';
 import '../widgets/task_action_handler.dart';
 import '../widgets/task_workflow.dart';
+import '../../../../web/widgets/web_header_actions.dart';
 
 /// Task details screen matching Figma design with:
 /// - Hero image header with title overlay
@@ -78,7 +81,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     // Use passed values or fallback to provider data
     final task = match.isNotEmpty ? match.first : null;
 
-    if (task == null && taskTitle == null && async.isLoading) {
+    if (task == null && async.isLoading) {
       return const Scaffold(
         backgroundColor: Colors.white,
         body: Center(child: CircularProgressIndicator(color: _green)),
@@ -108,15 +111,36 @@ class TaskDetailsScreen extends ConsumerWidget {
     final company = companyName ?? task?.companyName ?? '';
     final companyContact = task?.source?.company?.poc;
     final hasCompany = task?.source?.company != null;
+    final allUsers = ref.watch(usersListProvider).valueOrNull ?? const [];
+    User? userById(int? id) {
+      if (id == null) return null;
+      for (final u in allUsers) {
+        if (u.backendId == id) return u;
+      }
+      return null;
+    }
+    final clientUser = userById(task?.source?.client?.id);
+    final techUser = userById(task?.source?.technician?.id);
     final client = hasCompany
-        ? companyContact?.name ?? ''
-        : clientName ?? task?.clientName ?? '';
+        ? (companyContact?.name ?? '')
+        : (clientUser?.name ?? clientName ?? task?.clientName ?? '');
     final mob = hasCompany
-        ? companyContact?.phone ?? ''
-        : mobile ?? task?.clientPhone ?? '';
+        ? (companyContact?.phone ?? '')
+        : (clientUser?.phone ?? mobile ?? task?.clientPhone ?? '');
+    final raisedByName = task?.raisedByName ?? '';
+    final raisedByPhone = task?.raisedByPhone ?? '';
+    final acceptedByName = task?.acceptedByName;
+    final acceptedByPhone = task?.acceptedByPhone;
     final tech =
         technician ?? (task != null && task.hasAssignee ? task.assignee : '');
+    final resolvedTech = techUser?.name ?? tech;
     final techMob = technicianMobile ?? task?.technicianPhone ?? '';
+    final resolvedTechMob = techUser?.phone ?? techMob;
+    // Show "Accepted by" only when technician has actually accepted the task,
+    // otherwise show "Assigned to"
+    final isActuallyAccepted = task?.isAccepted ?? false;
+    final technicianLabel = isActuallyAccepted ? 'Accepted By' : 'Assigned To';
+    final acceptedBy = task != null && task.hasAssignee ? resolvedTech : null;
     final created = createdOn ?? _fmt(task?.createdAt);
     final sNo = serialNumber ?? serial;
     final desc = description ?? task?.description ?? '';
@@ -124,16 +148,59 @@ class TaskDetailsScreen extends ConsumerWidget {
 
     final user = ref.watch(currentUserProvider);
     final role = user?.role ?? UserRole.client;
-    final actions =
-        task == null ? const <TaskButton>[] : taskDetailButtonsFor(task, user);
-    final canEdit = taskMenuFor(role).contains(TaskMenuItem.edit);
+    // Access control: technicians may only open tasks they own or unassigned
+    // open tasks. Block direct navigation to other technicians' tasks.
+    if (task != null &&
+        role.isTechnicianLevel &&
+        !task.visibleToTechnician(user?.backendId ?? 0)) {
+      return Scaffold(
+        backgroundColor: Colors.white,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_outline, size: 48, color: Colors.grey),
+              const SizedBox(height: 12),
+              const Text('You do not have access to this task.'),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('Go back'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final actions = task == null
+        ? const <TaskButton>[]
+        : [
+            for (final b in taskDetailButtonsFor(task, user))
+              if (kIsWeb ||
+                  (b.action != TaskAction.unassign &&
+                      (b.action != TaskAction.delete ||
+                          role != UserRole.manager)))
+                b,
+          ];
+    final isClosed = task != null
+        ? (task.status == TaskStatus.closed ||
+            task.serviceStatus == ServiceStatus.closed ||
+            task.serviceStatus == ServiceStatus.completed)
+        : stat.toLowerCase() == 'closed';
+    final canEdit = taskMenuFor(role).contains(TaskMenuItem.edit) &&
+        (kIsWeb || !isClosed);
+
+    final editButton = canEdit
+        ? _buildBottomButtons(context, ref, task, title, loc, stat, company,
+            client, mob, tech, techMob, created, sNo, desc,)
+        : null;
 
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildHeroHeader(context, img),
-        if (task != null && task.attachments.length > 1)
-          _buildImageGallery(task.attachments),
+        if (task != null && task.attachments.isNotEmpty)
+          _buildViewImages(context, task.attachments),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Text(
@@ -171,57 +238,106 @@ class TaskDetailsScreen extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: kIsWeb ? 14 : 20),
         if (individual)
-          _buildContactCard(context, task!)
+          _buildContactCard(context, task!, resolvedTechMob, acceptedBy, technicianLabel: technicianLabel)
         else
-          _buildCompanyCard(company, client, mob),
-        const SizedBox(height: 20),
+          _buildCompanyCard(
+            company,
+            client,
+            mob,
+            techMobile: resolvedTechMob,
+            acceptedBy: acceptedBy,
+            technicianLabel: technicianLabel,
+            raisedBy: raisedByName.trim().isNotEmpty ? raisedByName.trim() : null,
+            imageUrl: mediaUrl(task?.source?.company?.imageUrl),
+          ),
+        const SizedBox(height: kIsWeb ? 14 : 20),
         _buildTaskDetailsCard(
           task?.ticketNo ?? '',
           task?.source?.issueTypeLabel ?? '',
-          tech,
-          techMob,
+          resolvedTech,
           created,
           individual ? null : sNo,
           desc,
           lastUpdated,
           task?.source?.equipment?.serviceType?.name,
+          equipmentImageUrl: task?.source?.equipment?.imageUrl,
+          priority: task?.priority.label,
         ),
         if (task != null && actions.isNotEmpty) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: kIsWeb ? 14 : 20),
           _buildActionsCard(context, ref, task, actions),
         ],
+        if (task != null && task.isDeleted) ...[
+          SizedBox(height: kIsWeb ? 14 : 20),
+          _buildDeletionInfoCard(task),
+        ],
         if (task != null && task.taskId > 0) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: kIsWeb ? 14 : 20),
           TaskTimelineCard(taskId: task.taskId),
         ],
         const SizedBox(height: 24),
       ],
     );
-    final editButton = canEdit
-        ? _buildBottomButtons(context, ref, task, title, loc, stat, company,
-            client, mob, tech, techMob, created, sNo, desc,)
-        : null;
+
+    // On web, register the Edit action in the module header so there is a
+    // single "Task Details" heading (the frame's) with the Edit button on the
+    // right, instead of a duplicate heading inside the page.
+    if (kIsWeb && canEdit && task != null) {
+      void editTask() {
+        if (task.isIndividual) {
+          showEditTaskSheet(context, task);
+          return;
+        }
+        context.push(
+          '${Routes.addTask}/edit',
+          extra: {
+            'isEdit': true,
+            'companyName': company,
+            'editTask': {
+              'taskId': taskId,
+              'taskTitle': title,
+              'location': loc,
+              'status': stat,
+              'companyName': company,
+              'clientName': client,
+              'mobile': mob,
+              'technician': tech,
+              'technicianMobile': techMob,
+              'createdOn': created,
+              'serialNumber': sNo,
+              'description': desc,
+            },
+          },
+        );
+      }
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        if (ModalRoute.of(context)?.isCurrent != true) return;
+        ref.read(webHeaderActionsProvider).setActions([
+          WebHeaderAction(
+            label: 'Edit',
+            icon: Icons.edit,
+            isPrimary: true,
+            onPressed: editTask,
+          ),
+        ]);
+      });
+    }
 
     return Scaffold(
-      backgroundColor: kIsWeb ? const Color(0xFFF3F7F3) : Colors.white,
+      backgroundColor: kIsWeb ? const Color(0xFFF3F7F3) : const Color(0xFFF5F8F5),
       body: kIsWeb
-          ? Column(
-              children: [
-                if (editButton != null) editButton,
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1040),
-                        child: details,
-                      ),
-                    ),
-                  ),
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1040),
+                  child: details,
                 ),
-              ],
+              ),
             )
           : Column(
               children: [
@@ -240,12 +356,16 @@ class TaskDetailsScreen extends ConsumerWidget {
       ),
     );
     return SizedBox(
-      height: 344,
+      height: kIsWeb ? 200 : 220,
       child: Stack(
         children: [
           // Hero Image
           Positioned.fill(
-            child: taskImage(img, fallback: fallback),
+            child: taskImage(
+              img,
+              fit: kIsWeb ? BoxFit.contain : BoxFit.cover,
+              fallback: fallback,
+            ),
           ),
 
           // Gradient overlay for text readability
@@ -254,39 +374,112 @@ class TaskDetailsScreen extends ConsumerWidget {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
-                  end: Alignment.center,
+                  end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withValues(alpha: 0.3),
+                    Colors.black.withValues(alpha: 0.45),
                     Colors.transparent,
+                    Colors.black.withValues(alpha: 0.25),
                   ],
                 ),
               ),
             ),
           ),
 
-          // Back button and title
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => context.pop(),
-                    child: const Icon(Icons.arrow_back,
-                        color: Colors.white, size: 24,),
-                  ),
-                  const SizedBox(width: 12),
-                  const Text(
-                    'Task Details',
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                      letterSpacing: -0.6,
+          if (!kIsWeb)
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    Material(
+                      color: Colors.black.withValues(alpha: 0.32),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => Navigator.of(context).maybePop(),
+                        child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(
+                            Icons.arrow_back_ios_new_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      AppLocalizations.of(context)?.taskDetails ??
+                          'Task Details',
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 19,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildViewImages(BuildContext context, List<String> images) {
+    final label = images.length == 1
+        ? 'View image'
+        : 'View images (${images.length})';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton.icon(
+            onPressed: () => _openTaskImages(context, images),
+            style: TextButton.styleFrom(
+              foregroundColor: _green,
+              backgroundColor: _lightGreenBg,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(Icons.photo_library_outlined, size: 18),
+            label: Text(
+              label,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 72,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: images.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) => GestureDetector(
+                onTap: () => _openTaskImages(context, images, initial: index),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    mediaUrl(images[index]),
+                    width: 96,
+                    height: 72,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      width: 96,
+                      color: const Color(0xFFE4ECE5),
+                      child: const Icon(Icons.broken_image_outlined),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -295,29 +488,11 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildImageGallery(List<String> images) {
-    return SizedBox(
-      height: 116,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        scrollDirection: Axis.horizontal,
-        itemCount: images.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, index) => ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.network(
-            mediaUrl(images[index]),
-            width: 120,
-            height: 92,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Container(
-              width: 120,
-              color: Colors.black12,
-              child: const Icon(Icons.broken_image_outlined),
-            ),
-          ),
-        ),
-      ),
+  void _openTaskImages(BuildContext context, List<String> images, {int initial = 0}) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (context) => _TaskImageViewer(images: images, initial: initial),
     );
   }
 
@@ -352,8 +527,89 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildCompanyCard(String company, String client, String mobile) {
+  Widget _buildCompanyCard(String company, String client, String mobile,
+      {String? imageUrl, String techMobile = '', String? acceptedBy, String technicianLabel = 'Accepted By', String? raisedBy,}) {
+    if (!kIsWeb) {
+      final raisedByValue =
+          (raisedBy != null && raisedBy.isNotEmpty) ? raisedBy : client;
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(horizontal: 11),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE4ECE5)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: _greenTitle.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: (imageUrl != null && imageUrl.isNotEmpty)
+                      ? Image.network(
+                          imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Icon(
+                            Icons.business,
+                            color: _greenTitle,
+                            size: 22,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.business,
+                          color: _greenTitle,
+                          size: 22,
+                        ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Company Information',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: _greenTitle,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Divider(height: 1, color: Color(0xFFE8EEE9)),
+            const SizedBox(height: 8),
+            _mobileDetailRow('Name', company.isEmpty ? '-' : company),
+            _mobileDetailRow('Mobile', mobile.isEmpty ? '-' : mobile),
+            if (raisedByValue.isNotEmpty)
+              _mobileDetailRow('Raised By', raisedByValue),
+            if (acceptedBy != null && acceptedBy.isNotEmpty)
+              _mobileDetailRow(technicianLabel, acceptedBy),
+            if (techMobile.isNotEmpty)
+              _mobileDetailRow('Engineer Mobile', techMobile),
+          ],
+        ),
+      );
+    }
+
     return Container(
+      width: kIsWeb ? null : double.infinity,
       margin: const EdgeInsets.symmetric(horizontal: 11),
       padding: const EdgeInsets.fromLTRB(15, 18, 15, 20),
       decoration: BoxDecoration(
@@ -369,7 +625,7 @@ class TaskDetailsScreen extends ConsumerWidget {
       ),
       child: Column(
         children: [
-          // Icon
+          // Icon / image
           Container(
             width: 51,
             height: 51,
@@ -377,7 +633,15 @@ class TaskDetailsScreen extends ConsumerWidget {
               color: _greenTitle.withValues(alpha: 0.1),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.business, color: _greenTitle, size: 26),
+            clipBehavior: Clip.antiAlias,
+            child: (imageUrl != null && imageUrl.isNotEmpty)
+                ? Image.network(
+                    imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.business, color: _greenTitle, size: 26),
+                  )
+                : const Icon(Icons.business, color: _greenTitle, size: 26),
           ),
           const SizedBox(height: 14),
 
@@ -394,24 +658,17 @@ class TaskDetailsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
 
-          // Name
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField('Name', company.isEmpty ? '-' : company),
-          ),
-          const SizedBox(height: 14),
-
-          // Client
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField('Raised By', client.isEmpty ? '-' : client),
-          ),
-          const SizedBox(height: 14),
-
-          // Mobile
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField('Mobile', mobile.isEmpty ? '-' : mobile),
+          // Name / Mobile on the left; Raised By, then Assigned To/Accepted By
+          // + Mobile on the right.
+          _buildContactRow(
+            left: [
+              _infoField('Name', company.isEmpty ? '-' : company),
+              _infoField('Mobile', mobile.isEmpty ? '-' : mobile),
+            ],
+            raisedBy: raisedBy ?? (client.isEmpty ? '' : client),
+            acceptedBy: acceptedBy,
+            techMobile: techMobile,
+            technicianLabel: technicianLabel,
           ),
         ],
       ),
@@ -420,8 +677,156 @@ class TaskDetailsScreen extends ConsumerWidget {
 
   /// Individual tickets: the person, a tap-to-copy mobile number and the
   /// address, in place of the company / equipment details.
-  Widget _buildContactCard(BuildContext context, TaskItem task) {
+  Widget _buildContactCard(
+      BuildContext context, TaskItem task, String techMobile, String? acceptedBy, {String technicianLabel = 'Accepted By',}) {
     final phone = task.contactPhone;
+    if (!kIsWeb) {
+      final raisedByValue = (task.raisedByName ?? '').trim().isNotEmpty
+          ? task.raisedByName!.trim()
+          : (task.clientName.isNotEmpty
+              ? task.clientName
+              : (task.contactName.isNotEmpty
+                  ? task.contactName
+                  : 'Not Available'));
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(horizontal: 11),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE4ECE5)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: _greenTitle.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.person_outline,
+                    color: _greenTitle,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Contact Information',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: _greenTitle,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Divider(height: 1, color: Color(0xFFE8EEE9)),
+            const SizedBox(height: 8),
+            _mobileDetailRow(
+              'Name',
+              task.contactName.isEmpty ? '-' : task.contactName,
+            ),
+            phone.isEmpty
+                ? _mobileDetailRow('Mobile', '-')
+                : Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 126,
+                          child: Text(
+                            'Mobile',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black.withValues(alpha: 0.48),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () async {
+                                final messenger =
+                                    ScaffoldMessenger.of(context);
+                                await Clipboard.setData(
+                                  ClipboardData(text: phone),
+                                );
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Mobile number copied'),
+                                    backgroundColor: _green,
+                                  ),
+                                );
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 2,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        phone,
+                                        textAlign: TextAlign.right,
+                                        style: const TextStyle(
+                                          fontFamily: 'Montserrat',
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: _green,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    const Icon(
+                                      Icons.copy_rounded,
+                                      size: 15,
+                                      color: _green,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            _mobileDetailRow('Raised By', raisedByValue),
+            if (acceptedBy != null && acceptedBy.isNotEmpty)
+              _mobileDetailRow(technicianLabel, acceptedBy),
+            if (techMobile.isNotEmpty)
+              _mobileDetailRow('Engineer Mobile', techMobile),
+          ],
+        ),
+      );
+    }
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
       padding: const EdgeInsets.fromLTRB(15, 18, 15, 20),
@@ -460,49 +865,199 @@ class TaskDetailsScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 24),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField(
-              'Name',
-              task.contactName.isEmpty ? '-' : task.contactName,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: phone.isEmpty
-                ? _infoField('Mobile', '-')
-                : InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      await Clipboard.setData(ClipboardData(text: phone));
-                      messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text('Mobile number copied'),
-                          backgroundColor: _green,
-                        ),
-                      );
-                    },
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                            child: _infoField('Mobile', phone, link: true),),
-                        const SizedBox(width: 6),
-                        const Icon(Icons.copy_rounded, size: 16, color: _green),
-                      ],
+          // Contact details on the left, Accepted By + Mobile on the right.
+          _buildContactRow(
+            left: [
+              _infoField(
+                'Name',
+                task.contactName.isEmpty ? '-' : task.contactName,
+              ),
+              phone.isEmpty
+                  ? _infoField('Mobile', '-')
+                  : InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        await Clipboard.setData(ClipboardData(text: phone));
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text('Mobile number copied'),
+                            backgroundColor: _green,
+                          ),
+                        );
+                      },
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                              child: _infoField('Mobile', phone, link: true),),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.copy_rounded, size: 16, color: _green),
+                        ],
+                      ),
                     ),
-                  ),
+            ],
+            raisedBy: (task.raisedByName ?? '').trim().isNotEmpty
+                ? task.raisedByName!.trim()
+                : (task.clientName.isNotEmpty
+                    ? task.clientName
+                    : (task.contactName.isNotEmpty
+                        ? task.contactName
+                        : 'Not Available')),
+            acceptedBy: acceptedBy,
+            techMobile: techMobile,
+            technicianLabel: technicianLabel,
           ),
+        ],
+      ),
+    );
+  }
+
+  /// Lays out the top card fields: the contact details on the left and
+  /// Accepted By + Mobile stacked on the right. On narrow screens the right
+  /// side wraps below the left content instead of overflowing.
+  Widget _buildContactRow({
+    required List<Widget> left,
+    required String techMobile,
+    String? acceptedBy,
+    String technicianLabel = 'Accepted By',
+    String? raisedBy,
+  }) {
+    final leftColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < left.length; i++) ...[
+          if (i > 0) const SizedBox(height: 14),
+          left[i],
+        ],
+      ],
+    );
+    final rightColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Who raised the ticket, shown above Assigned To / Accepted By.
+        if (raisedBy != null) ...[
+          _infoField('Raised By', raisedBy.isEmpty ? '-' : raisedBy),
           const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _infoField(
-              'Address',
-              task.address.isEmpty ? '-' : task.address,
-            ),
+        ],
+        _infoField(
+          technicianLabel,
+          (acceptedBy == null || acceptedBy.isEmpty) ? '-' : acceptedBy,
+        ),
+        const SizedBox(height: 14),
+        _infoField('Mobile', techMobile.isEmpty ? '-' : techMobile),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 420) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              leftColumn,
+              const SizedBox(height: 14),
+              rightColumn,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 2, child: leftColumn),
+            const SizedBox(width: 16),
+            Expanded(flex: 1, child: rightColumn),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildDeletionInfoCard(TaskItem task) {
+    final deletedBy = task.source?.deletedByName ?? 'Unknown';
+    final deletedAt = task.source?.deletedAt;
+    final reason = task.source?.deleteReason;
+    String fmt(DateTime? d) {
+      if (d == null) return 'Not Available';
+      final l = d.toLocal();
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${two(l.day)}-${two(l.month)}-${l.year} '
+          '${two(l.hour)}:${two(l.minute)}';
+    }
+
+    Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 140,
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF4B5A50),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  value,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 12.5,
+                    color: Color(0xFF14201A),
+                  ),
+                ),
+              ),
+            ],
           ),
+        );
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8E3)),
+        boxShadow: const [
+          BoxShadow(color: Color(0x0F000000), blurRadius: 12, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD32F2F).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.delete_outline, color: Color(0xFFD32F2F), size: 22),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Deletion Information',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF14201A),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          row('Deleted By', deletedBy),
+          row('Deleted Date & Time', fmt(deletedAt)),
+          row('Deletion Reason',
+              (reason == null || reason.trim().isEmpty) ? 'Not Available' : reason),
         ],
       ),
     );
@@ -512,13 +1067,14 @@ class TaskDetailsScreen extends ConsumerWidget {
     String ticketNo,
     String issueType,
     String technician,
-    String techMobile,
     String createdOn,
     String? serialNo,
     String description,
     String lastUpdated,
-    String? serviceType,
-  ) {
+    String? serviceType, {
+    String? equipmentImageUrl,
+    String? priority,
+  }) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
       decoration: BoxDecoration(
@@ -532,137 +1088,333 @@ class TaskDetailsScreen extends ConsumerWidget {
           ),
         ],
       ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(15, 20, 15, 0),
-            child: Column(
+      child: kIsWeb
+          ? SelectionArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(15, 20, 15, 0),
+                    child: Column(
+                      children: [
+                        // Icon / image
+                        Container(
+                          width: 47,
+                          height: 47,
+                          decoration: BoxDecoration(
+                            color: _blueTitle.withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: (equipmentImageUrl != null &&
+                                  equipmentImageUrl.isNotEmpty)
+                              ? Image.network(
+                                  equipmentImageUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.build_outlined,
+                                    color: _blueTitle,
+                                    size: 24,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.build_outlined,
+                                  color: _blueTitle,
+                                  size: 24,
+                                ),
+                        ),
+                        const SizedBox(height: 12),
+                        const SizedBox(height: 24),
+
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Ticket ID',
+                            ticketNo.isEmpty ? '-' : ticketNo,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Issue Type',
+                            issueType.isEmpty ? '-' : issueType,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        if (priority != null && priority.isNotEmpty) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Priority', priority),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+
+                        if (serviceType != null) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Service Type', serviceType),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+
+                        // Technician
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Service Engineer',
+                            technician.isEmpty ? '-' : technician,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Created on
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Created on',
+                            createdOn.isEmpty ? '-' : createdOn,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        if (serialNo != null) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField(
+                              'Equipment S.No',
+                              serialNo.isEmpty ? '-' : serialNo,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+
+                        // Description
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _infoField(
+                            'Description',
+                            description.isEmpty ? '-' : description,
+                          ),
+                        ),
+                        const SizedBox(height: kIsWeb ? 14 : 20),
+                      ],
+                    ),
+                  ),
+
+                  // Last Updated Footer
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 15,
+                      vertical: 16,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: _lightGreenBg,
+                      borderRadius: BorderRadius.only(
+                        bottomLeft: Radius.circular(16),
+                        bottomRight: Radius.circular(16),
+                      ),
+                    ),
+                    child: Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.45,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: 'Last Updated on : ',
+                            style: TextStyle(
+                              color: Colors.black.withValues(alpha: 0.4),
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                          TextSpan(
+                            text: lastUpdated.isEmpty ? '-' : lastUpdated,
+                            style: const TextStyle(color: Colors.black),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Column(
               children: [
-                // Icon
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(15, 20, 15, 0),
+                  child: Column(
+                    children: [
+                      // Icon / image
+                      Container(
+                        width: 47,
+                        height: 47,
+                        decoration: BoxDecoration(
+                          color: _blueTitle.withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: (equipmentImageUrl != null &&
+                                equipmentImageUrl.isNotEmpty)
+                            ? Image.network(
+                                equipmentImageUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.build_outlined,
+                                  color: _blueTitle,
+                                  size: 24,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.build_outlined,
+                                color: _blueTitle,
+                                size: 24,
+                              ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Divider(height: 1, color: Color(0xFFE8EEE9)),
+                      const SizedBox(height: 10),
+
+                      _mobileDetailRow(
+                        'Ticket ID',
+                        ticketNo.isEmpty ? '-' : ticketNo,
+                      ),
+                      _mobileDetailRow(
+                        'Issue Type',
+                        issueType.isEmpty ? '-' : issueType,
+                      ),
+                      if (priority != null && priority.isNotEmpty)
+                        _mobileDetailRow('Priority', priority),
+                      if (serviceType != null)
+                        _mobileDetailRow('Service Type', serviceType),
+                      _mobileDetailRow(
+                        'Service Engineer',
+                        technician.isEmpty ? '-' : technician,
+                      ),
+                      _mobileDetailRow(
+                        'Created On',
+                        createdOn.isEmpty ? '-' : createdOn,
+                      ),
+                      if (serialNo != null)
+                        _mobileDetailRow(
+                          'Equipment S.No',
+                          serialNo.isEmpty ? '-' : serialNo,
+                        ),
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF7FAF7),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE4ECE5)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Description',
+                              style: TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.black.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              description.isEmpty ? '-' : description,
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 13.5,
+                                height: 1.45,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.black87,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                  ),
+                ),
+
+                // Last Updated Footer
                 Container(
-                  width: 47,
-                  height: 47,
-                  decoration: BoxDecoration(
-                    color: _blueTitle.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 12,
                   ),
-                  child: const Icon(Icons.build_outlined,
-                      color: _blueTitle, size: 24,),
-                ),
-                const SizedBox(height: 12),
-
-                // Title
-                const Text(
-                  'Task Details',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: _blueTitle,
-                    letterSpacing: -0.54,
+                  decoration: const BoxDecoration(
+                    color: _lightGreenBg,
+                    borderRadius: BorderRadius.only(
+                      bottomLeft: Radius.circular(16),
+                      bottomRight: Radius.circular(16),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 24),
-
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Ticket ID', ticketNo.isEmpty ? '-' : ticketNo,),
-                ),
-                const SizedBox(height: 12),
-
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Issue Type', issueType.isEmpty ? '-' : issueType,),
-                ),
-                const SizedBox(height: 12),
-
-                if (serviceType != null) ...[
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _infoField('Service Type', serviceType),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-
-                // Technician
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                    'Service Engineer',
-                    technician.isEmpty ? '-' : technician,
+                  child: RichText(
+                    text: TextSpan(
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: 'Last Updated on: ',
+                          style: TextStyle(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                        TextSpan(
+                          text: lastUpdated.isEmpty ? '-' : lastUpdated,
+                          style: const TextStyle(color: Colors.black87),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 12),
-
-                // Mobile
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Mobile', techMobile.isEmpty ? '-' : techMobile,),
-                ),
-                const SizedBox(height: 12),
-
-                // Created on
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Created on', createdOn.isEmpty ? '-' : createdOn,),
-                ),
-                const SizedBox(height: 12),
-
-                if (serialNo != null) ...[
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _infoField(
-                        'Equipment S.No', serialNo.isEmpty ? '-' : serialNo,),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-
-                // Description
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _infoField(
-                      'Description', description.isEmpty ? '-' : description,),
-                ),
-                const SizedBox(height: 20),
               ],
             ),
-          ),
+    );
+  }
 
-          // Last Updated Footer
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 16),
-            decoration: const BoxDecoration(
-              color: _lightGreenBg,
-              borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
+  Widget _mobileDetailRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 126,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Colors.black.withValues(alpha: 0.48),
               ),
             ),
-            child: RichText(
-              text: TextSpan(
-                style: const TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.45,
-                ),
-                children: [
-                  TextSpan(
-                    text: 'Last Updated on : ',
-                    style: TextStyle(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        fontStyle: FontStyle.italic,),
-                  ),
-                  TextSpan(
-                    text: lastUpdated.isEmpty ? '-' : lastUpdated,
-                    style: const TextStyle(color: Colors.black),
-                  ),
-                ],
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.black87,
               ),
             ),
           ),
@@ -751,24 +1503,102 @@ class TaskDetailsScreen extends ConsumerWidget {
       };
 
   Widget _infoField(String label, String value, {bool link = false}) {
-    return RichText(
-      text: TextSpan(
-        style: const TextStyle(
-          fontFamily: 'Montserrat',
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.45,
+    final span = TextSpan(
+      style: const TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.45,
+      ),
+      children: [
+        TextSpan(
+          text: '$label : ',
+          style: TextStyle(color: Colors.black.withValues(alpha: 0.4)),
         ),
-        children: [
-          TextSpan(
-            text: '$label : ',
-            style: TextStyle(color: Colors.black.withValues(alpha: 0.4)),
+        TextSpan(
+          text: value,
+          style: TextStyle(color: link ? _green : Colors.black),
+        ),
+      ],
+    );
+    return kIsWeb ? Text.rich(span) : RichText(text: span);
+  }
+
+  Widget _webEditButton(
+    BuildContext context,
+    WidgetRef ref,
+    TaskItem? task,
+    String title,
+    String loc,
+    String stat,
+    String company,
+    String client,
+    String mob,
+    String tech,
+    String techMob,
+    String created,
+    String sNo,
+    String desc,
+  ) {
+    void editTask() {
+      if (task != null && task.isIndividual) {
+        showEditTaskSheet(context, task);
+        return;
+      }
+      context.push(
+        '${Routes.addTask}/edit',
+        extra: {
+          'isEdit': true,
+          'companyName': company,
+          'editTask': {
+            'taskId': taskId,
+            'taskTitle': title,
+            'location': loc,
+            'status': stat,
+            'companyName': company,
+            'clientName': client,
+            'mobile': mob,
+            'technician': tech,
+            'technicianMobile': techMob,
+            'createdOn': created,
+            'serialNumber': sNo,
+            'description': desc,
+          },
+        },
+      );
+    }
+
+    return Material(
+      color: _green,
+      borderRadius: BorderRadius.circular(12),
+      elevation: 2,
+      shadowColor: _green.withValues(alpha: 0.4),
+      child: InkWell(
+        onTap: editTask,
+        borderRadius: BorderRadius.circular(12),
+        hoverColor: Colors.white.withValues(alpha: 0.12),
+        splashColor: Colors.white.withValues(alpha: 0.2),
+        child: Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.edit_outlined, color: Colors.white, size: 18),
+              SizedBox(width: 8),
+              Text(
+                'Edit',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ],
           ),
-          TextSpan(
-            text: value,
-            style: TextStyle(color: link ? _green : Colors.black),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -817,33 +1647,35 @@ class TaskDetailsScreen extends ConsumerWidget {
       );
     }
 
-    final button = GestureDetector(
-      onTap: editTask,
-      child: Container(
-        height: 46,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(32),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [_green, Color.lerp(_green, Colors.black, 0.12)!],
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: _green.withValues(alpha: 0.3),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: const Text(
-          'Edit',
-          style: TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-            color: Colors.white,
+    final button = Material(
+      color: _green,
+      borderRadius: BorderRadius.circular(12),
+      elevation: 2,
+      shadowColor: _green.withValues(alpha: 0.4),
+      child: InkWell(
+        onTap: editTask,
+        borderRadius: BorderRadius.circular(12),
+        hoverColor: Colors.white.withValues(alpha: 0.12),
+        splashColor: Colors.white.withValues(alpha: 0.2),
+        child: Container(
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.edit_outlined, color: Colors.white, size: 18),
+              SizedBox(width: 8),
+              Text(
+                'Edit',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -895,6 +1727,94 @@ class TaskDetailsScreen extends ConsumerWidget {
         child: Row(
           children: [
             Expanded(child: button),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-size viewer for the photos attached when a task was created.
+class _TaskImageViewer extends StatefulWidget {
+  final List<String> images;
+  final int initial;
+
+  const _TaskImageViewer({required this.images, this.initial = 0});
+
+  @override
+  State<_TaskImageViewer> createState() => _TaskImageViewerState();
+}
+
+class _TaskImageViewerState extends State<_TaskImageViewer> {
+  late final PageController _page;
+  late int _index;
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.initial.clamp(0, widget.images.length - 1);
+    _page = PageController(initialPage: _index);
+  }
+
+  @override
+  void dispose() {
+    _page.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: kIsWeb ? 48 : 12,
+        vertical: kIsWeb ? 32 : 16,
+      ),
+      child: SizedBox(
+        width: kIsWeb ? 860 : size.width,
+        height: kIsWeb ? size.height * 0.82 : size.height * 0.88,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Text(
+                  '${_index + 1} of ${widget.images.length}',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close, color: Colors.white),
+                  tooltip: 'Close',
+                ),
+              ],
+            ),
+            Expanded(
+              child: PageView.builder(
+                controller: _page,
+                itemCount: widget.images.length,
+                onPageChanged: (i) => setState(() => _index = i),
+                itemBuilder: (context, index) => InteractiveViewer(
+                  child: Center(
+                    child: Image.network(
+                      mediaUrl(widget.images[index]),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.white70,
+                        size: 48,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),

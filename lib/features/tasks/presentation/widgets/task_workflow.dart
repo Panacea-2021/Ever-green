@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -29,12 +30,14 @@ enum TaskAction {
   priority('Priority', Icons.flag_outlined),
   status('Status', Icons.sync_alt_rounded),
   escalate('Escalate', Icons.trending_up_rounded),
+  deescalate('De-escalate', Icons.trending_down_rounded),
   accept('Accept', Icons.task_alt_rounded),
   addScreenshot('Add Screenshot', Icons.add_a_photo_outlined),
   complete('Complete Work', Icons.done_all_rounded),
   hold('Hold', Icons.pause_rounded),
   startWork('Start Work', Icons.play_arrow_rounded),
   rate('Confirm & Rate', Icons.star_rounded),
+  confirmWork('Confirm Work', Icons.verified_outlined),
   markCompleted('Mark Completed', Icons.done_rounded),
   closeTask('Close Task', Icons.lock_outline_rounded),
   delete('Delete', Icons.delete_outline);
@@ -74,6 +77,12 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
 
   add(TaskAction.serviceReport, TaskButtonKind.filled);
 
+  // Deleted tasks are read-only: no assignment, priority, escalation,
+  // completion, status change or close actions.
+  if (t.isDeleted) {
+    return buttons;
+  }
+
   if ((isManagerial || role == UserRole.seniorTechnician) &&
       !t.isClosed &&
       t.approval == ApprovalState.requested) {
@@ -81,63 +90,119 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
     add(TaskAction.reject, TaskButtonKind.danger);
   }
 
-  if (isSuperAdmin || (isManagerial && !t.isClosed)) {
-    if (t.hasAssignee) {
-      add(TaskAction.reassign);
-      add(TaskAction.unassign);
-    } else {
-      add(TaskAction.assign, TaskButtonKind.filled);
+  if (isSuperAdmin || isManagerial) {
+    if (!t.isClosed) {
+      if (t.hasAssignee) {
+        add(TaskAction.reassign);
+      } else {
+        add(TaskAction.assign, TaskButtonKind.filled);
+      }
     }
+    // Priority and Change Status are hidden for closed tickets (all roles).
+    if (!t.isClosed) {
+      add(TaskAction.priority);
+      add(TaskAction.status);
+    }
+    if (!t.escalated && !t.isClosed) {
+      add(TaskAction.escalate, TaskButtonKind.danger);
+    }
+    if (t.escalated && !t.isClosed) {
+      add(TaskAction.deescalate, TaskButtonKind.danger);
+    }
+  }
+
+  // Client Admin and POC can also set priority on non-closed tasks.
+  if ((role == UserRole.clientAdmin || role == UserRole.client) &&
+      !t.isClosed) {
     add(TaskAction.priority);
-    add(TaskAction.status);
-    if (!t.escalated && t.isOverdue() && !t.isClosed) {
+  }
+
+  // Technicians: claim open unassigned tickets, or progress their own.
+  if (role.isTechnicianLevel && !t.isClosed) {
+    if (t.isUnassigned && t.status == TaskStatus.open) {
+      add(TaskAction.accept, TaskButtonKind.filled);
+    } else if (isMine) {
+      if (t.isAwaitingAcceptance) {
+        add(TaskAction.accept, TaskButtonKind.filled);
+      } else if (t.status == TaskStatus.inProgress) {
+        add(TaskAction.addScreenshot);
+        add(TaskAction.complete, TaskButtonKind.filled);
+        add(TaskAction.hold);
+      } else {
+        add(TaskAction.startWork, TaskButtonKind.filled);
+        if (t.status != TaskStatus.hold) add(TaskAction.hold);
+      }
+    }
+    if (!t.escalated &&
+        (isMine || (t.isUnassigned && t.status == TaskStatus.open))) {
       add(TaskAction.escalate, TaskButtonKind.danger);
     }
   }
 
-  if (role == UserRole.seniorTechnician && !t.isClosed) {
-    add(t.hasAssignee ? TaskAction.reassign : TaskAction.assign);
-  }
-
-  // The backend only lets the assigned technician progress a ticket.
-  if (role.isTechnicianLevel && !t.isClosed && isMine) {
-    if (t.isAwaitingAcceptance) {
-      add(TaskAction.accept, TaskButtonKind.filled);
-    } else if (t.status == TaskStatus.inProgress) {
-      add(TaskAction.addScreenshot);
-      add(TaskAction.complete, TaskButtonKind.filled);
-      add(TaskAction.hold);
-    } else {
-      add(TaskAction.startWork, TaskButtonKind.filled);
-      if (t.status != TaskStatus.hold) add(TaskAction.hold);
-    }
-  }
-
-  final rates = role.isClientSide &&
+  final isOwnClientTask =
+      t.clientId != null && t.clientId == user?.backendId;
+  final rates = (role == UserRole.clientAdmin ||
+          (role == UserRole.client && isOwnClientTask)) &&
       t.approval == ApprovalState.completed &&
       t.rating == null;
   if (rates) add(TaskAction.rate, TaskButtonKind.filled);
 
-  if (canFinishTask(t, role)) {
+  // "Confirm Work" action for Super Admin, Manager, Client Admin, or the POC
+  // who created the task (own company only) when task is in "completed" state.
+  // Mobile: Confirm & Rate already confirms, so Confirm Work is hidden there.
+  final hideConfirmWork = !kIsWeb && rates;
+  if (!hideConfirmWork && canConfirmWork(t, role, userId: user?.backendId)) {
+    add(TaskAction.confirmWork, TaskButtonKind.filled);
+  }
+
+  if (canFinishTask(t, role, userId: user?.backendId)) {
     if (t.serviceStatus != ServiceStatus.completed) {
       add(TaskAction.markCompleted);
     }
-    // Confirm & Rate already closes the ticket for client-side roles.
-    if (!rates) add(TaskAction.closeTask, TaskButtonKind.filled);
+    // Mobile: Mark Completed already stores Completed, so Close Task is hidden.
+    // Website keeps it.
+    if (kIsWeb &&
+        !rates &&
+        !canConfirmWork(t, role, userId: user?.backendId)) {
+      add(TaskAction.closeTask, TaskButtonKind.filled);
+    }
   }
 
   return buttons;
 }
 
-/// Super Admin, Manager, POC and Client Admin may mark a ticket completed or
-/// close it once an engineer is assigned (the backend limits client-side
-/// roles to their own company).
-bool canFinishTask(TaskItem t, UserRole role) =>
-    (role == UserRole.superAdmin ||
-        role == UserRole.manager ||
-        role.isClientSide) &&
-    t.hasAssignee &&
-    t.serviceStatus != ServiceStatus.closed;
+/// Super Admin, Manager, Client Admin, or the POC who created the task can
+/// confirm work when a task is in the "completed" state (work done by
+/// technician, awaiting confirmation). Moves the task from completed -> closed.
+bool canConfirmWork(TaskItem t, UserRole role, {int? userId}) {
+  // Only available when task is in "completed" state (work done, awaiting confirmation)
+  if (t.serviceStatus != ServiceStatus.completed) return false;
+  if (role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin) {
+    return true;
+  }
+  if (role == UserRole.client) {
+    return userId != null && t.clientId != null && t.clientId == userId;
+  }
+  return false;
+}
+
+/// Super Admin, Manager, Client Admin, and the POC who created the task may
+/// mark a ticket completed or close it once an engineer is assigned (the
+/// backend also limits client-side roles to their own company).
+bool canFinishTask(TaskItem t, UserRole role, {int? userId}) {
+  if (!t.hasAssignee || t.serviceStatus == ServiceStatus.closed) return false;
+  if (role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin) {
+    return true;
+  }
+  if (role == UserRole.client) {
+    return userId != null && t.clientId != null && t.clientId == userId;
+  }
+  return false;
+}
 
 /// Asks to confirm marking [t] completed ([closing] false) or closing it,
 /// with an optional note for the timeline. Null when cancelled.
@@ -145,18 +210,24 @@ Future<String?> askTaskFinishNote(
   BuildContext context,
   TaskItem t, {
   required bool closing,
+  bool requireNote = false,
 }) {
   return showDialog<String>(
     context: context,
-    builder: (_) => _FinishTaskDialog(task: t, closing: closing),
+    builder: (_) => _FinishTaskDialog(task: t, closing: closing, requireNote: requireNote),
   );
 }
 
 class _FinishTaskDialog extends StatefulWidget {
-  const _FinishTaskDialog({required this.task, required this.closing});
+  const _FinishTaskDialog({
+    required this.task,
+    required this.closing,
+    this.requireNote = false,
+  });
 
   final TaskItem task;
   final bool closing;
+  final bool requireNote;
 
   @override
   State<_FinishTaskDialog> createState() => _FinishTaskDialogState();
@@ -202,8 +273,9 @@ class _FinishTaskDialogState extends State<_FinishTaskDialog> {
             maxLines: 3,
             maxLength: 300,
             textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: 'Note (optional)',
+              labelText: widget.requireNote ? 'Note (required)' : 'Note (optional)',
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -217,7 +289,9 @@ class _FinishTaskDialogState extends State<_FinishTaskDialog> {
           TaskDialogButton.cancel(onPressed: () => Navigator.pop(context)),
           TaskDialogButton(
             label: verb,
-            onPressed: () => Navigator.pop(context, _note.text.trim()),
+            onPressed: (widget.requireNote && _note.text.trim().isEmpty)
+                ? null
+                : () => Navigator.pop(context, _note.text.trim()),
           ),
         ]),
       ],
@@ -232,9 +306,8 @@ List<TaskAction> taskActionsFor(TaskItem t, User? user) =>
 /// Which overflow-menu items apply to [role].
 List<TaskMenuItem> taskMenuFor(UserRole role) {
   final isManagerial = role == UserRole.superAdmin || role == UserRole.manager;
-  final canAssign = isManagerial || role == UserRole.seniorTechnician;
   return [
-    if (canAssign) TaskMenuItem.assign,
+    if (isManagerial) TaskMenuItem.assign,
     if (isManagerial) TaskMenuItem.status,
     if (isManagerial) TaskMenuItem.edit,
     if (isManagerial) TaskMenuItem.delete,
@@ -247,7 +320,9 @@ List<TaskButton> taskDetailButtonsFor(TaskItem t, User? user) {
   final role = user?.role ?? UserRole.client;
   return [
     ...taskButtonsFor(t, user),
-    if (taskMenuFor(role).contains(TaskMenuItem.delete) && canDeleteTask(t))
+    if (taskMenuFor(role).contains(TaskMenuItem.delete) &&
+        canDeleteTask(t) &&
+        !t.isDeleted)
       const TaskButton(TaskAction.delete, TaskButtonKind.danger),
   ];
 }
@@ -260,19 +335,21 @@ bool canDeleteTask(TaskItem t) => t.serviceStatus == ServiceStatus.open;
 List<TaskAction> taskDetailActionsFor(TaskItem t, User? user) =>
     [for (final b in taskDetailButtonsFor(t, user)) b.action];
 
-/// The backend lets admins and senior service engineers triage priority;
-/// only Super Admin keeps that on closed tickets.
+/// Only Super Admin, Manager, Client Admin, and POC can change task priority.
 bool canToggleTaskPriority(TaskItem t, UserRole role) {
-  if (role == UserRole.superAdmin) return true;
-  if (t.isClosed) return false;
-  return role == UserRole.manager || role == UserRole.seniorTechnician;
+  if (t.isDeleted || t.isClosed) return false;
+  return role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin ||
+      role == UserRole.client;
 }
 
 /// Whether the board card shows Assign / Reassign for [role].
 bool canAssignFromCard(TaskItem t, UserRole role) {
-  if (role == UserRole.superAdmin) return true;
+  if (t.isDeleted) return false;
   if (t.isClosed) return false;
-  return role == UserRole.manager || role == UserRole.seniorTechnician;
+  if (role == UserRole.superAdmin) return true;
+  return role == UserRole.manager;
 }
 
 /// Runs [action] behind a blocking spinner, then shows [success] or the
@@ -296,9 +373,18 @@ Future<bool> runTaskAction(
   try {
     await action();
     navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(content: Text(success), backgroundColor: _green),
-    );
+    if (kIsWeb) {
+      if (context.mounted) {
+        showWebSuccessToast(context, success);
+      }
+    } else {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(success, style: const TextStyle(color: Colors.white)),
+          backgroundColor: _green,
+        ),
+      );
+    }
     return true;
   } catch (e) {
     navigator.pop();

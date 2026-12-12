@@ -1,9 +1,10 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/task_item.dart';
 import 'task_workflow.dart' show taskImage;
 
-/// Task Board card from the new design: large image, title + priority star,
+/// Task Board card from the new design: large image, title,
 /// location / status row, Equipment / Company / Ticket ID rows, Created At, and
 /// the Report + Assign buttons. Individual tickets show the contact in place
 /// of the company and the address in place of the equipment.
@@ -14,7 +15,6 @@ class TaskBoardCard extends StatelessWidget {
     required this.onTap,
     required this.onReport,
     this.onAssign,
-    this.onToggleStar,
   });
 
   final TaskItem task;
@@ -23,9 +23,6 @@ class TaskBoardCard extends StatelessWidget {
 
   /// Null hides Assign / Reassign and Report takes the full width.
   final VoidCallback? onAssign;
-
-  /// Null makes the star read-only.
-  final VoidCallback? onToggleStar;
 
   static const Color _green = Color(0xFF106220);
   static const Color _darkGreen = Color(0xFF125420);
@@ -42,8 +39,6 @@ class TaskBoardCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = task;
-    final isHighPriority =
-        t.priority == TaskPriority.high || t.priority == TaskPriority.critical;
     final party = t.isIndividual ? t.contactName : t.companyName;
     return GestureDetector(
       onTap: onTap,
@@ -85,7 +80,6 @@ class TaskBoardCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          _star(isHighPriority),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -118,6 +112,7 @@ class TaskBoardCard extends StatelessWidget {
                           ),
                           if (t.isIndividual) _pill('Individual', dot: false),
                           _pill(t.lifecycleLabel),
+                          _priorityPill(t.priority),
                         ],
                       ),
                       const SizedBox(height: 10),
@@ -226,22 +221,6 @@ class TaskBoardCard extends StatelessWidget {
     );
   }
 
-  Widget _star(bool filled) {
-    final icon = Icon(
-      filled ? Icons.star : Icons.star_border,
-      color: filled ? Colors.amber : Colors.grey,
-      size: 24,
-    );
-    if (onToggleStar == null) {
-      return Padding(padding: const EdgeInsets.only(left: 4), child: icon);
-    }
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onToggleStar,
-      child: Padding(padding: const EdgeInsets.only(left: 4), child: icon),
-    );
-  }
-
   Widget _pill(String label, {bool dot = true}) {
     return Container(
       height: 25,
@@ -268,6 +247,38 @@ class TaskBoardCard extends StatelessWidget {
               fontSize: 12,
               fontWeight: FontWeight.w600,
               color: _darkGreen,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _priorityPill(TaskPriority p) {
+    final color = switch (p) {
+      TaskPriority.critical => const Color(0xFFD32F2F),
+      TaskPriority.high => const Color(0xFFE08600),
+      TaskPriority.medium => const Color(0xFF1565C0),
+      TaskPriority.low => const Color(0xFF6B6B6B),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.flag_rounded, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(
+            p.label,
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color,
             ),
           ),
         ],

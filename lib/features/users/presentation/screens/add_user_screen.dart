@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../web/widgets/web_header_actions.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../../features/users/data/user_provider.dart';
 import '../../data/users_repository.dart';
@@ -22,7 +24,8 @@ class AddUserScreen extends ConsumerStatefulWidget {
   ConsumerState<AddUserScreen> createState() => _AddUserScreenState();
 }
 
-class _AddUserScreenState extends ConsumerState<AddUserScreen> {
+class _AddUserScreenState extends ConsumerState<AddUserScreen>
+    with WebHeaderActionsMixin {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _mobileController = TextEditingController();
@@ -36,6 +39,18 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
   bool _sendCredentials = true;
   bool _isSaving = false;
 
+  // Web-only embedded AMC picker state.
+  bool _amcPickerOpen = false;
+  final TextEditingController _amcSearchController = TextEditingController();
+  String _amcQuery = '';
+  final GlobalKey _amcCardKey = GlobalKey();
+  final FocusNode _amcFocusNode = FocusNode();
+
+  // Web-only embedded Access Type picker state.
+  bool _accessTypePickerOpen = false;
+  final GlobalKey _accessTypeCardKey = GlobalKey();
+  final TextEditingController _accessTypeController = TextEditingController();
+
   static const Color _green = Color(0xFF106220);
 
   @override
@@ -45,22 +60,328 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     _companyController.dispose();
+    _amcSearchController.dispose();
+    _amcFocusNode.dispose();
+    _accessTypeController.dispose();
     super.dispose();
+  }
+
+  /// Opens/closes the AMC search inside the selection card and makes sure the
+  /// expanded card is scrolled into view.
+  void _toggleAmcPicker() {
+    if (_amcPickerOpen) {
+      FocusScope.of(context).unfocus();
+      setState(() {
+        _amcPickerOpen = false;
+        _amcQuery = '';
+      });
+      _amcSearchController.clear();
+      return;
+    }
+
+    setState(() => _amcPickerOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _amcFocusNode.requestFocus();
+      final ctx = _amcCardKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 200),
+          alignment: 0.05,
+        );
+      }
+    });
+  }
+
+  /// Keeps both the display name and the backend company id in the form state
+  /// so the selection survives further edits and is sent on save.
+  void _selectCompany(Company company) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _selectedCompanyId = company.id;
+      _companyController.text = company.displayName;
+      _amcPickerOpen = false;
+      _amcQuery = '';
+    });
+    _amcSearchController.clear();
+  }
+
+  /// Opens/closes the Access Type picker inside the selection card.
+  void _toggleAccessTypePicker() {
+    if (_accessTypePickerOpen) {
+      FocusScope.of(context).unfocus();
+      setState(() => _accessTypePickerOpen = false);
+      return;
+    }
+    setState(() => _accessTypePickerOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _accessTypeCardKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 200),
+          alignment: 0.05,
+        );
+      }
+    });
+  }
+
+  /// Selects an Access Type, preserving the existing role-change side effects.
+  void _selectAccessType(UserRole value) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _selectedRole = value;
+      _accessTypeController.text = value.label;
+      _accessTypePickerOpen = false;
+      _amcPickerOpen = false;
+      _amcQuery = '';
+      _amcSearchController.clear();
+      if (!value.isClientSide) {
+        _selectedCompanyId = null;
+        _companyController.clear();
+      }
+    });
+  }
+
+  Widget _buildAccessTypeField(UserRole actorRole) {
+    final options = _creatableRoles(actorRole);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          key: _accessTypeCardKey,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _accessTypePickerOpen
+                  ? _green
+                  : const Color(0xFFDCE5DE),
+              width: _accessTypePickerOpen ? 1.5 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                onTap: kIsWeb ? _toggleAccessTypePicker : null,
+                behavior: HitTestBehavior.opaque,
+                child: AbsorbPointer(
+                  child: TextFormField(
+                    readOnly: true,
+                    controller: _accessTypeController,
+                    validator: (v) =>
+                        _selectedRole == null ? 'Please select access type' : null,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.black87,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Access Type',
+                      hintStyle: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                        color: Colors.grey.shade400,
+                      ),
+                      filled: true,
+                      fillColor: kIsWeb ? Colors.white : Colors.grey.shade50,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: kIsWeb ? 14 : 16,
+                      ),
+                      suffixIcon: Icon(
+                        _accessTypePickerOpen
+                            ? Icons.close
+                            : Icons.keyboard_arrow_down,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (kIsWeb && _accessTypePickerOpen) ...[
+                const Divider(height: 1, color: Color(0xFFE6EDE7)),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 240),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    itemCount: options.length,
+                    itemBuilder: (context, index) {
+                      final role = options[index];
+                      final isSelected = role == _selectedRole;
+                      return ListTile(
+                        dense: true,
+                        selected: isSelected,
+                        selectedTileColor: _green.withValues(alpha: 0.06),
+                        title: Text(
+                          role.label,
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        trailing: isSelected
+                            ? const Icon(
+                                Icons.check_circle,
+                                color: _green,
+                                size: 18,
+                              )
+                            : null,
+                        onTap: () => _selectAccessType(role),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   /// Only a super admin may create another super admin; client admins only
   /// manage their own company's client users.
   List<UserRole> _creatableRoles(UserRole actor) => UserRole.values.where((r) {
-        if (actor == UserRole.clientAdmin) return r.isClientSide;
-        return r != UserRole.superAdmin || actor == UserRole.superAdmin;
+        if (r == UserRole.superAdmin) return false;
+        if (!kIsWeb && actor == UserRole.manager && r == UserRole.manager) {
+          return false;
+        }
+        if (actor == UserRole.clientAdmin) return r == UserRole.client;
+        return true;
       }).toList();
+
+  /// Company Manager (client admin) may only create POCs for their own company.
+  bool get _isClientAdminActor =>
+      ref.read(currentUserRoleProvider) == UserRole.clientAdmin;
+
+  /// Locks Access Type = POC and the actor's company for Company Managers.
+  void _applyClientAdminDefaults({
+    required User? user,
+    required List<Company> companies,
+  }) {
+    if (!_isClientAdminActor) return;
+
+    _selectedRole = UserRole.client;
+    if (_accessTypeController.text != UserRole.client.label) {
+      _accessTypeController.text = UserRole.client.label;
+    }
+
+    final ownIds = {for (final c in user?.companies ?? const <UserCompany>[]) c.id};
+    final scoped = ownIds.isEmpty
+        ? companies
+        : companies.where((c) => ownIds.contains(c.id)).toList();
+
+    Company? pick;
+    if (_selectedCompanyId != null) {
+      for (final c in scoped) {
+        if (c.id == _selectedCompanyId) {
+          pick = c;
+          break;
+        }
+      }
+    }
+    pick ??= scoped.length == 1 ? scoped.first : null;
+    if (pick == null && user?.primaryCompany != null) {
+      final primary = user!.primaryCompany!;
+      for (final c in scoped) {
+        if (c.id == primary.id) {
+          pick = c;
+          break;
+        }
+      }
+      if (pick == null) {
+        _selectedCompanyId = primary.id;
+        final label = primary.branchName.isEmpty
+            ? primary.name
+            : '${primary.name} - ${primary.branchName}';
+        if (_companyController.text != label) {
+          _companyController.text = label;
+        }
+        return;
+      }
+    }
+    if (pick != null) {
+      _selectedCompanyId = pick.id;
+      if (_companyController.text != pick.displayName) {
+        _companyController.text = pick.displayName;
+      }
+    }
+  }
+
+  /// Read-only field for auto-filled Access Type / Company (client admin).
+  Widget _buildLockedValueField(String value) {
+    return Container(
+      height: kIsWeb ? 48 : 52,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAF8),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFDCE5DE)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF2E7D32),
+              ),
+            ),
+          ),
+          const Icon(Icons.lock_outline, size: 18, color: Color(0xFF2E7D32)),
+        ],
+      ),
+    );
+  }
 
   /// Client-side users must belong to an AMC (company); technicians never do.
   bool get _needsCompany => _selectedRole?.isClientSide ?? false;
 
+  /// Company/AMC selection is hidden for Super Admin, EG Manager and
+  /// Technician/Service Engineer roles.
+  bool get _hideCompanyField =>
+      _selectedRole == UserRole.superAdmin ||
+      _selectedRole == UserRole.manager ||
+      (_selectedRole?.isTechnicianLevel ?? false);
+
   Future<void> _handleSave() async {
     if (_isSaving || !(_formKey.currentState?.validate() ?? false)) return;
-    final role = _selectedRole!;
+    final role = _selectedRole ?? UserRole.client;
+    if (role == UserRole.superAdmin) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Super Admin cannot be created from this form.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    if (_needsCompany && (_selectedCompanyId == null || _selectedCompanyId! <= 0)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select a company.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
 
     setState(() => _isSaving = true);
     final result = await ref.read(usersRepositoryProvider).createUser(
@@ -69,9 +390,11 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
           email: _emailController.text.trim(),
           password: _passwordController.text,
           role: role,
-          companyIds:
-              _selectedCompanyId != null ? [_selectedCompanyId!] : const [],
+          companyIds: _needsCompany && _selectedCompanyId != null
+              ? [_selectedCompanyId!]
+              : const [],
           sendCredentials: _sendCredentials,
+          designation: null,
         );
     if (!mounted) return;
     setState(() => _isSaving = false);
@@ -86,34 +409,61 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
       (message) {
         ref.invalidate(usersListProvider);
         if (role.isTechnicianLevel) ref.invalidate(repo.techniciansProvider);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(message),
-            backgroundColor: message.contains('could not be sent')
-                ? Colors.orange.shade800
-                : _green,
-          ),
-        );
-        context.pop();
+        final emailFailed = message.contains('could not be sent');
+        // Return a result so Users List can show the green success snackbar
+        // after this route is popped (snackbars on this page are cleared on pop).
+        context.pop(emailFailed ? 'email_failed' : 'created');
       },
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb) return _buildWebScaffold();
+
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFF6F9F6),
       body: SafeArea(
         child: Column(
           children: [
             _buildHeader(),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: _buildFormCard(),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                child: _buildMobileFormCard(),
               ),
             ),
             _buildBottomButtons(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWebScaffold() {
+    // We are already on the Add User form: hide the Users List "+ Add" button.
+    setHeaderActions(const []);
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+                    child: SizedBox(
+                      width: constraints.maxWidth,
+                      child: _buildFormCard(),
+                    ),
+                  );
+                },
+              ),
+            ),
+            _buildWebBottomButtons(),
           ],
         ),
       ),
@@ -143,9 +493,789 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
     );
   }
 
+  Widget _buildMobileFormCard() {
+    final actorRole = ref.watch(currentUserRoleProvider);
+    final user = ref.watch(currentUserProvider);
+    final companies =
+        ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    if (actorRole == UserRole.clientAdmin) {
+      _applyClientAdminDefaults(user: user, companies: companies);
+    }
+
+    Widget nameField() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildMobileFieldLabel('Name'),
+            const SizedBox(height: 6),
+            _buildMobileTextField(
+              controller: _nameController,
+              hintText: 'Full name',
+              validator: (value) => (value == null || value.trim().isEmpty)
+                  ? 'Please enter name'
+                  : null,
+            ),
+          ],
+        );
+
+    Widget mobileField() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildMobileFieldLabel('Mobile Number'),
+            const SizedBox(height: 6),
+            _buildMobileTextField(
+              controller: _mobileController,
+              hintText: '10-digit number',
+              keyboardType: TextInputType.phone,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
+              ],
+              validator: (value) {
+                if (value == null || value.isEmpty) {
+                  return 'Please enter mobile number';
+                }
+                if (!RegExp(r'^\d{10}$').hasMatch(value)) {
+                  return 'Must be 10 digits';
+                }
+                return null;
+              },
+            ),
+          ],
+        );
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE4ECE5)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Form(
+          key: _formKey,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final twoColNameMobile = constraints.maxWidth >= 320;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE8F5E9),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.assignment_ind,
+                          color: _green,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'User Information',
+                              style: TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.black87,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Provide basic details of the user',
+                              style: TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w400,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  if (twoColNameMobile)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: nameField()),
+                        const SizedBox(width: 12),
+                        Expanded(child: mobileField()),
+                      ],
+                    )
+                  else ...[
+                    nameField(),
+                    const SizedBox(height: 14),
+                    mobileField(),
+                  ],
+                  const SizedBox(height: 14),
+                  _buildMobileFieldLabel('Email ID'),
+                  const SizedBox(height: 6),
+                  _buildMobileTextField(
+                    controller: _emailController,
+                    hintText: 'Enter email address',
+                    keyboardType: TextInputType.emailAddress,
+                    validator: (value) => Validators.email(value?.trim()),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      _buildMobileFieldLabel('Password'),
+                      const Spacer(),
+                      TextButton.icon(
+                        key: const Key('regeneratePassword'),
+                        onPressed: () => setState(
+                          () => _passwordController.text = generatePassword(),
+                        ),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(
+                          Icons.autorenew,
+                          size: 15,
+                          color: _green,
+                        ),
+                        label: const Text(
+                          'Generate new',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _green,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  _buildMobileTextField(
+                    controller: _passwordController,
+                    hintText: 'Enter password (6–20 chars)',
+                    isPassword: true,
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return 'Please enter password';
+                      }
+                      if (value.length < 6 || value.length > 20) {
+                        return 'Password must be 6 to 20 characters';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  CheckboxListTile(
+                    key: const Key('sendCredentialsCheckbox'),
+                    value: _sendCredentials,
+                    onChanged: (v) =>
+                        setState(() => _sendCredentials = v ?? false),
+                    activeColor: _green,
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text(
+                      'Send the user these login details by email',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildMobileFieldLabel('Access Type'),
+                  const SizedBox(height: 6),
+                  if (actorRole == UserRole.clientAdmin)
+                    _buildLockedValueField(UserRole.client.label)
+                  else
+                    _buildMobileAccessTypeField(actorRole),
+                  if (_needsCompany ||
+                      actorRole == UserRole.clientAdmin) ...[
+                    const SizedBox(height: 14),
+                    _buildMobileFieldLabel('Company / AMC'),
+                    const SizedBox(height: 6),
+                    if (actorRole == UserRole.clientAdmin)
+                      _buildLockedValueField(
+                        _companyController.text.isEmpty
+                            ? '—'
+                            : _companyController.text,
+                      )
+                    else
+                      _buildMobileCompanyField(),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileFieldLabel(String text) {
+    return Text(
+      text,
+      style: const TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: Colors.black87,
+      ),
+    );
+  }
+
+  Widget _buildMobileTextField({
+    required TextEditingController controller,
+    required String hintText,
+    TextInputType keyboardType = TextInputType.text,
+    bool isPassword = false,
+    String? Function(String?)? validator,
+    List<TextInputFormatter>? inputFormatters,
+  }) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      obscureText: isPassword && !_isPasswordVisible,
+      validator: validator,
+      inputFormatters: inputFormatters,
+      style: const TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        color: Colors.black87,
+      ),
+      decoration: InputDecoration(
+        hintText: hintText,
+        hintStyle: TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 13.5,
+          fontWeight: FontWeight.w400,
+          color: Colors.grey.shade400,
+        ),
+        errorMaxLines: 2,
+        filled: true,
+        fillColor: const Color(0xFFF8FAF8),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFDCE5DE)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFDCE5DE)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _green, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Colors.red, width: 1),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Colors.red, width: 1.5),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
+        suffixIcon: isPassword
+            ? IconButton(
+                icon: Icon(
+                  _isPasswordVisible
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  color: Colors.grey.shade500,
+                  size: 20,
+                ),
+                onPressed: () {
+                  setState(() {
+                    _isPasswordVisible = !_isPasswordVisible;
+                  });
+                },
+              )
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _openMobileAccessTypeSheet(UserRole actorRole) async {
+    FocusScope.of(context).unfocus();
+    final options = _creatableRoles(actorRole);
+    final picked = await showModalBottomSheet<UserRole>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    'Select Access Type',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Divider(height: 1, color: Color(0xFFE6EDE7)),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    itemCount: options.length,
+                    separatorBuilder: (_, __) => const Divider(
+                      height: 1,
+                      color: Color(0xFFF0F4F0),
+                    ),
+                    itemBuilder: (_, index) {
+                      final role = options[index];
+                      final isSelected = role == _selectedRole;
+                      return ListTile(
+                        dense: true,
+                        selected: isSelected,
+                        selectedTileColor: _green.withValues(alpha: 0.08),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        title: Text(
+                          role.label,
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 14,
+                            fontWeight:
+                                isSelected ? FontWeight.w600 : FontWeight.w500,
+                            color: isSelected ? _green : Colors.black87,
+                          ),
+                        ),
+                        trailing: isSelected
+                            ? const Icon(
+                                Icons.check_circle,
+                                color: _green,
+                                size: 20,
+                              )
+                            : null,
+                        onTap: () => Navigator.of(sheetCtx).pop(role),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      _selectAccessType(picked);
+    }
+  }
+
+  Future<void> _openMobileCompanySheet() async {
+    FocusScope.of(context).unfocus();
+    List<Company> loaded;
+    try {
+      loaded = await ref.read(repo.companiesProvider.future);
+    } catch (_) {
+      loaded = ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    }
+    final companies = [...loaded]
+      ..sort((a, b) => a.displayName.compareTo(b.displayName));
+
+    final picked = await showModalBottomSheet<Company>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        String query = '';
+        final searchCtrl = TextEditingController();
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final q = query.trim().toLowerCase();
+            final filtered = q.isEmpty
+                ? companies
+                : companies
+                    .where(
+                      (c) => [
+                        c.name,
+                        c.branchName,
+                        c.location ?? '',
+                      ].any((f) => f.toLowerCase().contains(q)),
+                    )
+                    .toList();
+
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+              ),
+              child: SafeArea(
+                top: false,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 40,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade300,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Select Company / AMC',
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.close, size: 20),
+                              onPressed: () => Navigator.of(sheetCtx).pop(),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: searchCtrl,
+                          onChanged: (v) => setSheetState(() => query = v),
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 14,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Search company or branch…',
+                            hintStyle: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 13.5,
+                              color: Colors.grey.shade400,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search,
+                              color: _green,
+                              size: 20,
+                            ),
+                            suffixIcon: query.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 18),
+                                    onPressed: () {
+                                      searchCtrl.clear();
+                                      setSheetState(() => query = '');
+                                    },
+                                  )
+                                : null,
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAF8),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide:
+                                  const BorderSide(color: Color(0xFFDCE5DE)),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide:
+                                  const BorderSide(color: Color(0xFFDCE5DE)),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide:
+                                  const BorderSide(color: _green, width: 1.5),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        if (filtered.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 24),
+                            child: Center(
+                              child: Text(
+                                'No companies found',
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 13.5,
+                                  color: Colors.black54,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          Flexible(
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, __) => const Divider(
+                                height: 1,
+                                color: Color(0xFFF0F4F0),
+                              ),
+                              itemBuilder: (_, index) {
+                                final c = filtered[index];
+                                final location = c.location ?? '';
+                                final isSelected = c.id == _selectedCompanyId;
+                                return ListTile(
+                                  dense: true,
+                                  selected: isSelected,
+                                  selectedTileColor:
+                                      _green.withValues(alpha: 0.08),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  title: Text(
+                                    c.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: 'Montserrat',
+                                      fontSize: 14,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                      color:
+                                          isSelected ? _green : Colors.black87,
+                                    ),
+                                  ),
+                                  subtitle: location.isNotEmpty
+                                      ? Text(
+                                          location,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontFamily: 'Montserrat',
+                                            fontSize: 12,
+                                            color: Colors.black54,
+                                          ),
+                                        )
+                                      : null,
+                                  trailing: isSelected
+                                      ? const Icon(
+                                          Icons.check_circle,
+                                          color: _green,
+                                          size: 20,
+                                        )
+                                      : null,
+                                  onTap: () => Navigator.of(sheetCtx).pop(c),
+                                );
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      _selectCompany(picked);
+    }
+  }
+
+  Widget _buildMobileAccessTypeField(UserRole actorRole) {
+    return TextFormField(
+      readOnly: true,
+      controller: _accessTypeController,
+      onTap: () => _openMobileAccessTypeSheet(actorRole),
+      validator: (v) =>
+          _selectedRole == null ? 'Please select access type' : null,
+      style: const TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        color: Colors.black87,
+      ),
+      decoration: InputDecoration(
+        hintText: 'Select access type',
+        hintStyle: TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 13.5,
+          fontWeight: FontWeight.w400,
+          color: Colors.grey.shade400,
+        ),
+        errorMaxLines: 2,
+        filled: true,
+        fillColor: const Color(0xFFF8FAF8),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFDCE5DE)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFDCE5DE)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _green, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Colors.red, width: 1),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Colors.red, width: 1.5),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
+        suffixIcon: IconButton(
+          onPressed: () => _openMobileAccessTypeSheet(actorRole),
+          icon: Icon(
+            Icons.keyboard_arrow_down,
+            color: Colors.grey.shade600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileCompanyField() {
+    final isTech = _selectedRole?.isTechnicianLevel == true;
+
+    return TextFormField(
+      readOnly: true,
+      controller: _companyController,
+      onTap: _openMobileCompanySheet,
+      validator: (v) => _needsCompany && _selectedCompanyId == null
+          ? 'Please select a company'
+          : null,
+      style: const TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        color: Colors.black87,
+      ),
+      decoration: InputDecoration(
+        hintText:
+            isTech ? 'Allocated Site (optional)' : 'Search and select AMC',
+        hintStyle: TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 13.5,
+          fontWeight: FontWeight.w400,
+          color: Colors.grey.shade400,
+        ),
+        errorMaxLines: 2,
+        filled: true,
+        fillColor: const Color(0xFFF8FAF8),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFDCE5DE)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFDCE5DE)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _green, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Colors.red, width: 1),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Colors.red, width: 1.5),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
+        suffixIcon: IconButton(
+          onPressed: _openMobileCompanySheet,
+          icon: Icon(
+            Icons.search,
+            color: Colors.grey.shade600,
+            size: 20,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildFormCard() {
     final actorRole = ref.watch(currentUserRoleProvider);
+    final user = ref.watch(currentUserProvider);
+    final companies =
+        ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    if (actorRole == UserRole.clientAdmin) {
+      _applyClientAdminDefaults(user: user, companies: companies);
+    }
     return Container(
+      width: double.infinity,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
@@ -163,103 +1293,202 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
         child: Form(
           key: _formKey,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE8F5E9),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.assignment_ind,
-                  color: _green,
-                  size: 28,
-                ),
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8F5E9),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.assignment_ind,
+                      color: _green,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'User Information',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      Text(
+                        'Provide basic details of the User',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w400,
+                          color: Colors.grey.shade500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Name',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        _buildTextField(
+                          controller: _nameController,
+                          hintText: 'Name',
+                          validator: (value) => (value == null || value.trim().isEmpty)
+                              ? 'Please enter name'
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Mobile Number',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        _buildTextField(
+                          controller: _mobileController,
+                          hintText: 'Mobile Number',
+                          keyboardType: TextInputType.phone,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(10),
+                          ],
+                          validator: (value) {
+                            if (value == null || value.isEmpty) {
+                              return 'Please enter mobile number';
+                            }
+                            if (!RegExp(r'^\d{10}$').hasMatch(value)) {
+                              return 'Mobile number must be 10 digits';
+                            }
+                            return null;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 16),
-              const Text(
-                'User Information',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black87,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Email ID',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        _buildTextField(
+                          controller: _emailController,
+                          hintText: 'Email ID',
+                          keyboardType: TextInputType.emailAddress,
+                          validator: (value) => Validators.email(value?.trim()),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Password',
+                              style: TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.black87,
+                              ),
+                            ),
+                            TextButton.icon(
+                              key: const Key('regeneratePassword'),
+                              onPressed: () => setState(
+                                () => _passwordController.text = generatePassword(),
+                              ),
+                              icon: const Icon(
+                                Icons.autorenew,
+                                size: 16,
+                                color: _green,
+                              ),
+                              label: const Text(
+                                'Generate new password',
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 12,
+                                  color: _green,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        if (kIsWeb)
+                          _buildTextField(
+                            controller: _passwordController,
+                            hintText: 'Password',
+                            isPassword: true,
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'Please enter password';
+                              }
+                              if (value.length < 6 || value.length > 20) {
+                                return 'Password must be 6 to 20 characters';
+                              }
+                              return null;
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
-              Text(
-                'Provide basic details of the User',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
-                  color: Colors.grey.shade500,
-                ),
-              ),
-              const SizedBox(height: 24),
-              _buildTextField(
-                controller: _nameController,
-                hintText: 'Name',
-                validator: (value) => (value == null || value.trim().isEmpty)
-                    ? 'Please enter name'
-                    : null,
-              ),
-              const SizedBox(height: 16),
-              _buildTextField(
-                controller: _mobileController,
-                hintText: 'Mobile Number',
-                keyboardType: TextInputType.phone,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(10),
-                ],
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter mobile number';
-                  }
-                  if (!RegExp(r'^\d{10}$').hasMatch(value)) {
-                    return 'Mobile number must be 10 digits';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-              _buildTextField(
-                controller: _emailController,
-                hintText: 'Email ID',
-                keyboardType: TextInputType.emailAddress,
-                validator: (value) => Validators.email(value?.trim()),
-              ),
-              const SizedBox(height: 16),
-              _buildTextField(
-                controller: _passwordController,
-                hintText: 'Password',
-                isPassword: true,
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter password';
-                  }
-                  if (value.length < 6 || value.length > 20) {
-                    return 'Password must be 6 to 20 characters';
-                  }
-                  return null;
-                },
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  key: const Key('regeneratePassword'),
-                  onPressed: () => setState(
-                    () => _passwordController.text = generatePassword(),
-                  ),
-                  icon: const Icon(Icons.autorenew, size: 18, color: _green),
-                  label: const Text(
-                    'Generate new password',
-                    style: TextStyle(fontFamily: 'Montserrat', color: _green),
-                  ),
-                ),
-              ),
               CheckboxListTile(
                 key: const Key('sendCredentialsCheckbox'),
                 value: _sendCredentials,
@@ -273,16 +1502,62 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              _buildDropdownField<UserRole>(
-                value: _selectedRole,
-                hintText: 'Access Type',
-                items: {for (final r in _creatableRoles(actorRole)) r: r.label},
-                validator: (v) =>
-                    v == null ? 'Please select access type' : null,
-                onChanged: (value) => setState(() => _selectedRole = value),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Access Type',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        if (actorRole == UserRole.clientAdmin)
+                          _buildLockedValueField(UserRole.client.label)
+                        else
+                          _buildAccessTypeField(actorRole),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!_hideCompanyField ||
+                            actorRole == UserRole.clientAdmin) ...[
+                          const Text(
+                            'Company / AMC',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black87,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          if (actorRole == UserRole.clientAdmin)
+                            _buildLockedValueField(
+                              _companyController.text.isEmpty
+                                  ? '—'
+                                  : _companyController.text,
+                            )
+                          else
+                            _buildCompanyField(),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 16),
-              _buildCompanyField(),
             ],
           ),
         ),
@@ -296,150 +1571,173 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
     final companiesAsync = ref.watch(repo.companiesProvider);
     final companies = [...companiesAsync.valueOrNull ?? const <Company>[]]
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
+    final isTech = _selectedRole?.isTechnicianLevel == true;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Autocomplete<Company>(
-          displayStringForOption: (c) => c.displayName,
-          optionsBuilder: (textEditingValue) {
-            final q = textEditingValue.text.trim().toLowerCase();
-            if (q.isEmpty) return companies;
-            return companies.where((c) {
-              return [c.name, c.branchName, c.location ?? '', c.gstNumber ?? '']
-                  .any((f) => f.toLowerCase().contains(q));
-            });
-          },
-          onSelected: (c) {
-            setState(() {
-              _selectedCompanyId = c.id;
-              _companyController.text = c.displayName;
-            });
-          },
-          fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
-            // Keep our controller in sync with the autocomplete controller.
-            if (controller.text != _companyController.text &&
-                !_companyController.selection.isValid) {
-              _companyController.text = controller.text;
-            }
-            return TextFormField(
-              controller: controller,
-              focusNode: focusNode,
-              onChanged: (v) {
-                _companyController.text = v;
-                // Clear selection if user edits the text.
-                if (_selectedCompanyId != null &&
-                    v.trim() != companies
-                        .firstWhere(
-                          (c) => c.id == _selectedCompanyId,
-                          orElse: () => companies.first,
-                        )
-                        .displayName) {
-                  setState(() => _selectedCompanyId = null);
-                }
-              },
-              validator: (v) => _needsCompany && _selectedCompanyId == null
-                  ? 'Please select an AMC'
-                  : null,
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Colors.black87,
-              ),
-              decoration: InputDecoration(
-                hintText: _selectedRole?.isTechnicianLevel == true
-                    ? 'Allocated Site (optional)'
-                    : 'Search and select AMC',
-                hintStyle: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
-                  color: Colors.grey.shade400,
-                ),
-                filled: true,
-                fillColor: Colors.grey.shade50,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                    color: _green,
-                    width: 1.5,
+        Container(
+          key: _amcCardKey,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _amcPickerOpen ? _green : const Color(0xFFDCE5DE),
+              width: _amcPickerOpen ? 1.5 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                onTap: (kIsWeb && !_amcPickerOpen) ? _toggleAmcPicker : null,
+                behavior: HitTestBehavior.opaque,
+                child: AbsorbPointer(
+                  absorbing: !kIsWeb || !_amcPickerOpen,
+                  child: TextFormField(
+                    controller: _amcPickerOpen
+                        ? _amcSearchController
+                        : _companyController,
+                    focusNode: _amcPickerOpen ? _amcFocusNode : null,
+                    onChanged: _amcPickerOpen
+                        ? (v) => setState(() => _amcQuery = v)
+                        : null,
+                    validator: (v) => _needsCompany && _selectedCompanyId == null
+                        ? 'Please select a company.'
+                        : null,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.black87,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: _amcPickerOpen
+                          ? 'Search AMC'
+                          : (isTech
+                              ? 'Allocated Site (optional)'
+                              : 'Search and select AMC'),
+                      hintStyle: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                        color: Colors.grey.shade400,
+                      ),
+                      prefixIcon: _amcPickerOpen
+                          ? const Icon(Icons.search, color: _green, size: 20)
+                          : null,
+                      suffixIcon: kIsWeb
+                          ? (_amcPickerOpen
+                              ? IconButton(
+                                  tooltip: 'Close search',
+                                  onPressed: _toggleAmcPicker,
+                                  icon: const Icon(
+                                    Icons.close,
+                                    color: Colors.grey,
+                                    size: 20,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.search,
+                                  color: Colors.grey,
+                                  size: 20,
+                                ))
+                          : const Icon(Icons.search, color: Colors.grey),
+                      filled: true,
+                      fillColor: kIsWeb ? Colors.white : Colors.grey.shade50,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: kIsWeb ? 14 : 16,
+                      ),
+                    ),
                   ),
                 ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 16,
-                ),
-                suffixIcon: Icon(
-                  Icons.search,
-                  color: Colors.grey.shade600,
-                ),
               ),
-            );
-          },
-          optionsViewBuilder: (context, onSelected, options) {
-            return Align(
-              alignment: Alignment.topLeft,
-              child: Material(
-                elevation: 4,
-                borderRadius: BorderRadius.circular(12),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 240, maxWidth: 420),
-                  child: ListView.builder(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    itemCount: options.length,
-                    itemBuilder: (context, index) {
-                      final c = options.elementAt(index);
-                      return ListTile(
-                        dense: true,
-                        title: Text(
-                          c.displayName,
-                          style: const TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 14,
-                          ),
-                        ),
-                        subtitle: c.location == null || c.location!.isEmpty
-                            ? null
-                            : Text(
-                                c.location!,
-                                style: TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 12,
-                                  color: Colors.grey.shade500,
+              if (kIsWeb && _amcPickerOpen) ...[
+                const Divider(height: 1, color: Color(0xFFE6EDE7)),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 300),
+                  child: Builder(
+                    builder: (context) {
+                      final q = _amcQuery.trim().toLowerCase();
+                      final filtered = q.isEmpty
+                          ? companies
+                          : companies
+                              .where(
+                                (c) => [
+                                  c.name,
+                                  c.branchName,
+                                  c.location ?? '',
+                                ].any(
+                                  (f) => f.toLowerCase().contains(q),
                                 ),
+                              )
+                              .toList();
+                      if (filtered.isEmpty) {
+                        return const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text(
+                            'No results found',
+                            style: TextStyle(fontFamily: 'Montserrat'),
+                          ),
+                        );
+                      }
+                      return ListView.builder(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final c = filtered[index];
+                          final location = c.location ?? '';
+                          final isSelected = c.id == _selectedCompanyId;
+                          return ListTile(
+                            dense: true,
+                            selected: isSelected,
+                            selectedTileColor:
+                                _green.withValues(alpha: 0.06),
+                            title: Text(
+                              c.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
                               ),
-                        onTap: () => onSelected(c),
+                            ),
+                            subtitle: location.isNotEmpty
+                                ? Text(
+                                    location,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontFamily: 'Montserrat',
+                                      fontSize: 12,
+                                    ),
+                                  )
+                                : null,
+                            trailing: isSelected
+                                ? const Icon(
+                                    Icons.check_circle,
+                                    color: _green,
+                                    size: 18,
+                                  )
+                                : null,
+                            onTap: () => _selectCompany(c),
+                          );
+                        },
                       );
                     },
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-        if (companiesAsync.hasError)
-          TextButton.icon(
-            onPressed: () => ref.invalidate(repo.companiesProvider),
-            icon: const Icon(Icons.refresh, size: 16, color: AppColors.error),
-            label: const Text(
-              'Could not load AMCs. Retry',
-              style: TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 12,
-                color: AppColors.error,
-              ),
-            ),
+              ],
+            ],
           ),
+        ),
       ],
     );
   }
@@ -473,14 +1771,18 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
           color: Colors.grey.shade400,
         ),
         filled: true,
-        fillColor: Colors.grey.shade50,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+        fillColor: kIsWeb ? Colors.white : Colors.grey.shade50,
+        border: const OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+          borderSide: BorderSide(
+            color: kIsWeb ? Color(0xFFDCE5DE) : Colors.transparent,
+          ),
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+        enabledBorder: const OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(12)),
+          borderSide: BorderSide(
+            color: kIsWeb ? Color(0xFFDCE5DE) : Colors.transparent,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -505,7 +1807,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
-          vertical: 16,
+          vertical: kIsWeb ? 14 : 16,
         ),
         suffixIcon: isPassword
             ? IconButton(
@@ -526,126 +1828,19 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
       ),
     );
   }
-
-  Widget _buildDropdownField<T>({
-    required T? value,
-    required String hintText,
-    required Map<T, String> items,
-    required ValueChanged<T?> onChanged,
-    FormFieldValidator<T>? validator,
-  }) {
-    return DropdownButtonFormField<T>(
-      key: ValueKey('$hintText-$value'),
-      initialValue: value,
-      isExpanded: true,
-      validator: validator,
-      hint: Text(
-        hintText,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontFamily: 'Montserrat',
-          fontSize: 14,
-          fontWeight: FontWeight.w400,
-          color: Colors.grey.shade400,
-        ),
-      ),
-      icon: Icon(
-        Icons.keyboard_arrow_down,
-        color: Colors.grey.shade600,
-      ),
-      decoration: InputDecoration(
-        filled: true,
-        fillColor: Colors.grey.shade50,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(
-            color: _green,
-            width: 1.5,
-          ),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 16,
-        ),
-      ),
-      style: const TextStyle(
-        fontFamily: 'Montserrat',
-        fontSize: 14,
-        fontWeight: FontWeight.w500,
-        color: Colors.black87,
-      ),
-      dropdownColor: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      // Clean, single-line text shown in the CLOSED field (no boxes/padding).
-      selectedItemBuilder: (context) {
-        return items.values.map((label) {
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              label,
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Colors.black87,
-              ),
-            ),
-          );
-        }).toList();
-      },
-      // Styled items shown in the OPEN menu; selected one is highlighted.
-      items: items.entries.map((entry) {
-        final isSelected = entry.key == value;
-        return DropdownMenuItem<T>(
-          value: entry.key,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: isSelected
-                ? BoxDecoration(
-                    color: const Color(0xFFE8F5E9),
-                    borderRadius: BorderRadius.circular(8),
-                  )
-                : null,
-            child: Text(
-              entry.value,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 14,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected ? _green : Colors.black87,
-              ),
-            ),
-          ),
-        );
-      }).toList(),
-      onChanged: onChanged,
-    );
-  }
-
   Widget _buildBottomButtons() {
     final showBulkUpload =
         Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       decoration: BoxDecoration(
         color: Colors.white,
+        border: const Border(top: BorderSide(color: Color(0xFFE7ECE8))),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
-            offset: const Offset(0, -5),
+            offset: const Offset(0, -4),
           ),
         ],
       ),
@@ -654,9 +1849,11 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
           if (showBulkUpload) ...[
             Expanded(
               child: GestureDetector(
-                onTap: () => context.push(Routes.uploadTechnicians),
+                onTap: _isSaving
+                    ? null
+                    : () => context.push(Routes.uploadTechnicians),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(30),
@@ -678,7 +1875,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
                         'Bulk Upload',
                         style: TextStyle(
                           fontFamily: 'Montserrat',
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.w600,
                           color: _green,
                         ),
@@ -688,15 +1885,15 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
           ],
           Expanded(
             child: GestureDetector(
               onTap: _isSaving ? null : _handleSave,
               child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: BoxDecoration(
-                  color: _green,
+                  color: _isSaving ? _green.withValues(alpha: 0.7) : _green,
                   borderRadius: BorderRadius.circular(30),
                 ),
                 child: Center(
@@ -710,10 +1907,10 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
                           ),
                         )
                       : const Text(
-                          'Save',
+                          'Create',
                           style: TextStyle(
                             fontFamily: 'Montserrat',
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: FontWeight.w600,
                             color: Colors.white,
                           ),
@@ -724,6 +1921,114 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildWebBottomButtons() {
+    final showBulkUpload =
+        Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 540;
+        final bulkButton = OutlinedButton.icon(
+          key: const Key('add-user-bulk-upload'),
+          onPressed:
+              _isSaving ? null : () => context.push(Routes.uploadTechnicians),
+          icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+          label: const Text('Bulk Upload'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 40),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            foregroundColor: _green,
+            backgroundColor: Colors.white,
+            side: const BorderSide(color: _green, width: 1.4),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            textStyle: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        );
+        final saveButton = FilledButton(
+          key: const Key('add-user-save'),
+          onPressed: _isSaving ? null : _handleSave,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 40),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            backgroundColor: _green,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            textStyle: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          child: _isSaving
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Create'),
+        );
+
+        return Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: constraints.maxWidth < 600 ? 16 : 24,
+            vertical: 14,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: const Border(
+              top: BorderSide(color: Color(0xFFE7ECE8)),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 12,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: compact ? 360 : 600),
+              child: compact
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (showBulkUpload) ...[
+                          bulkButton,
+                          const SizedBox(height: 10),
+                        ],
+                        saveButton,
+                      ],
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (showBulkUpload) ...[
+                          SizedBox(width: 135, height: 40, child: bulkButton),
+                          const SizedBox(width: 12),
+                        ],
+                        SizedBox(width: 120, height: 40, child: saveButton),
+                      ],
+                    ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

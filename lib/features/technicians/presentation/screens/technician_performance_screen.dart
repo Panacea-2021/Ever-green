@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../tasks/data/task_provider.dart';
+import '../../data/csv_exporter.dart';
 import '../../data/performance_provider.dart';
 
 /// Super Admin / Manager performance report for both technicians and
@@ -309,6 +311,7 @@ class _TechnicianPerformanceScreenState
             subtitle: '▲ +12%',
             subtitleColor: _green,
             subtitleSuffix: 'vs last month',
+            borderColor: const Color(0xFF1565C0),
           ),
         ),
         const SizedBox(width: 12),
@@ -322,6 +325,7 @@ class _TechnicianPerformanceScreenState
             subtitle: '${completionRate.toStringAsFixed(1)}%',
             subtitleColor: const Color(0xFF6B6B6B),
             subtitleSuffix: 'completion rate',
+            borderColor: _green,
           ),
         ),
         const SizedBox(width: 12),
@@ -334,6 +338,7 @@ class _TechnicianPerformanceScreenState
             value: '$activeJobs',
             subtitle: '● Ongoing',
             subtitleColor: _green,
+            borderColor: const Color(0xFF1565C0),
           ),
         ),
         const SizedBox(width: 12),
@@ -348,6 +353,7 @@ class _TechnicianPerformanceScreenState
             subtitleColor: const Color(0xFFD32F2F),
             subtitleSuffix: 'Requires supervisor',
             isAlert: overdueJobs > 0,
+            borderColor: const Color(0xFFD32F2F),
           ),
         ),
         const SizedBox(width: 12),
@@ -360,6 +366,7 @@ class _TechnicianPerformanceScreenState
             value: avgResolution > 0 ? '${avgResolution.toStringAsFixed(1)}h' : '-',
             subtitle: 'Target < 5 hrs',
             subtitleColor: const Color(0xFF6B6B6B),
+            borderColor: const Color(0xFF00897B),
           ),
         ),
         const SizedBox(width: 12),
@@ -373,6 +380,7 @@ class _TechnicianPerformanceScreenState
             subtitle: '/ 5.0',
             subtitleColor: const Color(0xFF6B6B6B),
             subtitleSuffix: 'Based on reviews',
+            borderColor: const Color(0xFFFFB300),
           ),
         ),
       ],
@@ -389,22 +397,24 @@ class _TechnicianPerformanceScreenState
     required Color subtitleColor,
     String? subtitleSuffix,
     bool isAlert = false,
+    Color borderColor = const Color(0xFFE2E8E3),
   }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isAlert ? const Color(0xFFFFCDD2) : _webLine),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
+    return _WebHoverLift(
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: borderColor, width: 1.4),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -479,6 +489,7 @@ class _TechnicianPerformanceScreenState
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -507,7 +518,7 @@ class _TechnicianPerformanceScreenState
         children: [
           const Row(
             children: [
-              const Icon(Icons.insert_chart_outlined, size: 20, color: _green),
+              Icon(Icons.insert_chart_outlined, size: 20, color: _green),
               SizedBox(width: 8),
               Text(
                 'Performance Overview',
@@ -702,7 +713,7 @@ class _TechnicianPerformanceScreenState
         children: [
           const Row(
             children: [
-              const Icon(Icons.pie_chart_outline, size: 20, color: _green),
+              Icon(Icons.pie_chart_outline, size: 20, color: _green),
               SizedBox(width: 8),
               Text(
                 'Job Status Distribution',
@@ -931,7 +942,7 @@ class _TechnicianPerformanceScreenState
             padding: EdgeInsets.all(20),
             child: Row(
               children: [
-                const Icon(Icons.engineering_outlined, size: 20, color: _green),
+                Icon(Icons.engineering_outlined, size: 20, color: _green),
                 SizedBox(width: 8),
                 Text(
                   'Engineer Performance',
@@ -955,12 +966,12 @@ class _TechnicianPerformanceScreenState
                 SizedBox(width: 30, child: Text('#', style: _tableHeaderStyle)),
                 Expanded(flex: 3, child: Text('Engineer', style: _tableHeaderStyle)),
                 Expanded(flex: 2, child: Text('Completed', style: _tableHeaderStyle)),
-                Expanded(flex: 2, child: Text('Active', style: _tableHeaderStyle)),
-                Expanded(flex: 2, child: Text('Overdue', style: _tableHeaderStyle)),
+                Expanded(flex: 1, child: Text('Active', style: _tableHeaderStyle)),
+                Expanded(flex: 1, child: Text('Overdue', style: _tableHeaderStyle)),
                 Expanded(flex: 2, child: Text('Completion', style: _tableHeaderStyle)),
-                Expanded(flex: 2, child: Text('SLA', style: _tableHeaderStyle)),
-                Expanded(flex: 2, child: Text('Rating', style: _tableHeaderStyle)),
-                Expanded(flex: 2, child: Text('Status', style: _tableHeaderStyle)),
+                Expanded(flex: 1, child: Text('SLA', style: _tableHeaderStyle)),
+                Expanded(flex: 1, child: Text('Rating', style: _tableHeaderStyle)),
+                Expanded(flex: 1, child: Text('Status', style: _tableHeaderStyle)),
               ],
             ),
           ),
@@ -1058,7 +1069,7 @@ class _TechnicianPerformanceScreenState
             ),
           ),
           Expanded(
-            flex: 2,
+            flex: 1,
             child: Text(
               '${s.active}',
               style: const TextStyle(
@@ -1070,9 +1081,9 @@ class _TechnicianPerformanceScreenState
             ),
           ),
           Expanded(
-            flex: 2,
+            flex: 1,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
               decoration: BoxDecoration(
                 color: s.overdue > 0 ? const Color(0xFFFFEBEE) : const Color(0xFFE8F5E9),
                 borderRadius: BorderRadius.circular(12),
@@ -1117,7 +1128,7 @@ class _TechnicianPerformanceScreenState
             ),
           ),
           Expanded(
-            flex: 2,
+            flex: 1,
             child: Text(
               s.completed == 0 ? '-' : '${s.slaCompliance.toStringAsFixed(1)}%',
               style: TextStyle(
@@ -1133,7 +1144,7 @@ class _TechnicianPerformanceScreenState
             ),
           ),
           Expanded(
-            flex: 2,
+            flex: 1,
             child: Row(
               children: [
                 const Icon(Icons.star, size: 14, color: Color(0xFFFFB300)),
@@ -1151,7 +1162,7 @@ class _TechnicianPerformanceScreenState
             ),
           ),
           Expanded(
-            flex: 2,
+            flex: 1,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
@@ -1184,6 +1195,13 @@ class _TechnicianPerformanceScreenState
   }
 
   Widget _webToolbar(DateRange range, int count) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: _webToolbarBody(range, count),
+    );
+  }
+
+  Widget _webToolbarBody(DateRange range, int count) {
     Widget roleTab(String label, IconData icon, int index, int? badgeCount) {
       final sel = _tab == index;
       return MouseRegion(
@@ -1254,8 +1272,10 @@ class _TechnicianPerformanceScreenState
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(14),
@@ -1269,6 +1289,7 @@ class _TechnicianPerformanceScreenState
           ],
         ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             // Role tabs
             Container(
@@ -1282,28 +1303,28 @@ class _TechnicianPerformanceScreenState
                 children: [
                   roleTab('Service Engineers', Icons.engineering_outlined, 0, _tab == 0 ? count : null),
                   const SizedBox(width: 4),
-                  roleTab('Managers', Icons.manage_accounts_outlined, 1, _tab == 1 ? count : null),
+                  roleTab('EG Manager', Icons.manage_accounts_outlined, 1, _tab == 1 ? count : null),
                 ],
               ),
             ),
             const SizedBox(width: 12),
             Container(width: 1, height: 36, color: _webLine),
             const SizedBox(width: 12),
-            // Date filters - use Expanded to take remaining space
-            Expanded(
-              child: Row(
-                children: [
-                  for (final p in RangePreset.values) ...[
-                    if (p != RangePreset.values.first) const SizedBox(width: 6),
-                    _webRangeChip(p, range),
-                  ],
+            // Date filters - compact, aligned beside the role tabs
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final p in RangePreset.values) ...[
+                  if (p != RangePreset.values.first) const SizedBox(width: 6),
+                  _webRangeChip(p, range),
                 ],
-              ),
+              ],
             ),
           ],
         ),
       ),
-    );
+    ),
+  );
   }
 
   Widget _webRangeChip(RangePreset p, DateRange range) {
@@ -1354,13 +1375,101 @@ class _TechnicianPerformanceScreenState
     );
   }
 
-  void _onExportReport() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Export feature coming soon'),
-        backgroundColor: _green,
-      ),
-    );
+  Future<void> _onExportReport() async {
+    final stats = _tab == 0
+        ? ref.read(technicianPerformanceProvider)
+        : ref.read(managerPerformanceProvider);
+    if (stats.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No data to export'),
+          backgroundColor: _green,
+        ),
+      );
+      return;
+    }
+
+    var totalJobs = 0;
+    var completed = 0;
+    var activeJobs = 0;
+    var overdueJobs = 0;
+    var totalResolution = 0.0;
+    var totalRating = 0.0;
+    var resolutionCount = 0;
+    var ratingCount = 0;
+    for (final stat in stats) {
+      totalJobs += stat.created + stat.active;
+      completed += stat.completed;
+      activeJobs += stat.active;
+      overdueJobs += stat.overdue;
+      if (stat.avgResolutionHours > 0) {
+        totalResolution += stat.avgResolutionHours;
+        resolutionCount++;
+      }
+      if (stat.avgRating > 0) {
+        totalRating += stat.avgRating;
+        ratingCount++;
+      }
+    }
+    final avgResolution =
+        resolutionCount > 0 ? totalResolution / resolutionCount : 0.0;
+    final avgRating = ratingCount > 0 ? totalRating / ratingCount : 0.0;
+    final completionRate = totalJobs > 0 ? (completed / totalJobs) * 100 : 0.0;
+
+    String csv(String value) {
+      if (value.contains(',') ||
+          value.contains('"') ||
+          value.contains('\n') ||
+          value.contains('\r')) {
+        return '"${value.replaceAll('"', '""')}"';
+      }
+      return value;
+    }
+
+    final buffer = StringBuffer()
+      ..writeln('Metric,Value')
+      ..writeln('Total Jobs,$totalJobs')
+      ..writeln('Completed,$completed')
+      ..writeln('Active Jobs,$activeJobs')
+      ..writeln('Overdue SLA,$overdueJobs')
+      ..writeln('Average Resolution (hrs),${avgResolution.toStringAsFixed(1)}')
+      ..writeln('Average Rating,${avgRating.toStringAsFixed(1)}')
+      ..writeln('Completion Rate (%),${completionRate.toStringAsFixed(1)}')
+      ..writeln()
+      ..writeln(
+        'Name,Created,Completed,Active,Overdue,Avg Resolution (hrs),Avg Rating,SLA %',
+      );
+    for (final stat in stats) {
+      buffer.writeln(
+        '${csv(stat.name)},${stat.created},${stat.completed},${stat.active},'
+        '${stat.overdue},${stat.avgResolutionHours},${stat.avgRating},'
+        '${stat.slaCompliance}',
+      );
+    }
+
+    try {
+      await exportCsv(
+        buffer.toString(),
+        'Service_Engineer_Performance_Report.csv',
+      );
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content:
+              Text('Could not export report: ${error.message ?? error.code}'),
+          backgroundColor: _green,
+        ),
+      );
+    } on MissingPluginException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('CSV export is not available on this device'),
+          backgroundColor: _green,
+        ),
+      );
+    }
   }
 
   Future<void> _selectRange(RangePreset p, DateRange range) async {
@@ -1424,6 +1533,11 @@ class _TechnicianPerformanceScreenState
               ),
             ),
           ),
+          IconButton(
+            onPressed: _onExportReport,
+            tooltip: 'Export Report',
+            icon: const Icon(Icons.download_outlined, color: _green),
+          ),
         ],
       ),
     );
@@ -1475,7 +1589,7 @@ class _TechnicianPerformanceScreenState
         children: [
           tab('Service Engineers', 0),
           const SizedBox(width: 10),
-          tab('Managers', 1),
+          tab('EG Managers', 1),
         ],
       ),
     );

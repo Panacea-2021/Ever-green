@@ -1,3 +1,4 @@
+import 'package:evergreen/core/models/backend_models.dart' as backend;
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
 import 'package:evergreen/features/tasks/domain/models/task_event.dart';
 import 'package:evergreen/features/tasks/domain/models/task_item.dart';
@@ -56,6 +57,7 @@ TaskItem _task({
   String assignee = 'Ravi',
   TaskStatus status = TaskStatus.inProgress,
   ApprovalState approval = ApprovalState.inService,
+  int? clientId,
 }) =>
     TaskItem(
       id: '5',
@@ -67,6 +69,12 @@ TaskItem _task({
       priority: TaskPriority.medium,
       createdAt: _t0,
       assignee: assignee,
+      source: clientId == null
+          ? null
+          : backend.ServiceTask.fromJson({
+              'id': 5,
+              'client': {'id': clientId, 'name': 'U'},
+            }),
       approval: approval,
     );
 
@@ -168,19 +176,30 @@ void main() {
   });
 
   group('complete / close permissions', () {
-    test('super admin, manager, POC and client admin once assigned', () {
+    test('super admin, manager, POC (own task) and client admin once assigned', () {
       for (final role in [
         UserRole.superAdmin,
         UserRole.manager,
         UserRole.client,
         UserRole.clientAdmin,
       ]) {
-        expect(canFinishTask(_task(), role), isTrue, reason: '$role');
-        final actions =
-            taskButtonsFor(_task(), _user(role)).map((b) => b.action);
+        final task = _task(clientId: role == UserRole.client ? 9 : 20);
+        final u = _user(role);
+        expect(
+          canFinishTask(task, role, userId: u.backendId),
+          isTrue,
+          reason: '$role',
+        );
+        final actions = taskButtonsFor(task, u).map((b) => b.action);
         expect(actions, contains(TaskAction.markCompleted), reason: '$role');
-        expect(actions, contains(TaskAction.closeTask), reason: '$role');
+        // Mobile: Mark Completed covers closing, so Close Task is not offered.
+        expect(actions, isNot(contains(TaskAction.closeTask)), reason: '$role');
       }
+      // POC cannot finish/confirm a task raised by someone else
+      expect(
+        canFinishTask(_task(clientId: 20), UserRole.client, userId: 9),
+        isFalse,
+      );
       expect(canFinishTask(_task(), UserRole.technician), isFalse);
     });
 
@@ -195,7 +214,7 @@ void main() {
       );
     });
 
-    test('completed tasks only offer closing', () {
+    test('completed tasks offer confirmation instead of closing', () {
       final done = _task(
         status: TaskStatus.closed,
         approval: ApprovalState.completed,
@@ -203,7 +222,8 @@ void main() {
       final actions =
           taskButtonsFor(done, _user(UserRole.manager)).map((b) => b.action);
       expect(actions, isNot(contains(TaskAction.markCompleted)));
-      expect(actions, contains(TaskAction.closeTask));
+      expect(actions, contains(TaskAction.confirmWork));
+      expect(actions, isNot(contains(TaskAction.closeTask)));
     });
   });
 

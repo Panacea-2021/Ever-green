@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/auth/permissions.dart';
 import '../../core/router/routes.dart';
+import '../../l10n/app_localizations.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../../shared/widgets/app_drawer.dart'
@@ -12,7 +13,7 @@ import '../theme/web_tokens.dart';
 
 /// One destination in the web side navigation.
 class WebNavEntry {
-  const WebNavEntry({
+  WebNavEntry({
     required this.label,
     required this.route,
     this.svgIcon,
@@ -55,161 +56,185 @@ class WebSideNav extends ConsumerWidget {
     UserRole role, {
     int? companiesCount,
     int? usersCount,
+    AppLocalizations? l10n,
   }) {
     return [
-      const WebNavEntry(
-        label: 'Dashboard',
+      WebNavEntry(
+        label: l10n?.dashboard ?? 'Dashboard',
         route: Routes.webDashboard,
         svgIcon: 'assets/images/menu_home.svg',
       ),
       if (Permissions.canAccessRoute(role, Routes.amcs))
         WebNavEntry(
-          label: "Company's List",
+          label: l10n?.companyList ?? "Company's List",
           route: Routes.amcs,
           svgIcon: 'assets/images/menu_company_list.svg',
           badge: companiesCount?.toString(),
         ),
+      if (Permissions.canAccessEquipmentList(role))
+        WebNavEntry(
+          label: l10n?.equipmentList ?? 'Equipment List',
+          route: Routes.equipmentList,
+          icon: Icons.precision_manufacturing_outlined,
+        ),
       WebNavEntry(
         label: role.isTechnicianLevel
-            ? 'My Tasks'
+            ? (l10n?.myTasks ?? 'My Tasks')
             : role.isClientSide
-                ? 'My Service Tasks'
-                : 'Task Board',
+                ? (l10n?.myServiceTasks ?? 'My Service Tasks')
+                : (l10n?.taskBoard ?? 'Task Board'),
         route: Routes.tasks,
         svgIcon: 'assets/images/menu_tasks_list.svg',
       ),
-      // Super Admin also gets the personal task views other roles have.
-      if (role == UserRole.superAdmin) ...[
-        const WebNavEntry(
-          label: 'My Tasks',
-          route: Routes.myTasks,
-          icon: Icons.task_alt_outlined,
+      if (Permissions.canViewTicketQueue(role))
+        WebNavEntry(
+          label: l10n?.ticketQueue ?? 'Ticket Queue',
+          route: Routes.ticketQueue,
+          svgIcon: 'assets/images/menu_assign_tasks.svg',
         ),
-        const WebNavEntry(
-          label: 'My Service Tasks',
+      // Super Admin gets the personal My Service Tasks view only (My Tasks
+      // is intentionally not shown for Super Admin).
+      if (role == UserRole.superAdmin) ...[
+        WebNavEntry(
+          label: l10n?.myServiceTasks ?? 'My Service Tasks',
           route: Routes.myServiceTasks,
           icon: Icons.home_repair_service_outlined,
         ),
       ],
-      const WebNavEntry(
-        label: 'Search',
+      // EG Manager gets a personal My Tasks view.
+      if (role == UserRole.manager)
+        WebNavEntry(
+          label: l10n?.myTasks ?? 'My Tasks',
+          route: Routes.myTasks,
+          icon: Icons.task_alt_outlined,
+        ),
+      WebNavEntry(
+        label: l10n?.search ?? 'Search',
         route: Routes.globalSearch,
         svgIcon: 'assets/images/menu_qr_scanner.svg',
       ),
-      const WebNavEntry(
-        label: 'Announcements',
+      WebNavEntry(
+        label: l10n?.announcements ?? 'Announcements',
         route: Routes.announcements,
         icon: Icons.campaign_outlined,
       ),
       if (Permissions.canRaiseTasks(role))
-        const WebNavEntry(
-          label: 'Create Task',
+        WebNavEntry(
+          label: l10n?.createTask ?? 'Create Task',
           route: '${Routes.addTask}/new',
           svgIcon: 'assets/images/menu_add.svg',
         ),
       if (Permissions.canCreateIndividualTask(role))
-        const WebNavEntry(
-          label: 'Create Individual Task',
+        WebNavEntry(
+          label: l10n?.createIndividualTask ?? 'Create Individual Task',
           route: Routes.createIndividualTask,
           svgIcon: 'assets/images/menu_technicians.svg',
         ),
       if (Permissions.canManageAmcs(role))
-        const WebNavEntry(
-          label: 'Add Equipment',
+        WebNavEntry(
+          label: l10n?.addEquipment ?? 'Add Equipment',
           route: '${Routes.addEquipment}/new',
           svgIcon: 'assets/images/menu_add.svg',
         ),
       if (Permissions.canManageUsers(role))
         WebNavEntry(
-          label: 'Users List',
+          label: l10n?.usersList ?? 'Users List',
           route: Routes.usersList,
           svgIcon: 'assets/images/menu_users.svg',
           badge: usersCount?.toString(),
           badgeColor: const Color(0xFFFF2F00),
         ),
-      if (Permissions.canAssignTasks(role))
-        const WebNavEntry(
-          label: 'Ticket Queue',
-          route: Routes.ticketQueue,
-          svgIcon: 'assets/images/menu_assign_tasks.svg',
-        ),
+
       if (Permissions.canManageAmcs(role))
-        const WebNavEntry(
-          label: 'Create Company',
+        WebNavEntry(
+          label: l10n?.createCompany ?? 'Create Company',
           route: Routes.createAmc,
           svgIcon: 'assets/images/menu_flag.svg',
         ),
+      if (Permissions.canManageIssueTypes(role))
+        WebNavEntry(
+          label: l10n?.issueTypes ?? 'Issue Types',
+          route: Routes.issueTypes,
+          icon: Icons.build_circle_outlined,
+        ),
       if (Permissions.canViewRenewals(role))
-        const WebNavEntry(
-          label: 'AMC Renewals',
+        WebNavEntry(
+          label: l10n?.amcRenewals ?? 'AMC Renewals',
           route: Routes.amcRenewals,
           svgIcon: 'assets/images/menu_flag.svg',
         ),
       if (Permissions.canManagePmSchedule(role))
-        const WebNavEntry(
-          label: 'PM Schedule',
+        WebNavEntry(
+          label: l10n?.pmSchedule ?? 'PM Schedule',
           route: Routes.pmSchedule,
           svgIcon: 'assets/images/menu_tasks_list.svg',
         ),
-      if (Permissions.canBulkUpload(role)) ...const [
+      if (Permissions.canBulkUpload(role)) ...[
         WebNavEntry(
-          label: 'Upload Equipments Excel Data',
+          label: l10n?.uploadEquipments ?? 'Upload Equipments Excel Data',
           route: Routes.uploadEquipments,
           svgIcon: 'assets/images/menu_cloud_upload.svg',
         ),
         WebNavEntry(
-          label: 'Upload Service Engineers Excel Data',
+          label:
+              l10n?.uploadTechnicians ?? 'Upload Service Engineers Excel Data',
           route: Routes.uploadTechnicians,
           svgIcon: 'assets/images/menu_cloud_upload.svg',
         ),
         WebNavEntry(
-          label: 'Upload Company Excel Data',
+          label: l10n?.uploadCompanies ?? 'Upload Company Excel Data',
           route: Routes.uploadAmc,
           svgIcon: 'assets/images/menu_cloud_upload.svg',
         ),
         WebNavEntry(
-          label: 'Download QR',
+          label: l10n?.downloadQr ?? 'Download QR',
           route: Routes.downloadQr,
           svgIcon: 'assets/images/menu_qr_scanner.svg',
         ),
       ],
       if (Permissions.canViewTechnicianPerformance(role))
-        const WebNavEntry(
-          label: 'Service Engineer Performance',
+        WebNavEntry(
+          label: l10n?.technicianPerformance ?? 'Service Engineer Performance',
           route: Routes.technicianPerformance,
           svgIcon: 'assets/images/menu_technicians.svg',
         ),
       if (Permissions.canViewAuditLog(role))
-        const WebNavEntry(
-          label: 'Activity History',
+        WebNavEntry(
+          label: l10n?.activityHistory ?? 'Activity History',
           route: Routes.auditLog,
           icon: Icons.history,
         ),
       if (Permissions.canViewAnalytics(role))
-        const WebNavEntry(
-          label: 'Analytics',
+        WebNavEntry(
+          label: l10n?.analytics ?? 'Analytics',
           route: Routes.analytics,
           icon: Icons.bar_chart_outlined,
         ),
       if (Permissions.canViewReports(role))
-        const WebNavEntry(
-          label: 'Reports & Export',
+        WebNavEntry(
+          label: l10n?.reports ?? 'Reports & Export',
           route: Routes.reports,
           icon: Icons.assessment_outlined,
         ),
+      if (Permissions.canViewReports(role))
+        WebNavEntry(
+          label: l10n?.enquiries ?? 'Enquiries',
+          route: Routes.enquiries,
+          icon: Icons.help_outline,
+        ),
       if (Permissions.hasProfileTab(role))
-        const WebNavEntry(
-          label: 'Profile',
+        WebNavEntry(
+          label: l10n?.profile ?? 'Profile',
           route: Routes.profile,
           icon: Icons.person_outline,
         ),
-      const WebNavEntry(
-        label: 'Change Password',
+      WebNavEntry(
+        label: l10n?.changePassword ?? 'Change Password',
         route: Routes.changePassword,
         icon: Icons.lock_outline,
       ),
-      const WebNavEntry(
-        label: 'Settings',
+      WebNavEntry(
+        label: l10n?.settings ?? 'Settings',
         route: Routes.settings,
         icon: Icons.settings_outlined,
       ),
@@ -224,10 +249,66 @@ class WebSideNav extends ConsumerWidget {
     final usersCount = Permissions.canManageUsers(role)
         ? ref.watch(drawerUsersCountProvider).valueOrNull
         : null;
+    final l10n = AppLocalizations.of(context);
     final entries = entriesFor(
       role,
       companiesCount: ref.watch(drawerCompaniesCountProvider),
       usersCount: usersCount,
+      l10n: l10n,
+    );
+    final header = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: collapsed ? 0 : 22,
+        vertical: 24,
+      ),
+      child: Row(
+        mainAxisAlignment:
+            collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.eco, color: WebTokens.green, size: 20),
+          ),
+          if (!collapsed) ...[
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                'Evergreen',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: WebTokens.heading(20, color: Colors.white),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    final menuLabel = !collapsed
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 0, 8),
+            child: Text(
+              l10n?.menu ?? 'MENU',
+              style: WebTokens.eyebrow(color: Colors.white54),
+            ),
+          )
+        : null;
+    final logoutTile = Padding(
+      padding: const EdgeInsets.only(bottom: 16, top: 4),
+      child: _WebNavTile(
+        entry: WebNavEntry(
+          label: l10n?.logout ?? 'Logout',
+          route: Routes.login,
+          icon: Icons.logout,
+        ),
+        active: false,
+        collapsed: collapsed,
+        onTap: onSignOut,
+      ),
     );
 
     return Container(
@@ -239,83 +320,129 @@ class WebSideNav extends ConsumerWidget {
           colors: [Color(0xFF0E501B), WebTokens.greenDeep],
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: collapsed ? 0 : 22,
-              vertical: 24,
-            ),
-            child: Row(
-              mainAxisAlignment:
-                  collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                  ),
-                  child:
-                      const Icon(Icons.eco, color: WebTokens.green, size: 20),
-                ),
-                if (!collapsed) ...[
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      'Evergreen',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: WebTokens.heading(20, color: Colors.white),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxHeight < 160) {
+            return CustomScrollView(
+              primary: false,
+              slivers: [
+                SliverToBoxAdapter(child: header),
+                if (menuLabel != null) SliverToBoxAdapter(child: menuLabel),
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  sliver: SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final entry = entries[index];
+                        return _WebNavTile(
+                          entry: entry,
+                          active: _isActive(entry.route, role: role),
+                          collapsed: collapsed,
+                          onTap: () => onNavigate(entry.route),
+                        );
+                      },
+                      childCount: entries.length,
                     ),
                   ),
-                ],
+                ),
+                SliverToBoxAdapter(child: logoutTile),
               ],
-            ),
-          ),
-          if (!collapsed)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(28, 0, 0, 8),
-              child: Text(
-                'MENU',
-                style: WebTokens.eyebrow(color: Colors.white54),
+            );
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              header,
+              if (menuLabel != null) menuLabel,
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  children: [
+                    for (final entry in entries)
+                      _WebNavTile(
+                        entry: entry,
+                        active: _isActive(entry.route),
+                        collapsed: collapsed,
+                        onTap: () => onNavigate(entry.route),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.only(bottom: 8),
-              children: [
-                for (final entry in entries)
-                  _WebNavTile(
-                    entry: entry,
-                    active: _isActive(entry.route),
-                    collapsed: collapsed,
-                    onTap: () => onNavigate(entry.route),
-                  ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16, top: 4),
-            child: _WebNavTile(
-              entry: const WebNavEntry(
-                label: 'Logout',
-                route: Routes.login,
-                icon: Icons.logout,
-              ),
-              active: false,
-              collapsed: collapsed,
-              onTap: onSignOut,
-            ),
-          ),
-        ],
+              logoutTile,
+            ],
+          );
+        },
       ),
     );
   }
 
-  bool _isActive(String route) => activeRoute == route;
+  bool _isActive(String route, {UserRole? role}) {
+    if (activeRoute == route) return true;
+    // Sub-routes (e.g. /tasks/123) keep their parent module highlighted.
+    if (activeRoute.startsWith('$route/')) return true;
+    // Task details opened from anywhere defaults to the Tasks highlight.
+    if (activeRoute.startsWith(Routes.taskDetails) && route == Routes.tasks) {
+      return true;
+    }
+    // Nested/detail pages keep their parent module highlighted.
+    final parent = _parentRoute(activeRoute, role: role);
+    if (parent != null && parent == route) return true;
+    return false;
+  }
+
+  static String? _parentRoute(String location, {UserRole? role}) {
+    if (location == Routes.addUser ||
+        location.startsWith('${Routes.addUser}/')) {
+      return Routes.usersList;
+    }
+    // Task creation routes are their own sidebar entries; do not map them
+    // to the Tasks/My Service Tasks item (would double-highlight).
+    if (location.startsWith(Routes.taskDetails)) {
+      return Routes.tasks;
+    }
+    if (location == Routes.assignTasks ||
+        location.startsWith('${Routes.assignTasks}/')) {
+      return Routes.tasks;
+    }
+    if (location.startsWith(Routes.equipmentDetails) ||
+        location.startsWith(Routes.equipmentQr) ||
+        location.startsWith(Routes.verifiedEquipments)) {
+      // Equipment List is exclusive to Company Manager; other roles reach
+      // equipment via Tasks, so highlight the Tasks module for them.
+      if (role == UserRole.clientAdmin) return Routes.equipmentList;
+      return Routes.tasks;
+    }
+    if (location.startsWith(Routes.companyDetails) ||
+        location.startsWith(Routes.companyTasks) ||
+        location.startsWith(Routes.companyEquipments)) {
+      return Routes.amcs;
+    }
+    if (location.startsWith(Routes.equipmentDetails) ||
+        location.startsWith(Routes.equipmentQr) ||
+        location.startsWith(Routes.verifiedEquipments) ||
+        location.startsWith(Routes.addEquipment)) {
+      return Routes.equipmentList;
+    }
+    if (location.startsWith(Routes.companyDetails) ||
+        location.startsWith(Routes.companyTasks) ||
+        location.startsWith(Routes.companyEquipments) ||
+        location.startsWith(Routes.createAmc)) {
+      return Routes.amcs;
+    }
+    if (location.startsWith(Routes.technicianTasks) ||
+        location.startsWith(Routes.techniciansList)) {
+      return Routes.techniciansList;
+    }
+    if (location == Routes.editProfile ||
+        location.startsWith('${Routes.editProfile}/')) {
+      return Routes.profile;
+    }
+    if (location.startsWith(Routes.taskBoard)) {
+      return Routes.taskBoard;
+    }
+    return null;
+  }
 }
 
 class _WebNavTile extends StatefulWidget {
@@ -355,6 +482,11 @@ class _WebNavTileState extends State<_WebNavTile> {
             width: 20,
             height: 20,
             colorFilter: ColorFilter.mode(fg, BlendMode.srcIn),
+            placeholderBuilder: (_) => Icon(
+              entry.icon ?? Icons.circle_outlined,
+              size: 20,
+              color: fg,
+            ),
           )
         : Icon(entry.icon, size: 20, color: fg);
 

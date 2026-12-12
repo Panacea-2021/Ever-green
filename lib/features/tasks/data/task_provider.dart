@@ -60,13 +60,10 @@ Map<QueueTab, List<TaskItem>> queueTabs(
     for (final tab in QueueTab.values)
       tab: tasks.where((t) => t.inQueueTab(tab, now)).toList(),
   };
-  tabs[QueueTab.unassigned]!
-      .sort((a, b) => _byOverdueThenPriorityThenAge(a, b, now));
-  tabs[QueueTab.awaiting]!.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-  tabs[QueueTab.assigned]!
-      .sort((a, b) => _byOverdueThenPriorityThenAge(a, b, now));
-  tabs[QueueTab.escalation]!
-      .sort((a, b) => a.statusChangedAt.compareTo(b.statusChangedAt));
+  // Newest created ticket first in every tab, by the backend creation time.
+  for (final tab in QueueTab.values) {
+    tabs[tab]!.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
   return tabs;
 }
 
@@ -239,6 +236,7 @@ class TaskActions {
       if (priority != null) 'priority': priority.key,
       if (dueDate != null) 'due_date': _date(dueDate),
     });
+    _ref.invalidate(tasksProvider);
     _ref.invalidate(activeTaskForEquipmentProvider(equipmentId));
   }
 
@@ -290,6 +288,7 @@ class TaskActions {
         images: images,
       ),
     );
+    _ref.invalidate(tasksProvider);
   }
 
   Future<void> update(
@@ -362,6 +361,10 @@ class TaskActions {
 
   Future<void> escalate(TaskItem t, {required String reason}) async {
     await _post('user/escalateTask', {'task_link': t.taskId, 'reason': reason});
+  }
+
+  Future<void> deescalate(TaskItem t) async {
+    await _post('user/deescalateTask', {'task_link': t.taskId});
   }
 
   /// Moves the ticket to [status] (`updateTaskStatus`). Use [startWork] and
@@ -477,6 +480,18 @@ class TaskActions {
       if (serviceSatisfactory != null)
         'service_satisfactory': serviceSatisfactory,
       if (isRunningSmoothly != null) 'is_running_smoothly': isRunningSmoothly,
+    });
+  }
+
+  /// Confirms completed work (without rating) and closes the ticket.
+  /// Used by Super Admin, Manager, or Client Admin to confirm that work
+  /// has been completed satisfactorily. This moves the task from
+  /// "completed" status to "closed" status with "confirmed" approval stage.
+  Future<void> confirmWork(TaskItem t, {String? note}) async {
+    await _post('user/updateTaskStatus', {
+      'task_user_link': _taskUserLink(t),
+      'status': ServiceStatus.closed.key,
+      if (note != null && note.trim().isNotEmpty) 'reason': note.trim(),
     });
   }
 

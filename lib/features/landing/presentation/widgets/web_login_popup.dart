@@ -336,7 +336,7 @@ class _WebLoginPopupState extends ConsumerState<WebLoginPopup> {
               const Text('Reset Password', style: WebLoginPopupStyles.title),
               const SizedBox(height: 10),
               const Text(
-                'Enter your registered mobile number and we will email your password to you.',
+                'Enter your phone number. We will email the password to the email linked with that number.',
                 style: WebLoginPopupStyles.subtitle,
               ),
               const SizedBox(height: 36),

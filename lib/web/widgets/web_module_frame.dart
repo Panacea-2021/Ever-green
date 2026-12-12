@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/data/evergreen_repository.dart';
 import '../../core/router/routes.dart';
 import '../../features/auth/domain/models/user_model.dart';
+import '../../l10n/app_localizations.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/notifications/data/notifications_provider.dart';
 import '../../shared/providers/auth_state_provider.dart';
@@ -40,7 +41,6 @@ class WebModuleFrame extends ConsumerStatefulWidget {
 
   /// Form and settings pages (matched by prefix, so `/add-task/new` counts).
   static const _formPaths = [
-    Routes.addUser,
     Routes.editProfile,
     Routes.downloadQr,
   ];
@@ -60,6 +60,10 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.privacy,
     Routes.contact,
     Routes.services,
+    Routes.amcPlanDetails,
+    Routes.basicAmcPlanDetails,
+    Routes.standardAmcPlanDetails,
+    Routes.premiumAmcPlanDetails,
     Routes.industries,
     Routes.technicians,
     Routes.about,
@@ -67,10 +71,51 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.unauthorized,
   };
 
+  /// Top-level main navigation pages where the top-bar Back button is hidden.
+  /// Any other authenticated module route (detail, create, edit, or nested
+  /// sub-pages) shows the Back button before the page heading.
+  static const _mainNavigationPaths = {
+    Routes.webDashboard,
+    Routes.amcs,
+    Routes.equipmentList,
+    Routes.tasks,
+    Routes.ticketQueue,
+    Routes.myServiceTasks,
+    Routes.myTasks,
+    Routes.globalSearch,
+    Routes.announcements,
+    Routes.usersList,
+    Routes.issueTypes,
+    Routes.serviceTypes,
+    Routes.amcRenewals,
+    Routes.pmSchedule,
+    Routes.uploadEquipments,
+    Routes.uploadTechnicians,
+    Routes.uploadAmc,
+    Routes.downloadQr,
+    Routes.technicianPerformance,
+    Routes.auditLog,
+    Routes.analytics,
+    Routes.reports,
+    Routes.enquiries,
+    Routes.profile,
+    Routes.changePassword,
+    Routes.settings,
+    Routes.admin,
+  };
+
+  /// Returns whether the top-bar Back button should be visible for [location].
+  /// Main navigation pages hide it; nested/detail/sub-pages show it.
+  static bool shouldShowBackButton(String location) {
+    if (location.isEmpty || _unframedPaths.contains(location)) return false;
+    return !_mainNavigationPaths.contains(location);
+  }
+
   /// Modules that have a dedicated web layout; they draw straight onto the
   /// page background instead of inside a framed panel.
   static const _webDesignedPaths = {
     Routes.webDashboard,
+    Routes.selectAmc,
     Routes.tasks,
     Routes.myTasks,
     Routes.myServiceTasks,
@@ -81,6 +126,8 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.ticketQueue,
     Routes.reports,
     Routes.announcements,
+    Routes.enquiries,
+    Routes.equipmentList,
   };
 
   /// Module pages shown in a card with their own icon-and-title header
@@ -96,13 +143,13 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.downloadQr,
     Routes.technicianPerformance,
     Routes.auditLog,
-    Routes.profile,
     Routes.changePassword,
     Routes.settings,
   ];
 
   /// Titles for pages that are not sidebar destinations.
   static const _detailTitles = {
+    Routes.taskBoard: 'Task History',
     Routes.taskDetails: 'Task Details',
     Routes.companyDetails: 'Company Details',
     Routes.companyTasks: 'Company Tasks',
@@ -111,12 +158,16 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.equipmentQr: 'Equipment QR',
     Routes.addEquipment: 'Add Equipment',
     Routes.addTask: 'Create Task',
+    Routes.createAmc: 'Create Company',
+    Routes.createIndividualTask: 'Create Individual Task',
     Routes.notifications: 'Notifications',
     Routes.announcements: 'Announcements',
     Routes.myTasks: 'My Tasks',
     Routes.myServiceTasks: 'My Service Tasks',
+    Routes.profile: 'Profile',
     Routes.editProfile: 'Edit Profile',
     Routes.addUser: 'Add User',
+    Routes.selectAmc: 'Select AMC',
     Routes.technicianTasks: 'Service Engineer Tasks',
     Routes.techniciansList: 'Service Engineers',
     Routes.assignTasks: 'Assign Tasks',
@@ -124,6 +175,7 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.analytics: 'Analytics',
     Routes.scanner: 'Scan QR',
     Routes.reports: 'Reports & Export Center',
+    Routes.enquiries: 'Enquiries',
   };
 
   @override
@@ -132,7 +184,9 @@ class WebModuleFrame extends ConsumerStatefulWidget {
 
 class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
   final _contentKey = GlobalKey();
+  final List<String> _locationHistory = [];
   String _location = '';
+  bool _skipNextHistoryUpdate = false;
 
   @override
   void initState() {
@@ -176,12 +230,35 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
     if (!mounted) return;
     final location = _currentLocation();
     if (location != _location) {
+      if (_skipNextHistoryUpdate) {
+        _skipNextHistoryUpdate = false;
+      } else if (_isModuleLocation(_location) && _isModuleLocation(location)) {
+        _locationHistory.add(_location);
+      } else if (!_isModuleLocation(location)) {
+        _locationHistory.clear();
+      }
       // Clear header actions when navigating to a new page
       // The new page will set its own actions if needed
       ref.read(webHeaderActionsProvider).clearActions();
       setState(() => _location = location);
       _refreshIfStale();
+    } else {
+      // Ensure the frame rebuilds so the sidebar reflects the current route
+      // even when the location string is unchanged.
+      setState(() {});
     }
+  }
+
+  bool _isModuleLocation(String location) =>
+      location.isNotEmpty && !WebModuleFrame._unframedPaths.contains(location);
+
+  void _goBack() {
+    final previous = _locationHistory.isNotEmpty
+        ? _locationHistory.removeLast()
+        : Routes.webDashboard;
+    if (previous == _location) return;
+    _skipNextHistoryUpdate = true;
+    widget.router.go(previous);
   }
 
   DateTime _lastRefresh = DateTime.now();
@@ -204,6 +281,9 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
         .any((p) => location == p || location.startsWith('$p/'))) {
       return WebModuleFrame.uploadContentWidth;
     }
+    if (location == Routes.addUser) {
+      return double.infinity;
+    }
     for (final p in WebModuleFrame._formPaths) {
       if (location == p || location.startsWith('$p/')) {
         return WebModuleFrame.formContentWidth;
@@ -222,15 +302,24 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
   }
 
   WebNavEntry? _entryFor(UserRole role) {
-    for (final entry in WebSideNav.entriesFor(role)) {
+    final l10n = AppLocalizations.of(context);
+    for (final entry in WebSideNav.entriesFor(role, l10n: l10n)) {
       if (entry.route == _location) return entry;
     }
     return null;
   }
 
   String _titleFor(UserRole role) {
-    for (final entry in WebSideNav.entriesFor(role)) {
+    final l10n = AppLocalizations.of(context);
+    for (final entry in WebSideNav.entriesFor(role, l10n: l10n)) {
       if (entry.route == _location) return entry.label;
+    }
+    if (_location == Routes.createAmc &&
+        (widget.router.routerDelegate.currentConfiguration.uri
+                    .queryParameters['companyId'] ??
+                '')
+            .isNotEmpty) {
+      return 'Edit Company';
     }
     for (final e in WebModuleFrame._detailTitles.entries) {
       if (_location == e.key || _location.startsWith('${e.key}/')) {
@@ -256,41 +345,48 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
     if (!framed) return content;
 
     final role = ref.watch(currentUserRoleProvider);
-    final webDesigned = WebModuleFrame._webDesignedPaths.contains(_location) ||
-        _location.startsWith('${Routes.companyDetails}/');
+    final currentLocation = _currentLocation();
+    final webDesigned =
+        WebModuleFrame._webDesignedPaths.contains(currentLocation) ||
+            currentLocation.startsWith('${Routes.companyDetails}/') ||
+            WebModuleFrame._webDesignedPaths.contains(_location);
     final bannered = WebModuleFrame._bannerPaths
         .any((p) => _location == p || _location.startsWith('$p/'));
     final title = _titleFor(role);
 
-    final screenWidth = MediaQuery.sizeOf(context).width;
-
     return Material(
-      color: WebTokens.cream,
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: Row(
         children: [
-          // ── Left side navigation (vertical sidebar) ───────────────────────
           WebSideNav(
             activeRoute: _location,
             onNavigate: _navigate,
             onSignOut: _signOut,
           ),
-          // ── Content area ──────────────────────────────────────────────────
           Expanded(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Top bar with title, notifications, and user avatar
                 _WebTopBar(
                   title: title,
+                  router: widget.router,
+                  onBack: _goBack,
+                  showBackButton: WebModuleFrame.shouldShowBackButton(_location),
                   showUserInfo: _location == Routes.webDashboard,
+                  location: _location,
                 ),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final mq = MediaQuery.of(context);
                       if (webDesigned) {
+                        final safeSize = (constraints.maxWidth > 0 &&
+                                constraints.maxHeight > 0)
+                            ? constraints.biggest
+                            : mq.size;
                         return MediaQuery(
                           data: mq.copyWith(
-                            size: constraints.biggest,
+                            size: safeSize,
                             padding: EdgeInsets.zero,
                             viewPadding: EdgeInsets.zero,
                           ),
@@ -308,7 +404,8 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
                           mq: mq,
                           constraints: constraints,
                           compact: WebModuleFrame._uploadPaths.any(
-                            (p) => _location == p || _location.startsWith('$p/'),
+                            (p) =>
+                                _location == p || _location.startsWith('$p/'),
                           ),
                           entry: _entryFor(role),
                           title: title,
@@ -321,7 +418,9 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
                         child: Container(
                           width: width,
                           height: height,
-                          margin: const EdgeInsets.only(top: 24),
+                          margin: _location == Routes.usersList
+                              ? EdgeInsets.zero
+                              : const EdgeInsets.only(top: 24),
                           clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(
                             color: Colors.white,
@@ -480,7 +579,7 @@ class _WebRestoringSession extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: WebTokens.cream,
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -543,44 +642,88 @@ class _WebRestoringSession extends StatelessWidget {
 /// user avatar. Also displays page-specific action buttons from the
 /// webHeaderActionsProvider.
 class _WebTopBar extends ConsumerWidget {
-  const _WebTopBar({required this.title, this.showUserInfo = true});
+  const _WebTopBar({
+    required this.title,
+    required this.router,
+    required this.onBack,
+    required this.showBackButton,
+    this.showUserInfo = true,
+    this.location = '',
+  });
 
   final String title;
+  final GoRouter router;
+  final VoidCallback onBack;
+  final bool showBackButton;
   final bool showUserInfo;
+  final String location;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
     final userName = user?.name ?? '';
-    final unreadCount = ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
-    final headerActions = ref.watch(webHeaderActionsProvider).actions;
+    final unreadCount =
+        ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
+    // Never show list-page actions (e.g. Users List "+ Add") on Add User
+    // or Company Edit.
+    final onAddUser = location == Routes.addUser ||
+        location.startsWith('${Routes.addUser}/');
+    final isEditCompany = (location == Routes.createAmc ||
+            location.startsWith('${Routes.createAmc}/')) &&
+        (router.routerDelegate.currentConfiguration.uri
+                    .queryParameters['companyId'] ??
+                '')
+            .isNotEmpty;
+    final headerActions = (onAddUser || isEditCompany)
+        ? const <WebHeaderAction>[]
+        : ref.watch(webHeaderActionsProvider).actions;
+
+    final compact = MediaQuery.sizeOf(context).width < 600;
 
     return Container(
+      key: showUserInfo ? const ValueKey('web-dashboard-top-bar') : null,
       height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: WebTokens.line)),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 28),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        border: const Border(bottom: const BorderSide(color: WebTokens.line)),
       ),
       child: Row(
         children: [
-          if (title.isNotEmpty)
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: WebTokens.heading(20),
+          if (showBackButton)
+            IconButton(
+              key: const ValueKey('web-module-back-button'),
+              onPressed: onBack,
+              icon: const Icon(Icons.arrow_back),
             ),
-          const Spacer(),
+          if (title.isNotEmpty)
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: WebTokens.heading(20).copyWith(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            )
+          else
+            const Spacer(),
           // Page-specific action buttons (Reset, Save, etc.)
           if (headerActions.isNotEmpty) ...[
             WebHeaderActionButtons(actions: headerActions),
             if (showUserInfo) const SizedBox(width: 24),
           ],
           if (showUserInfo) ...[
-            _NotificationBell(count: unreadCount),
-            const SizedBox(width: 18),
-            _UserAvatar(name: userName),
+            _NotificationBell(
+              count: unreadCount,
+              onPressed: () => router.push(Routes.notifications),
+            ),
+            SizedBox(width: compact ? 8 : 18),
+            _UserAvatar(
+              name: userName,
+              onPressed: () => router.go(Routes.profile),
+            ),
           ],
         ],
       ),
@@ -589,9 +732,13 @@ class _WebTopBar extends ConsumerWidget {
 }
 
 class _NotificationBell extends StatelessWidget {
-  const _NotificationBell({required this.count});
+  const _NotificationBell({
+    required this.count,
+    required this.onPressed,
+  });
 
   final int count;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -600,21 +747,28 @@ class _NotificationBell extends StatelessWidget {
     // Tooltip would look up an Overlay ancestor and fail with
     // "No Overlay widget found" on the web dashboard.
     return IconButton(
+      key: const ValueKey('web-notifications-button'),
+      padding: EdgeInsets.zero,
+      color: WebTokens.green,
       icon: Badge(
         isLabelVisible: count > 0,
         label: Text(count > 99 ? '99+' : '$count'),
         backgroundColor: WebTokens.green,
-        child: const Icon(Icons.notifications_outlined, size: 24),
+        child: const Icon(Icons.notifications_outlined, size: 22),
       ),
-      onPressed: () => context.push(Routes.notifications),
+      onPressed: onPressed,
     );
   }
 }
 
 class _UserAvatar extends StatelessWidget {
-  const _UserAvatar({required this.name});
+  const _UserAvatar({
+    required this.name,
+    required this.onPressed,
+  });
 
   final String name;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -622,25 +776,34 @@ class _UserAvatar extends StatelessWidget {
         ? name.split(' ').take(2).map((w) => w[0].toUpperCase()).join()
         : '?';
 
-    return Container(
-      width: 38,
-      height: 38,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF106220), Color(0xFF0A3F15)],
-        ),
+    return Semantics(
+      button: true,
+      label: 'Open profile',
+      child: InkWell(
+        key: const ValueKey('web-profile-button'),
+        onTap: onPressed,
         borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        initials,
-        style: const TextStyle(
-          fontFamily: WebTokens.fontFamily,
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-          color: Colors.white,
+        child: Container(
+          width: 38,
+          height: 38,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF106220), Color(0xFF0A3F15)],
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            initials,
+            style: const TextStyle(
+              fontFamily: WebTokens.fontFamily,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
         ),
       ),
     );

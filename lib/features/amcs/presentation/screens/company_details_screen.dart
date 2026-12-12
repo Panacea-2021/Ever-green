@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
-import '../../domain/models/amc_contract.dart';
+
 
 const Color _trendDown = Color(0xFFBF0F0F);
 const Color _trendUp = Color(0xFF106220);
@@ -122,7 +122,7 @@ class CompanyDetailsScreen extends ConsumerWidget {
       onRetry: () => ref.invalidate(equipmentsProvider(id)),
     );
 
-    final headerImage = mediaUrl(company?.logo ?? imageUrl);
+    final headerImage = mediaUrl(company?.imageUrl ?? imageUrl);
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -179,10 +179,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Company Name - left: 16px (centered calc), top: 338px
+            // Company Name - left: 16px, positioned cleanly below the 344px header image
             Positioned(
               left: 16,
-              top: 338,
+              top: 362,
               right: 16,
               child: Text(
                 name,
@@ -198,10 +198,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Location Icon - left: 16px, top: 377px, size: 16px
+            // Location Icon - left: 16px, top: 398px, size: 16px
             Positioned(
               left: 16,
-              top: 377,
+              top: 398,
               child: SvgPicture.asset(
                 'assets/images/location_green.svg',
                 width: 16,
@@ -209,10 +209,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Location Text - left: 38px, top: 376px
+            // Location Text - left: 38px, top: 397px
             Positioned(
               left: 38,
-              top: 376,
+              top: 397,
               right: 16,
               child: Text(
                 place,
@@ -228,10 +228,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Tasks Card - left: 16px, top: 425px, w: 361px, h: 151px
+            // Tasks Card - left: 16px, top: 444px, w: 361px, h: 151px
             Positioned(
               left: 16,
-              top: 425,
+              top: 444,
               child: _buildStatCard(
                 context,
                 title: 'Tasks',
@@ -247,10 +247,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Equipments Card - left: 16px, top: 591px, w: 361px, h: 151px
+            // Equipments Card - left: 16px, top: 610px, w: 361px, h: 151px
             Positioned(
               left: 16,
-              top: 591,
+              top: 610,
               child: _buildStatCard(
                 context,
                 title: 'Equipments',

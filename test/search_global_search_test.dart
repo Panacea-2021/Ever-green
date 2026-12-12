@@ -229,20 +229,91 @@ void main() {
       );
     });
 
-    test('clients have no service engineers tab', () {
-      for (final role in [UserRole.client, UserRole.clientAdmin]) {
-        expect(searchTabsFor(role), [
-          SearchTab.companies,
-          SearchTab.equipments,
-          SearchTab.tasks,
-        ]);
-      }
+    test('mobile Technician and Jr Service Engineer search is Tasks only', () {
+      expect(mobileSearchTabsFor(UserRole.technician), [SearchTab.tasks]);
+      expect(mobileSearchTabsFor(UserRole.seniorTechnician), [
+        SearchTab.tasks,
+      ]);
+      expect(mobileSearchTabsFor(UserRole.superAdmin), [
+        SearchTab.companies,
+        SearchTab.equipments,
+        SearchTab.tasks,
+        SearchTab.serviceEngineers,
+      ]);
+    });
+
+    test('client-side roles hide Companies from Search', () {
+      // POC and Company Manager already have Company's List elsewhere.
+      expect(searchTabsFor(UserRole.client), [
+        SearchTab.equipments,
+        SearchTab.tasks,
+      ]);
+      expect(searchTabsFor(UserRole.clientAdmin), [
+        SearchTab.equipments,
+        SearchTab.tasks,
+      ]);
     });
 
     test('no tab label says "Technician"', () {
       for (final t in SearchTab.values) {
         expect(t.label.toLowerCase(), isNot(contains('technician')));
       }
+    });
+  });
+
+  group('webSearchTabsFor', () {
+    test('technician roles search tasks only on web', () {
+      for (final role in const [
+        UserRole.technician,
+        UserRole.seniorTechnician,
+        UserRole.coldRoomTechnician,
+      ]) {
+        expect(webSearchTabsFor(role), const [SearchTab.tasks]);
+      }
+    });
+
+    test('every other role keeps its existing tabs', () {
+      for (final role in const [
+        UserRole.superAdmin,
+        UserRole.manager,
+        UserRole.client,
+        UserRole.clientAdmin,
+      ]) {
+        expect(webSearchTabsFor(role), searchTabsFor(role));
+      }
+    });
+  });
+
+  group('taskVisibleToTechnician', () {
+    test('assigned tasks belong only to their owner', () {
+      expect(taskVisibleToTechnician(companyTask, 4), isTrue);
+      expect(taskVisibleToTechnician(companyTask, 5), isFalse);
+    });
+
+    test('an accepted task follows the accepter, not the assignee', () {
+      final accepted = ServiceTask.fromJson({
+        'id': 32,
+        'status': 'in_progress',
+        'accepted_by': {'id': 7, 'name': 'Accepter'},
+        'technician': {'id': 4, 'name': 'Assigned'},
+        'task': {'id': 13, 'ticket_no': 'TKT-1003', 'name': 'Pump'},
+      });
+      expect(taskVisibleToTechnician(accepted, 7), isTrue);
+      expect(taskVisibleToTechnician(accepted, 4), isFalse);
+    });
+
+    test('unassigned open tasks are visible to every technician', () {
+      expect(taskVisibleToTechnician(individualTask, 4), isTrue);
+      expect(taskVisibleToTechnician(individualTask, 99), isTrue);
+    });
+
+    test('unassigned non-open tasks are hidden', () {
+      final hold = ServiceTask.fromJson({
+        'id': 33,
+        'status': 'hold',
+        'task': {'id': 14, 'ticket_no': 'TKT-1004', 'name': 'Hold ticket'},
+      });
+      expect(taskVisibleToTechnician(hold, 4), isFalse);
     });
   });
 }

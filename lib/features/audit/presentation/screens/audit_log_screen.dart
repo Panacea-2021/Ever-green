@@ -114,6 +114,13 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                     const SizedBox(height: 10),
                   ],
                   _buildDateFilters(),
+                  if (_dateRange?.preset == RangePreset.custom) ...[
+                    const SizedBox(height: 10),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _webCustomFromToRow(),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   _buildResultSummary(filtered.length),
                   const SizedBox(height: 6),
@@ -172,7 +179,33 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
 
   Widget _webFilterBar(bool canFilterEntity, int total) {
     final hasFilters = _entityFilter != null || _dateRange != null || _query.isNotEmpty;
-    
+
+    final entityChips = _entityFilters
+        .map(
+          (filter) => _WebChip(
+            label: filter.$1,
+            icon: filter.$3,
+            selected: _entityFilter == filter.$2,
+            onTap: () => setState(() => _entityFilter = filter.$2),
+          ),
+        )
+        .toList();
+    final dateChips = _dateFilters
+        .map(
+          (filter) => _WebChip(
+            label: filter.$2 == RangePreset.custom &&
+                    _dateRange?.preset == RangePreset.custom
+                ? _customRangeLabel(_dateRange!)
+                : filter.$1,
+            icon: filter.$3,
+            selected: (filter.$2 == null && _dateRange == null) ||
+                (filter.$2 != null && _dateRange?.preset == filter.$2),
+            onTap: () => _onDateChipTap(filter.$2),
+          ),
+        )
+        .toList();
+    final customSelected = _dateRange?.preset == RangePreset.custom;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -188,71 +221,111 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Type and Date Filters in a single row
-          Row(
-            children: [
-              // Entity type filters
-              if (canFilterEntity) ...[
-                _buildFilterSection(
-                  'Type',
-                  _entityFilters.map((f) => _WebChip(
-                    label: f.$1,
-                    icon: f.$3,
-                    selected: _entityFilter == f.$2,
-                    onTap: () => setState(() => _entityFilter = f.$2),
-                  )).toList(),
-                ),
-                const SizedBox(width: 16),
-                Container(width: 1, height: 40, color: _line),
-                const SizedBox(width: 16),
-              ],
-              // Date filters
-              Expanded(
-                child: _buildFilterSection(
-                  'Time',
-                  _dateFilters.map((f) => _WebChip(
-                    label: f.$2 == RangePreset.custom && _dateRange?.preset == RangePreset.custom
-                        ? _dateRange!.summary
-                        : f.$1,
-                    icon: f.$3,
-                    selected: (f.$2 == null && _dateRange == null) ||
-                        (f.$2 != null && _dateRange?.preset == f.$2),
-                    onTap: () => _onDateChipTap(f.$2),
-                  )).toList(),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Container(width: 1, height: 40, color: _line),
-              const SizedBox(width: 16),
-              // Stats badge
-              _webStatsBadge(total, hasFilters),
-            ],
+          if (canFilterEntity) ...[
+            _webFilterRow('Type', entityChips),
+            const SizedBox(height: 12),
+          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 900) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _webFilterRow('Time', dateChips),
+                    if (customSelected) ...[
+                      const SizedBox(height: 12),
+                      _webCustomFromToRow(),
+                    ],
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: _webStatsBadge(total, hasFilters),
+                    ),
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: _webFilterRow('Time', dateChips)),
+                      const SizedBox(width: 16),
+                      Container(width: 1, height: 40, color: _line),
+                      const SizedBox(width: 16),
+                      _webStatsBadge(total, hasFilters),
+                    ],
+                  ),
+                  if (customSelected) ...[
+                    const SizedBox(height: 12),
+                    _webCustomFromToRow(),
+                  ],
+                ],
+              );
+            },
           ),
         ],
       ),
     );
   }
 
-  Widget _buildFilterSection(String label, List<Widget> chips) {
+  /// From / To fields (DD-MM-YYYY) shown when Custom is active.
+  Widget _webCustomFromToRow() {
+    final range = _dateRange!;
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: Colors.black.withValues(alpha: 0.35),
-            letterSpacing: 0.5,
+        Expanded(
+          child: _FromToDateField(
+            label: 'From',
+            value: _fmtDdMmYyyy(range.start),
+            onTap: () => _openCustomRangeDialog(focusStart: true),
           ),
         ),
-        const SizedBox(width: 12),
-        ...chips.map((chip) => Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: chip,
-        )),
+        const SizedBox(width: 16),
+        Expanded(
+          child: _FromToDateField(
+            label: 'To',
+            value: _fmtDdMmYyyy(range.end),
+            onTap: () => _openCustomRangeDialog(focusStart: false),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _webFilterRow(String label, List<Widget> chips) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 42,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Colors.black.withValues(alpha: 0.35),
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < chips.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  chips[i],
+                ],
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -947,7 +1020,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
           final selected = (preset == null && _dateRange == null) ||
               (preset != null && _dateRange?.preset == preset);
           final label = preset == RangePreset.custom && selected
-              ? _dateRange!.summary
+              ? _customRangeLabel(_dateRange!)
               : c.key;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -998,35 +1071,45 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
       return;
     }
     if (preset == RangePreset.custom) {
-      final now = DateTime.now();
-      final initial = _dateRange ??
-          DateRange.custom(now.subtract(const Duration(days: 7)), now);
-      final picked = await showDateRangePicker(
-        context: context,
-        firstDate: DateTime(2020),
-        lastDate: DateTime(2035),
-        initialDateRange: DateTimeRange(start: initial.start, end: initial.end),
-        builder: (context, child) => Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: _green,
-              onPrimary: Colors.white,
-              onSurface: Color(0xFF1C2B20),
-            ),
-          ),
-          child: child!,
-        ),
-      );
-      if (picked != null) {
-        setState(() => _dateRange = DateRange.custom(picked.start, picked.end));
-      }
+      await _openCustomRangeDialog();
       return;
     }
     setState(() => _dateRange = DateRange.fromPreset(preset));
   }
 
+  Future<void> _openCustomRangeDialog({bool focusStart = true}) async {
+    final now = DateTime.now();
+    final initial = _dateRange ??
+        DateRange.custom(now.subtract(const Duration(days: 7)), now);
+    final picked = await showDialog<DateTimeRange>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => _CustomDateRangeDialog(
+        initialStart: initial.start,
+        initialEnd: DateTime(initial.end.year, initial.end.month, initial.end.day),
+        focusStart: focusStart,
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() => _dateRange = DateRange.custom(picked.start, picked.end));
+    }
+  }
+
+  static String _fmtDdMmYyyy(DateTime d) {
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    return '$dd-$mm-${d.year}';
+  }
+
+  static String _customRangeLabel(DateRange range) =>
+      '${_fmtDdMmYyyy(range.start)} → ${_fmtDdMmYyyy(range.end)}';
+
   Widget _buildResultSummary(int count) {
-    final rangeLabel = _dateRange == null ? 'All time' : _dateRange!.summary;
+    final rangeLabel = _dateRange == null
+        ? 'All time'
+        : _dateRange!.preset == RangePreset.custom
+            ? _customRangeLabel(_dateRange!)
+            : _dateRange!.summary;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Row(
@@ -1441,6 +1524,363 @@ class _WebActivityHoverCardState extends State<_WebActivityHoverCard> {
           ],
         ),
         child: widget.child,
+      ),
+    );
+  }
+}
+
+/// From / To date field matching the Activity History custom-range UX.
+class _FromToDateField extends StatelessWidget {
+  const _FromToDateField({
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Colors.black.withValues(alpha: 0.55),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFD5DFD8)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      value,
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1C2B20),
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.calendar_today_outlined,
+                    size: 18,
+                    color: Colors.black.withValues(alpha: 0.55),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dual-calendar dialog: From / To fields + two calendars with year/month pick.
+class _CustomDateRangeDialog extends StatefulWidget {
+  const _CustomDateRangeDialog({
+    required this.initialStart,
+    required this.initialEnd,
+    this.focusStart = true,
+  });
+
+  final DateTime initialStart;
+  final DateTime initialEnd;
+  final bool focusStart;
+
+  @override
+  State<_CustomDateRangeDialog> createState() => _CustomDateRangeDialogState();
+}
+
+class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
+  static const Color _green = Color(0xFF106220);
+  static final DateTime _first = DateTime(2020);
+  static final DateTime _last = DateTime(2035, 12, 31);
+
+  late DateTime _start;
+  late DateTime _end;
+  late bool _editingStart;
+
+  @override
+  void initState() {
+    super.initState();
+    _start = DateTime(
+      widget.initialStart.year,
+      widget.initialStart.month,
+      widget.initialStart.day,
+    );
+    _end = DateTime(
+      widget.initialEnd.year,
+      widget.initialEnd.month,
+      widget.initialEnd.day,
+    );
+    _editingStart = widget.focusStart;
+  }
+
+  String _fmt(DateTime d) {
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    return '$dd-$mm-${d.year}';
+  }
+
+  void _onPicked(DateTime day) {
+    setState(() {
+      final d = DateTime(day.year, day.month, day.day);
+      if (_editingStart) {
+        _start = d;
+        if (_end.isBefore(_start)) _end = _start;
+      } else {
+        _end = d;
+        if (_end.isBefore(_start)) _start = _end;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mediaSize = MediaQuery.sizeOf(context);
+    final wide = mediaSize.width >= 720;
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 740,
+          maxHeight: mediaSize.height * 0.94,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Select date range',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1C2B20),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Tap a calendar header year to jump by year. Use From / To to choose which date you are setting.',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 12,
+                  color: Colors.black.withValues(alpha: 0.5),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _FromToDateField(
+                      label: 'From',
+                      value: _fmt(_start),
+                      onTap: () => setState(() => _editingStart = true),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: _FromToDateField(
+                      label: 'To',
+                      value: _fmt(_end),
+                      onTap: () => setState(() => _editingStart = false),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _editingStart ? 'Selecting start date' : 'Selecting end date',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _green.withValues(alpha: 0.9),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _calendar(true, compact: true)),
+                          const SizedBox(width: 12),
+                          Expanded(child: _calendar(false, compact: true)),
+                        ],
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            _calendar(true),
+                            const SizedBox(height: 12),
+                            _calendar(false),
+                          ],
+                        ),
+                      ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF1C2B20),
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _green,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(
+                      context,
+                      DateTimeRange(start: _start, end: _end),
+                    ),
+                    child: const Text(
+                      'Apply',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _calendar(bool forStart, {bool compact = false}) {
+    final selected = forStart ? _start : _end;
+    final active = _editingStart == forStart;
+    final picker = Theme(
+      data: Theme.of(context).copyWith(
+        colorScheme: const ColorScheme.light(
+          primary: _green,
+          onPrimary: Colors.white,
+          onSurface: Color(0xFF1C2B20),
+        ),
+      ),
+      child: CalendarDatePicker(
+        key: ValueKey('${forStart}_${selected.year}_${selected.month}'),
+        initialDate: selected,
+        firstDate: _first,
+        lastDate: _last,
+        currentDate: DateTime.now(),
+        onDateChanged: (d) {
+          setState(() => _editingStart = forStart);
+          _onPicked(d);
+        },
+      ),
+    );
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7FAF7),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: active ? _green : const Color(0xFFE3ECE5),
+          width: active ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            forStart ? 'From calendar' : 'To calendar',
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: active ? _green : Colors.black54,
+            ),
+          ),
+          if (compact)
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: 312,
+                  height: 300,
+                  child: picker,
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              height: 300,
+              child: picker,
+            ),
+        ],
       ),
     );
   }

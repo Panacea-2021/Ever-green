@@ -17,7 +17,10 @@ enum SearchTab {
 /// Tabs [role] may see: each tab's results open a screen the role is allowed
 /// to reach, and its data comes from an endpoint the backend serves to it.
 List<SearchTab> searchTabsFor(UserRole role) => [
-      if (Permissions.canAccessRoute(role, Routes.amcs)) SearchTab.companies,
+      // Client / Company Manager already have Company's List — hide Companies
+      // from Search so they only browse Equipments and Tasks here.
+      if (Permissions.canAccessRoute(role, Routes.amcs) && !role.isClientSide)
+        SearchTab.companies,
       SearchTab.equipments,
       SearchTab.tasks,
       // `getAllUser` lists service engineers only for admins and senior
@@ -27,6 +30,34 @@ List<SearchTab> searchTabsFor(UserRole role) => [
           role != UserRole.coldRoomTechnician)
         SearchTab.serviceEngineers,
     ];
+
+/// Tabs shown by the web Search module. Technician roles get a Tasks-only
+/// module on web; every other role keeps [searchTabsFor].
+List<SearchTab> webSearchTabsFor(UserRole role) =>
+    role.isTechnicianLevel ? const [SearchTab.tasks] : searchTabsFor(role);
+
+/// Tabs shown by the mobile Search module. Technician and Jr. Service
+/// Engineer see Tasks only. Every other role keeps its existing mobile tabs.
+List<SearchTab> mobileSearchTabsFor(UserRole role) {
+  if (role == UserRole.technician || role == UserRole.seniorTechnician) {
+    return const [SearchTab.tasks];
+  }
+  final tabs = searchTabsFor(role);
+  if (role.isTechnicianLevel) {
+    return tabs.where((t) => t != SearchTab.equipments).toList();
+  }
+  return tabs;
+}
+
+/// Technician visibility rule for `getAllTasks` rows, mirroring
+/// `TaskItem.visibleToTechnician`: unassigned open tickets are visible to
+/// every eligible technician; assigned or accepted tickets only to their
+/// owner.
+bool taskVisibleToTechnician(ServiceTask task, int userId) {
+  final ownerId = task.acceptedBy?.id ?? task.technician?.id;
+  if (ownerId == null) return task.status == TaskStatus.open;
+  return ownerId == userId;
+}
 
 /// Whether every whitespace-separated word of [query] appears
 /// (case-insensitively) in at least one of [fields]. A blank query matches

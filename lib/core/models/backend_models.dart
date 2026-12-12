@@ -17,6 +17,28 @@ DateTime? _date(dynamic v) =>
 bool? _boolOrNull(dynamic v) => v is bool ? v : null;
 Map<String, dynamic>? _map(dynamic v) => v is Map<String, dynamic> ? v : null;
 
+/// Returns the first non-null Map found under any of [keys] in [json],
+/// unwrapping a nested `user`/`data` object when present is NOT done here;
+/// callers handle nesting.
+Map<String, dynamic>? _firstMap(Map<String, dynamic> json, List<String> keys) {
+  for (final k in keys) {
+    final v = json[k];
+    if (v is Map<String, dynamic>) return v;
+    if (v is Map) return v.map((kk, vv) => MapEntry('$kk', vv));
+  }
+  return null;
+}
+
+/// Returns the first non-empty string among [values].
+String _firstNonEmpty(List<dynamic> values) {
+  for (final v in values) {
+    if (v == null) continue;
+    final s = '$v'.trim();
+    if (s.isNotEmpty && s.toLowerCase() != 'null') return s;
+  }
+  return '';
+}
+
 /// `company.service_type`.
 enum CompanyServiceType {
   amc('amc', 'AMC'),
@@ -28,8 +50,10 @@ enum CompanyServiceType {
   final String label;
 
   static CompanyServiceType? fromKey(dynamic key) {
+    if (key == null) return null;
+    final k = '$key'.trim().toLowerCase();
     for (final t in values) {
-      if (t.key == key) return t;
+      if (t.key == k) return t;
     }
     return null;
   }
@@ -37,16 +61,18 @@ enum CompanyServiceType {
 
 /// `company.amc_type` (only for AMC companies).
 enum AmcType {
-  cAmc('c_amc', 'C AMC'),
-  ncAmc('nc_amc', 'NC AMC');
+  cAmc('c_amc', 'C-AMC'),
+  ncAmc('nc_amc', 'NC-AMC');
 
   const AmcType(this.key, this.label);
   final String key;
   final String label;
 
   static AmcType? fromKey(dynamic key) {
+    if (key == null) return null;
+    final k = '$key'.trim().toLowerCase();
     for (final t in values) {
-      if (t.key == key) return t;
+      if (t.key == k) return t;
     }
     return null;
   }
@@ -144,12 +170,14 @@ class ActiveEquipmentTask {
   final String ticketNo;
   final String name;
   final TaskStatus status;
+  final int? equipmentId;
 
   const ActiveEquipmentTask({
     required this.id,
     required this.ticketNo,
     required this.name,
     required this.status,
+    this.equipmentId,
   });
 
   factory ActiveEquipmentTask.fromJson(Map<String, dynamic> json) =>
@@ -158,6 +186,9 @@ class ActiveEquipmentTask {
         ticketNo: _str(json['ticket_no']),
         name: _str(json['name']),
         status: TaskStatus.fromKey(json['status']),
+        equipmentId: json['equipment_link'] == null
+            ? null
+            : _int(json['equipment_link']),
       );
 }
 
@@ -270,6 +301,7 @@ class Company {
   final String email;
   final String? gstNumber;
   final String? location;
+  final String? imageUrl;
   final CompanyServiceType? serviceType;
   final AmcType? amcType;
   final DateTime? startDate;
@@ -283,6 +315,15 @@ class Company {
   /// Client admin linked to the company (`poc_details.user`), if any.
   final TaskPerson? poc;
   final String? pocEmail;
+
+  /// All POC (client) users linked to this company, from `clients`.
+  final List<Map<String, dynamic>> clients;
+
+  /// Company manager (a linked user whose role contains "Manager"), if any.
+  final String managerName;
+  final String managerPhone;
+  final int managerCount;
+
   final Map<String, dynamic> raw;
 
   const Company({
@@ -292,6 +333,7 @@ class Company {
     this.email = '',
     this.gstNumber,
     this.location,
+    this.imageUrl,
     this.serviceType,
     this.amcType,
     this.startDate,
@@ -303,6 +345,10 @@ class Company {
     this.childCompanyCount = 0,
     this.poc,
     this.pocEmail,
+    this.clients = const [],
+    this.managerName = '',
+    this.managerPhone = '',
+    this.managerCount = 0,
     this.raw = const {},
   });
 
@@ -311,8 +357,10 @@ class Company {
   /// "AMC · C AMC", "Non-AMC", or "" when unset.
   String get serviceLabel {
     if (serviceType == null) return '';
-    if (serviceType == CompanyServiceType.amc && amcType != null) {
-      return '${serviceType!.label} · ${amcType!.label}';
+    if (serviceType == CompanyServiceType.amc) {
+      // Show only the AMC category (C-AMC / NC-AMC). Plain AMC (no category)
+      // shows nothing so the cell renders a dash instead of a bare "AMC".
+      return amcType?.label ?? '';
     }
     return serviceType!.label;
   }
@@ -323,7 +371,32 @@ class Company {
       endDate!.isBefore(DateTime.now());
 
   factory Company.fromJson(Map<String, dynamic> json) {
-    final pocUser = _map(_map(json['poc_details'])?['user']);
+    // Accept several possible backend shapes for the linked company manager /
+    // POC user so the name is recovered regardless of the exact key used.
+    final pocUser = _firstMap(json, const [
+      'poc_details',
+      'pocDetails',
+      'poc',
+      'point_of_contact',
+      'pointOfContact',
+    ]);
+    final managerUser = _firstMap(json, const [
+      'manager_details',
+      'managerDetails',
+      'manager',
+      'company_manager',
+      'companyManager',
+      'admin_details',
+      'adminDetails',
+      'admin',
+      'client_admin',
+      'clientAdmin',
+    ]);
+    final managerCount = json['managerCount'] != null
+        ? _int(json['managerCount'])
+        : (json['managers'] is List
+            ? (json['managers'] as List).length
+            : ((managerUser != null || pocUser != null) ? 1 : 0));
     return Company(
       id: _int(json['id']),
       name: _str(json['name']),
@@ -331,6 +404,13 @@ class Company {
       email: _str(json['email']),
       gstNumber: _strOrNull(json['gst_number']),
       location: _strOrNull(json['location']),
+      imageUrl: _strOrNull(json['image_url'] ??
+          json['imageUrl'] ??
+          json['logo_url'] ??
+          json['logo'] ??
+          json['avatar_url'] ??
+          json['photo'] ??
+          json['image'],),
       serviceType: CompanyServiceType.fromKey(json['service_type']),
       amcType: AmcType.fromKey(json['amc_type']),
       startDate: _date(json['start_date']),
@@ -343,8 +423,40 @@ class Company {
           .whereType<Map<String, dynamic>>()
           .map(Equipment.fromJson)
           .toList(),
-      poc: TaskPerson.fromJson(pocUser),
-      pocEmail: _strOrNull(pocUser?['email']),
+      poc: TaskPerson.fromJson(pocUser?['user'] is Map ? pocUser!['user'] as Map<String, dynamic> : pocUser),
+      pocEmail: _strOrNull((pocUser?['user'] is Map ? pocUser!['user'] : pocUser)?['email']),
+      clients: (json['clients'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
+      managerName: _firstNonEmpty([
+        json['managerName'],
+        json['manager_name'],
+        json['companyManagerName'],
+        json['company_manager_name'],
+        json['adminName'],
+        json['admin_name'],
+        json['pocName'],
+        json['poc_name'],
+        (managerUser?['user'] is Map ? managerUser!['user']['name'] : null),
+        managerUser?['name'],
+        managerUser?['full_name'],
+        (pocUser?['user'] is Map ? pocUser!['user']['name'] : null),
+        pocUser?['name'],
+        pocUser?['full_name'],
+      ]),
+      managerPhone: _firstNonEmpty([
+        json['managerPhone'],
+        json['manager_phone'],
+        json['companyManagerPhone'],
+        json['company_manager_phone'],
+        json['adminPhone'],
+        json['admin_phone'],
+        json['pocPhone'],
+        json['poc_phone'],
+        (managerUser?['user'] is Map ? managerUser!['user']['phone'] : null),
+        managerUser?['phone'],
+        (pocUser?['user'] is Map ? pocUser!['user']['phone'] : null),
+        pocUser?['phone'],
+      ]),
+      managerCount: managerCount,
       raw: json,
     );
   }
@@ -373,6 +485,7 @@ class Equipment {
   final DateTime? verifiedAt;
   final TaskPerson? verifier;
   final ServiceType? serviceType;
+  final String? createdByName;
   final Map<String, dynamic> raw;
 
   const Equipment({
@@ -398,36 +511,50 @@ class Equipment {
     this.verifiedAt,
     this.verifier,
     this.serviceType,
+    this.createdByName,
     this.raw = const {},
   });
 
   factory Equipment.fromJson(Map<String, dynamic> json) {
-    final company = _map(json['company']);
+    final rawCompany = json['company'] ?? json['company_details'] ?? json['companyDetails'];
+    final company = rawCompany is Map<String, dynamic>
+        ? rawCompany
+        : (rawCompany is Map ? rawCompany.map((k, v) => MapEntry('$k', v)) : null);
+    // If the backend returns the company as a plain string/address, treat it
+    // as the company name so it is not lost.
+    final companyFromString = rawCompany is String ? rawCompany : null;
     return Equipment(
       id: _int(json['id']),
-      name: _str(json['name']),
-      make: _strOrNull(json['make']),
-      model: _strOrNull(json['model']),
-      egSerialNumber: _str(json['eg_serial_number']),
-      serialNumber: _strOrNull(json['serial_number']),
+      name: _str(json['name'] ?? json['equipment_name'] ?? json['equipmentName'] ?? json['title'] ?? json['equipmentName']),
+      make: _strOrNull(json['make'] ?? json['manufacturer']),
+      model: _strOrNull(json['model'] ?? json['model_number'] ?? json['modelNumber']),
+      egSerialNumber: _str(json['eg_serial_number'] ?? json['egSerialNumber'] ?? json['serial'] ?? json['asset_number']),
+      serialNumber: _strOrNull(json['serial_number'] ?? json['serialNumber']),
       specifications: _strOrNull(json['specifications']),
-      imageUrl: _strOrNull(json['image_url']),
+      imageUrl: _strOrNull(json['image_url'] ?? json['imageUrl'] ?? json['photo'] ?? json['image']),
       manufacturerDate:
           _date(json['manufacturer_date'] ?? json['manufacturerDate']),
-      location: _strOrNull(json['location']),
+      location: _strOrNull(json['location'] ?? json['address'] ?? json['company_address'] ?? json['site'] ?? json['site_address']),
       description: _strOrNull(json['description']),
       tmFrequency:
           TmFrequency.fromKey(json['tm_frequency'] ?? json['tmFrequency']),
-      companyId: _intOrNull(json['company_link']),
-      company: company == null ? null : Company.fromJson(company),
+      companyId: _intOrNull(json['company_link'] ?? json['companyId'] ?? json['company_id']),
+      company: company == null && companyFromString == null
+          ? null
+          : (company == null
+              ? Company(id: 0, name: companyFromString!, branchName: '')
+              : Company.fromJson(company)),
       manual: _strOrNull(json['manual']),
       isActive: json['is_active'] != false,
       status: EquipmentCondition.fromKey(json['status']),
-      type: _strOrNull(json['type']),
-      installedAt: _date(json['installed_at']),
-      verifiedAt: _date(json['verified_at']),
-      verifier: TaskPerson.fromJson(json['verifier']),
-      serviceType: ServiceType.fromNullable(json['service_type']),
+      type: _strOrNull(json['type'] ?? json['category'] ?? json['equipment_type'] ?? json['equipmentType']),
+      installedAt: _date(json['installed_at'] ?? json['installedAt']),
+      verifiedAt: _date(json['verified_at'] ?? json['verifiedAt']),
+      verifier: (json['verified_by'] ?? json['verifier']) is Map
+          ? TaskPerson.fromJson((json['verified_by'] ?? json['verifier']) as Map<String, dynamic>)
+          : null,
+      serviceType: ServiceType.fromNullable(json['service_type'] ?? json['serviceType']),
+      createdByName: _strOrNull(json['created_by_name'] ?? json['createdByName']),
       raw: json,
     );
   }
@@ -517,6 +644,9 @@ class ServiceTask {
   final Equipment? equipment;
   final TaskPerson? client;
   final TaskPerson? technician;
+  final TaskPerson? raisedBy;
+  final TaskPerson? acceptedBy;
+  final String? assignedBy;
   final TaskPerson? manager;
   final TaskPriorityLevel priority;
   final ApprovalStage approval;
@@ -573,6 +703,9 @@ class ServiceTask {
     this.equipment,
     this.client,
     this.technician,
+    this.raisedBy,
+    this.acceptedBy,
+    this.assignedBy,
     this.manager,
     this.priority = TaskPriorityLevel.medium,
     this.approval = ApprovalStage.requested,
@@ -637,10 +770,24 @@ class ServiceTask {
       notes: _strOrNull(task['notes']),
       rating: _intOrNull(task['rating']),
       statusReason: nested != null ? _strOrNull(json['reason']) : null,
-      images: (task['image'] as List? ?? const [])
-          .map((e) => e is Map ? _str(e['url']) : _str(e))
-          .where((e) => e.isNotEmpty)
-          .toList(),
+      images: (() {
+        final raw = task['image'] ??
+            task['images'] ??
+            task['image_url'] ??
+            task['imageUrl'] ??
+            task['photo'] ??
+            task['photos'] ??
+            task['attachment'] ??
+            task['attachments'];
+        if (raw is List) {
+          return raw
+              .map((e) => e is Map ? _str(e['url'] ?? e['image_url'] ?? e['imageUrl'] ?? e['path'] ?? e['file']) : _str(e))
+              .where((e) => e.isNotEmpty)
+              .toList();
+        }
+        if (raw is String && raw.trim().isNotEmpty) return [raw.trim()];
+        return const <String>[];
+      })(),
       holdReasons: (task['hold_reason'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(HoldReason.fromJson)
@@ -648,6 +795,9 @@ class ServiceTask {
       equipment: equipment == null ? null : Equipment.fromJson(equipment),
       client: TaskPerson.fromJson(json['client']),
       technician: TaskPerson.fromJson(json['technician']),
+      raisedBy: TaskPerson.fromJson(json['raised_by']),
+      acceptedBy: TaskPerson.fromJson(json['accepted_by']),
+      assignedBy: _strOrNull(json['assigned_by']),
       manager: TaskPerson.fromJson(json['manager']),
       priority: TaskPriorityLevel.fromKey(task['priority']),
       approval: ApprovalStage.fromKey(task['approval']),
@@ -699,13 +849,31 @@ class AppNotification {
 
   factory AppNotification.fromJson(Map<String, dynamic> json) =>
       AppNotification(
-        id: _int(json['id']),
-        title: _str(json['title']),
-        description: _str(json['description']),
-        imageUrl: _strOrNull(json['image_url']),
-        taskId: _intOrNull(json['task_link']),
-        isRead: json['is_read'] == true,
-        createdAt: _date(json['created_at']),
+        id: _int(json['id'] ?? json['notification_id'] ?? json['notificationId']),
+        title: _str(json['title'] ?? json['subject'] ?? json['name']),
+        description: _str(json['description'] ??
+            json['message'] ??
+            json['body'] ??
+            json['content'] ??
+            json['text'],),
+        imageUrl: _strOrNull(json['image_url'] ??
+            json['imageUrl'] ??
+            json['image'] ??
+            json['avatar_url'],),
+        taskId: _intOrNull(json['task_link'] ??
+            json['task_id'] ??
+            json['taskId'] ??
+            json['task'],),
+        isRead: json['is_read'] == true ||
+            json['isRead'] == true ||
+            json['read'] == true ||
+            json['read_at'] != null ||
+            json['readAt'] != null,
+        createdAt: _date(json['created_at'] ??
+            json['createdAt'] ??
+            json['timestamp'] ??
+            json['time'] ??
+            json['date'],),
       );
 }
 

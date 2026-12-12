@@ -16,16 +16,28 @@ class DownloadAppSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final viewport = MediaQuery.sizeOf(context);
+    final screenWidth = viewport.width;
+    final screenHeight = viewport.height;
     final isMobile = screenWidth < 768;
     final isTablet = screenWidth >= 768 && screenWidth < 1024;
+    final isDesktop = !isMobile && !isTablet;
+    final verticalPadding = isMobile
+        ? 40.0
+        : isTablet
+            ? 32.0
+            : (screenHeight * 0.035).clamp(16.0, 40.0).toDouble();
+    final titleFontSize =
+        isMobile ? 36.0 : (screenHeight * 0.075).clamp(48.0, 64.0).toDouble();
+    final desktopGap = (screenHeight * 0.025).clamp(12.0, 28.0).toDouble();
 
     return Container(
       width: double.infinity,
+      height: isDesktop ? screenHeight : null,
       color: LandingColors.bgCream,
       padding: EdgeInsets.symmetric(
         horizontal: isMobile ? 20 : 48,
-        vertical: isMobile ? 60 : 88,
+        vertical: verticalPadding,
       ),
       child: Stack(
         clipBehavior: Clip.none,
@@ -44,20 +56,35 @@ class DownloadAppSection extends StatelessWidget {
               Text(
                 'Download our app\nfor the kitchen',
                 textAlign: TextAlign.center,
-                style: LandingTypography.appTitle.copyWith(
-                  fontSize: isMobile ? 36 : 64,
-                ),
+                style: LandingTypography.appTitle
+                    .copyWith(fontSize: titleFontSize),
               ),
 
-              SizedBox(height: isMobile ? 24 : 28),
+              SizedBox(
+                height: isMobile ? 24 : (isDesktop ? desktopGap : 20),
+              ),
 
               // Store badges
               _buildStoreBadges(isMobile),
 
-              SizedBox(height: isMobile ? 32 : 28),
+              SizedBox(
+                height: isMobile ? 32 : (isDesktop ? desktopGap : 20),
+              ),
 
               // Stage with phone and feature cards
-              _buildStage(isMobile, isTablet, screenWidth),
+              if (isMobile)
+                _buildMobileStage(screenWidth)
+              else if (isDesktop)
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => _buildStage(
+                      screenWidth,
+                      availableHeight: constraints.maxHeight,
+                    ),
+                  ),
+                )
+              else
+                _buildStage(screenWidth),
             ],
           ),
         ],
@@ -95,54 +122,116 @@ class DownloadAppSection extends StatelessWidget {
   }
 
   Widget _buildStoreBadges(bool isMobile) {
+    final badges = [
+      _StoreBadge(
+        icon: LandingAssets.iconApple,
+        label: 'Download on the',
+        storeName: 'App Store',
+        onTap: onAppStore,
+      ),
+      _StoreBadge(
+        icon: LandingAssets.iconPlay,
+        label: 'GET IT ON',
+        storeName: 'Google Play',
+        onTap: onGooglePlay,
+      ),
+    ];
+
+    if (isMobile) {
+      return Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 12,
+        runSpacing: 12,
+        children: badges,
+      );
+    }
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        _StoreBadge(
-          icon: LandingAssets.iconApple,
-          label: 'Download on the',
-          storeName: 'App Store',
-          onTap: onAppStore,
-        ),
+        badges[0],
         const SizedBox(width: 12),
-        _StoreBadge(
-          icon: LandingAssets.iconPlay,
-          label: 'GET IT ON',
-          storeName: 'Google Play',
-          onTap: onGooglePlay,
-        ),
+        badges[1],
       ],
     );
   }
 
-  Widget _buildStage(bool isMobile, bool isTablet, double screenWidth) {
-    if (isMobile) {
-      return _buildMobileStage();
-    }
-
-    final scale = (screenWidth / 1440).clamp(0.7, 1.0);
+  Widget _buildStage(double screenWidth, {double? availableHeight}) {
+    final isDesktop = screenWidth >= 1024;
+    final widthScale = (screenWidth / 1440).clamp(0.7, 1.0).toDouble();
+    final contentScale = ((screenWidth - 96) / 988).clamp(0.0, 1.0).toDouble();
+    final fittedWidthScale =
+        widthScale < contentScale ? widthScale : contentScale;
+    final heightScale = availableHeight == null
+        ? 1.0
+        : (availableHeight / 636).clamp(0.0, 1.0).toDouble();
+    final scale =
+        fittedWidthScale < heightScale ? fittedWidthScale : heightScale;
+    final phoneLeft = (screenWidth - 96 - 320 * scale) / 2;
+    final leftCardBaseLeft = (isDesktop ? 185 : 48) * scale;
+    final leftCardBaseRight = leftCardBaseLeft + 320 * scale;
+    final leftCardShift = (phoneLeft - leftCardBaseRight - 8 * scale)
+        .clamp(0.0, 8 * scale)
+        .toDouble();
+    final leftCardLeft = leftCardBaseLeft + leftCardShift;
+    final mixerGap = phoneLeft - leftCardBaseRight;
+    final phoneRight = phoneLeft + 320 * scale;
+    final rightCardLeft = screenWidth - 96 - 300 * scale;
+    final rightCardShift = (rightCardLeft - phoneRight - 8 * scale)
+        .clamp(0.0, 16 * scale)
+        .toDouble();
+    final canPlaceMixerBesideCard = isDesktop && mixerGap > 16 * scale;
+    const mixerVisibleWidthRatio = 0.53;
+    final mixerWidth = canPlaceMixerBesideCard
+        ? ((mixerGap - 16 * scale) / mixerVisibleWidthRatio)
+            .clamp(0.0, 340 * scale)
+            .toDouble()
+        : 340 * scale;
+    final leftContentWidth =
+        mixerWidth > 320 * scale ? mixerWidth : 320 * scale;
+    final leftContentLeft = leftCardLeft + (320 * scale - leftContentWidth) / 2;
+    final mixerHeight = mixerWidth * (320 / 340);
 
     return SizedBox(
-      height: 636 * scale,
+      height: availableHeight ?? 636 * scale,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          // Left feature card - Find the machine
+          // Left feature card and mixer
           Positioned(
-            left: 48 * scale,
-            top: 58 * scale,
-            child: _FeatureCard(
-              icon: LandingAssets.iconMagnifier,
-              title: 'Find the machine',
-              description:
-                  'Ranges, walk-ins, hoods, and the smaller machines on the pass.',
-              width: 320 * scale,
+            left: leftContentLeft,
+            top: -64 * scale,
+            child: SizedBox(
+              width: leftContentWidth,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _FeatureCard(
+                    icon: LandingAssets.iconMagnifier,
+                    title: 'Find the machine',
+                    description: 'Ranges, walk-ins, hoods, and the smaller '
+                        'machines on the pass.',
+                    width: 320 * scale,
+                  ),
+                  SizedBox(height: 4 * scale),
+                  Image.asset(
+                    LandingAssets.mixer,
+                    width: mixerWidth,
+                    height: mixerHeight,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => SizedBox(
+                      width: mixerWidth,
+                      height: mixerHeight,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
 
           // Right feature card - Price before the panel
           Positioned(
-            right: 0,
+            right: rightCardShift + (isDesktop ? 80.0 : 0.0),
             top: -64 * scale,
             child: _FeatureCard(
               icon: LandingAssets.iconShieldApp,
@@ -158,24 +247,8 @@ class DownloadAppSection extends StatelessWidget {
             child: _PhoneMockup(scale: scale),
           ),
 
-          // Kitchen equipment images
           Positioned(
-            left: -53 * scale,
-            top: 259 * scale,
-            child: Image.asset(
-              LandingAssets.mixer,
-              width: 340 * scale,
-              height: 320 * scale,
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => SizedBox(
-                width: 340 * scale,
-                height: 320 * scale,
-              ),
-            ),
-          ),
-
-          Positioned(
-            right: 126 * scale,
+            right: (isDesktop ? 230 : 126) * scale,
             bottom: 0,
             child: Image.asset(
               LandingAssets.range,
@@ -190,7 +263,7 @@ class DownloadAppSection extends StatelessWidget {
           ),
 
           Positioned(
-            right: -64 * scale,
+            right: (isDesktop ? 24 : -64) * scale,
             bottom: 0,
             child: Image.asset(
               LandingAssets.fridge,
@@ -208,7 +281,12 @@ class DownloadAppSection extends StatelessWidget {
     );
   }
 
-  Widget _buildMobileStage() {
+  Widget _buildMobileStage(double screenWidth) {
+    final availableWidth =
+        (screenWidth - 40).clamp(0.0, screenWidth).toDouble();
+    final phoneScale = (availableWidth / 320).clamp(0.4, 0.8).toDouble();
+    final equipmentScale = (availableWidth / 260).clamp(0.0, 1.0).toDouble();
+
     return Column(
       children: [
         // Feature cards
@@ -235,7 +313,7 @@ class DownloadAppSection extends StatelessWidget {
         const SizedBox(height: 32),
 
         // Phone mockup
-        const _PhoneMockup(scale: 0.8),
+        _PhoneMockup(scale: phoneScale),
 
         const SizedBox(height: 24),
 
@@ -245,24 +323,27 @@ class DownloadAppSection extends StatelessWidget {
           children: [
             Image.asset(
               LandingAssets.mixer,
-              width: 100,
-              height: 100,
+              width: 100 * equipmentScale,
+              height: 100 * equipmentScale,
               fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const SizedBox(width: 100),
+              errorBuilder: (_, __, ___) =>
+                  SizedBox(width: 100 * equipmentScale),
             ),
             Image.asset(
               LandingAssets.range,
-              width: 80,
-              height: 90,
+              width: 80 * equipmentScale,
+              height: 90 * equipmentScale,
               fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const SizedBox(width: 80),
+              errorBuilder: (_, __, ___) =>
+                  SizedBox(width: 80 * equipmentScale),
             ),
             Image.asset(
               LandingAssets.fridge,
-              width: 80,
-              height: 100,
+              width: 80 * equipmentScale,
+              height: 100 * equipmentScale,
               fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const SizedBox(width: 80),
+              errorBuilder: (_, __, ___) =>
+                  SizedBox(width: 80 * equipmentScale),
             ),
           ],
         ),
@@ -373,9 +454,8 @@ class _FeatureCardState extends State<_FeatureCard> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 300),
         width: widget.isMobile ? null : widget.width,
-        padding: const EdgeInsets.all(24),
-        transform: Matrix4.identity()
-          ..translate(0.0, _isHovered ? -4.0 : 0.0),
+        padding: EdgeInsets.fromLTRB(24, widget.isMobile ? 24 : 16, 24, 24),
+        transform: Matrix4.identity()..translate(0.0, _isHovered ? -4.0 : 0.0),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(28),

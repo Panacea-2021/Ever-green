@@ -80,20 +80,22 @@ void main() {
   });
 
   testWidgets(
-      'POC drawer: no Users List / AMC Renewals; has history + password',
+      'POC drawer: no Company List / Users / Renewals; has history + password',
       (tester) async {
     final titles = await _drawerTitles(tester, UserRole.client);
+    expect(titles, isNot(contains("Company's List")));
     expect(titles, isNot(contains('Users List')));
     expect(titles, isNot(contains('AMC Renewals')));
     expect(titles, contains('Activity History'));
     expect(titles, contains('Change Password'));
   });
 
-  testWidgets('Client Admin drawer keeps users + renewals, adds password',
+  testWidgets('Client Admin drawer keeps users but no renewals, adds password',
       (tester) async {
     final titles = await _drawerTitles(tester, UserRole.clientAdmin);
     expect(titles, contains('Users List'));
-    expect(titles, contains('AMC Renewals'));
+    // AMC Renewals is admin-only
+    expect(titles, isNot(contains('AMC Renewals')));
     expect(titles, contains('Activity History'));
     expect(titles, contains('Change Password'));
   });
@@ -109,8 +111,8 @@ void main() {
       expect(titles, contains('Activity History'), reason: '$role');
       expect(titles, contains('Change Password'), reason: '$role');
       expect(titles, isNot(contains('Users List')), reason: '$role');
-      // Service engineers may read the renewals of the companies they serve.
-      expect(titles, contains('AMC Renewals'), reason: '$role');
+      // Service engineers cannot access AMC Renewals.
+      expect(titles, isNot(contains('AMC Renewals')), reason: '$role');
     }
   });
 

@@ -242,7 +242,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
                       decoration: BoxDecoration(
                         color: technician.isActive
                             ? _badgeBg
-                            : const Color(0xFFF0F0F0),
+                            : const Color(0xFFFDECEC),
                         borderRadius: BorderRadius.circular(48),
                       ),
                       child: Row(
@@ -252,7 +252,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
                             width: 6,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: technician.isActive ? _green : Colors.grey,
+                              color: technician.isActive ? _green : const Color(0xFFC62828),
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -263,7 +263,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
                               fontFamily: 'Montserrat',
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: technician.isActive ? _green : Colors.grey,
+                              color: technician.isActive ? _green : const Color(0xFFC62828),
                             ),
                           ),
                         ],

@@ -60,6 +60,7 @@ class EvergreenRepository {
   /// The equipment's ticket that is not closed or deleted, or null.
   Future<ActiveEquipmentTask?> getActiveTaskForEquipment(
       int equipmentId,) async {
+    if (equipmentId <= 0) return null;
     final body = unwrap(
       await api.post<dynamic>(
         'user/getActiveTaskForEquipment',
@@ -67,9 +68,17 @@ class EvergreenRepository {
       ),
     );
     final data = body is Map ? body['data'] : null;
-    return data is Map<String, dynamic>
-        ? ActiveEquipmentTask.fromJson(data)
-        : null;
+    if (data is! Map) return null;
+    final parsed = ActiveEquipmentTask.fromJson(
+      Map<String, dynamic>.from(data),
+    );
+    // Empty/malformed payloads must not block raising a ticket.
+    if (parsed.id <= 0 || parsed.ticketNo.trim().isEmpty) return null;
+    // Ignore a mismatched equipment_link if the API ever returns one.
+    if (parsed.equipmentId != null && parsed.equipmentId != equipmentId) {
+      return null;
+    }
+    return parsed;
   }
 
   /// Active issue types, or every one when [includeInactive] (admins).
@@ -149,8 +158,15 @@ class EvergreenRepository {
   }
 
   /// Uploads one file to `upload-file` and returns the stored URL/path.
-  Future<String> uploadFile(XFile file, {required String folderName}) async {
-    final multipartFile = kIsWeb
+  /// [fromBytes] reads the file into memory first. EG Manager profile photos
+  /// on mobile use it because the gallery picker can return a path that
+  /// `MultipartFile.fromFile` cannot open.
+  Future<String> uploadFile(
+    XFile file, {
+    required String folderName,
+    bool fromBytes = false,
+  }) async {
+    final multipartFile = kIsWeb || fromBytes
         ? MultipartFile.fromBytes(
             await file.readAsBytes(),
             filename: file.name.isEmpty ? 'upload' : file.name,
@@ -220,13 +236,14 @@ void cacheFor(Ref ref, Duration duration) {
 }
 
 final companiesProvider = FutureProvider.autoDispose<List<Company>>((ref) {
-  // AMC Renewals and company pages revisit this list often; keep the last
-  // successful response warm between routes. Mutations invalidate it.
-  cacheFor(ref, const Duration(minutes: 5));
+  // Keep the result cached briefly so returning to the Dashboard shows the
+  // previously fetched companies immediately instead of refetching.
+  cacheFor(ref, listCacheDuration);
   return ref.watch(evergreenRepositoryProvider).getCompanies();
 });
 
 final tasksProvider = FutureProvider.autoDispose<List<ServiceTask>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(evergreenRepositoryProvider).getTasks();
 });
 

@@ -47,6 +47,7 @@ abstract class Routes {
   // Users routes
   static const String usersList = '/users-list';
   static const String addUser = '/add-user';
+  static const String selectAmc = '/select-amc';
 
   // Technicians routes
   static const String techniciansList = '/technicians-list';
@@ -54,6 +55,7 @@ abstract class Routes {
 
   // Verified Equipments route
   static const String verifiedEquipments = '/verified-equipments';
+  static const String equipmentList = '/equipment-list';
 
   // Issue (service) types used when raising tickets — admins only
   static const String issueTypes = '/issue-types';
@@ -91,6 +93,12 @@ abstract class Routes {
   // Reports & Analytics center
   static const String reports = '/reports';
 
+  // Enquiries (customer repair bookings) - web only
+  static const String enquiries = '/enquiries';
+
+  // Admin management (roles, permissions, user access)
+  static const String admin = '/admin';
+
   // Unauthorized / access-denied fallback
   static const String unauthorized = '/unauthorized';
 
@@ -102,8 +110,32 @@ abstract class Routes {
   static const String privacy = '/privacy';
   static const String contact = '/contact';
   static const String services = '/services';
+  static const String amcPlanDetailsBase = '/services/amc';
+  static const String amcPlanDetails = '$amcPlanDetailsBase/:plan';
+  static const String basicAmcPlanDetails = '$amcPlanDetailsBase/basic';
+  static const String standardAmcPlanDetails = '$amcPlanDetailsBase/standard';
+  static const String premiumAmcPlanDetails = '$amcPlanDetailsBase/premium';
   static const String industries = '/industries';
   static const String technicians = '/technicians';
   static const String about = '/about';
   static const String howItWorks = '/how-it-works';
+  static const String servicesSectionQuery = 'section';
+  static const String servicesPlansSection = 'plans';
+  static const String servicesCaseStudiesSection = 'case-studies';
+  static const String servicesFaqSection = 'faqs';
+  static const String servicesPreventiveMaintenanceSection =
+      'preventive-maintenance';
+  static const String servicesEmergencyRepairsSection = 'emergency-repairs';
+  static const String servicesEquipmentInstallationSection =
+      'equipment-installation';
+  static const String servicesDeepCleaningSection = 'deep-cleaning';
+  static const String servicesAmcComplianceSection = 'amc-compliance';
+  static const String industriesSectionQuery = 'section';
+  static const String industriesItCampusesSection = 'it-campuses';
+  static const String industriesCorporateCafeteriasSection =
+      'corporate-cafeterias';
+  static const String industriesHostelsUniversitiesSection =
+      'hostels-universities';
+  static const String industriesHotelsResortsSection = 'hotels-resorts';
+  static const String industriesHospitalsSection = 'hospitals';
 }

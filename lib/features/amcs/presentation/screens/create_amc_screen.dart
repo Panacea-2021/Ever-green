@@ -9,9 +9,11 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import '../../../audit/data/audit_logger.dart';
 import '../../../audit/domain/models/audit_log_entry.dart';
 import '../../data/amc_provider.dart';
@@ -49,16 +51,275 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   DateTime? _startDate;
   DateTime? _endDate;
 
-  // Service classification.
-  CompanyServiceType _serviceType = CompanyServiceType.amc;
+  // Web keeps the integrated selector's AMC default; mobile requires an
+  // explicit service classification.
+  CompanyServiceType? _serviceType = kIsWeb ? CompanyServiceType.amc : null;
   AmcType? _amcType;
 
   // Branch selection for web dropdown
   String? _selectedBranch;
   static const List<String> _branchOptions = ['Hyderabad', 'Bangalore'];
+  static const List<String> _serviceTypeOptions = [
+    'AMC',
+    'Non-AMC',
+    'Regular',
+  ];
+  static const List<String> _amcCategoryOptions = ['NC-AMC', 'C-AMC'];
+  static const String _serviceTypeHint = 'AMC (AMC / Non-AMC / Regular)';
+  bool _serviceTypeSelected = false;
 
-  /// Only AMC companies carry an AMC type and a contract date range.
+  /// Only AMC companies (including NC/C AMC) carry a contract date range.
   bool get _isAmc => _serviceType == CompanyServiceType.amc;
+
+  /// Field label: NC-AMC / C-AMC when set, otherwise AMC / Non-AMC / Regular.
+  String get _classificationLabel {
+    if (_serviceType == CompanyServiceType.amc) {
+      return _amcType?.label ?? CompanyServiceType.amc.label;
+    }
+    return _serviceType?.label ?? _serviceTypeHint;
+  }
+
+  /// AMC sub-category shown in the AMC Category dropdown: 'NC AMC' / 'C AMC'
+  /// when the company is an AMC and a category is chosen, else null (shows the
+  /// placeholder).
+  String? get _amcCategoryValue {
+    if (_serviceType != CompanyServiceType.amc || _amcType == null) return null;
+    return _amcType!.label.replaceAll('-', ' ');
+  }
+
+  void _setClassification(String value) {
+    setState(() {
+      switch (value) {
+        case 'NC-AMC':
+          _serviceType = CompanyServiceType.amc;
+          _amcType = AmcType.ncAmc;
+        case 'C-AMC':
+          _serviceType = CompanyServiceType.amc;
+          _amcType = AmcType.cAmc;
+        case 'Non-AMC':
+          _serviceType = CompanyServiceType.nonAmc;
+          _amcType = null;
+          _startDate = null;
+          _endDate = null;
+        case 'Regular':
+          _serviceType = CompanyServiceType.regular;
+          _amcType = null;
+          _startDate = null;
+          _endDate = null;
+      }
+    });
+  }
+
+  void _setServiceType(String? value) {
+    if (value == null) return;
+    setState(() {
+      _serviceTypeSelected = true;
+      switch (value) {
+        case 'AMC':
+          _serviceType = CompanyServiceType.amc;
+        case 'Non-AMC':
+          _serviceType = CompanyServiceType.nonAmc;
+          _amcType = null;
+          _startDate = null;
+          _endDate = null;
+        case 'Regular':
+          _serviceType = CompanyServiceType.regular;
+          _amcType = null;
+          _startDate = null;
+          _endDate = null;
+      }
+    });
+  }
+
+  void _setAmcCategory(String? value) {
+    if (value != AmcType.ncAmc.label && value != AmcType.cAmc.label) return;
+    setState(() {
+      _serviceType = CompanyServiceType.amc;
+      _amcType = value == AmcType.ncAmc.label ? AmcType.ncAmc : AmcType.cAmc;
+    });
+  }
+
+  /// Main options are AMC / Non-AMC / Regular. Tapping AMC expands NC-AMC and
+  /// C-AMC in the same menu (not a second field).
+  ///
+  /// - `categoryOnly`: AMC Category menu -> NC-AMC / C-AMC only.
+  /// - `!categoryOnly && !amcEntry`: AMC dropdown menu -> Non-AMC / Regular only
+  ///   (plain AMC lives in the field display, categories in the category dropdown).
+  /// - `!categoryOnly && amcEntry`: legacy AMC menu -> AMC (expands to NC-AMC /
+  ///   C-AMC) / Non-AMC / Regular.
+
+  void _openServiceTypeMenu({
+    required LayerLink link,
+    required double fieldWidth,
+    double offsetY = 56,
+    bool categoryOnly = false,
+    bool amcEntry = true,
+    bool plainAmcEntry = false,
+  }) {
+    late OverlayEntry entry;
+    var amcExpanded = _isAmc;
+    entry = OverlayEntry(
+      builder: (overlayContext) {
+        return StatefulBuilder(
+          builder: (context, setOverlayState) {
+            Widget row({
+              required String label,
+              required VoidCallback onTap,
+              bool indent = false,
+              bool selected = false,
+              Widget? trailing,
+            }) {
+              return InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(indent ? 28 : 16, 12, 16, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 14,
+                            fontWeight:
+                                selected ? FontWeight.w600 : FontWeight.w500,
+                            color: Colors.black87,
+                          ),
+                        ),
+                      ),
+                      if (trailing != null) trailing,
+                      if (selected)
+                        const Icon(
+                          Icons.check,
+                          size: 18,
+                          color: Color(0xFF106220),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            void pick(String value) {
+              entry.remove();
+              if (categoryOnly) {
+                // AMC category pick: NC-AMC / C-AMC only, keeps the AMC type.
+                setState(() {
+                  _serviceType = CompanyServiceType.amc;
+                  _amcType = value == 'NC-AMC' ? AmcType.ncAmc : AmcType.cAmc;
+                });
+                return;
+              }
+              if (plainAmcEntry && value == 'AMC') {
+                _setServiceType('AMC');
+                return;
+              }
+              _setClassification(value);
+            }
+
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    onTap: () => entry.remove(),
+                    behavior: HitTestBehavior.translucent,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                CompositedTransformFollower(
+                  link: link,
+                  showWhenUnlinked: false,
+                  offset: Offset(0, offsetY),
+                  child: Material(
+                    elevation: 8,
+                    borderRadius: BorderRadius.circular(12),
+                    color: Colors.white,
+                    child: SizedBox(
+                      width: fieldWidth,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 320),
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          children: [
+                            if (!categoryOnly && plainAmcEntry)
+                              row(
+                                label: 'AMC',
+                                selected: _isAmc,
+                                onTap: () => pick('AMC'),
+                              ),
+                            if (!categoryOnly && amcEntry) ...[
+                              row(
+                                label: 'AMC',
+                                selected: _isAmc && _amcType == null,
+                                trailing: Icon(
+                                  amcExpanded
+                                      ? Icons.expand_less
+                                      : Icons.expand_more,
+                                  size: 20,
+                                  color: Colors.black54,
+                                ),
+                                onTap: () => setOverlayState(
+                                  () => amcExpanded = !amcExpanded,
+                                ),
+                              ),
+                              if (amcExpanded) ...[
+                                row(
+                                  label: 'NC-AMC',
+                                  indent: true,
+                                  selected: _amcType == AmcType.ncAmc,
+                                  onTap: () => pick('NC-AMC'),
+                                ),
+                                row(
+                                  label: 'C-AMC',
+                                  indent: true,
+                                  selected: _amcType == AmcType.cAmc,
+                                  onTap: () => pick('C-AMC'),
+                                ),
+                              ],
+                            ],
+                            if (!categoryOnly) ...[
+                              row(
+                                label: 'Non-AMC',
+                                selected:
+                                    _serviceType == CompanyServiceType.nonAmc,
+                                onTap: () => pick('Non-AMC'),
+                              ),
+                              row(
+                                label: 'Regular',
+                                selected:
+                                    _serviceType == CompanyServiceType.regular,
+                                onTap: () => pick('Regular'),
+                              ),
+                            ],
+                            if (categoryOnly) ...[
+                              row(
+                                label: 'NC-AMC',
+                                indent: true,
+                                selected: _amcType == AmcType.ncAmc,
+                                onTap: () => pick('NC-AMC'),
+                              ),
+                              row(
+                                label: 'C-AMC',
+                                indent: true,
+                                selected: _amcType == AmcType.cAmc,
+                                onTap: () => pick('C-AMC'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    Overlay.of(context, rootOverlay: true).insert(entry);
+  }
 
   // Client Details
   final _nameController = TextEditingController();
@@ -69,6 +330,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   bool _isPasswordVisible = false;
   bool _sendCredentials = true;
   bool _saving = false;
+  final Map<String, String> _webErrors = {};
+  final ScrollController _webScrollController = ScrollController();
 
   /// Newly picked local logo file (uploaded on save).
   XFile? _selectedImage;
@@ -77,16 +340,50 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   String? _existingLogo;
 
   Company? _company;
+  bool _loadingEditCompany = false;
 
   @override
   void initState() {
     super.initState();
     if (widget.isEdit) {
       _company = _resolveCompany();
-      _applyEditData();
+      if (_company != null) {
+        _applyEditData();
+      } else {
+        _loadingEditCompany = true;
+        _loadEditCompany();
+      }
     } else {
       _passwordController.text = generatePassword();
       _isPasswordVisible = true;
+    }
+  }
+
+  Future<void> _loadEditCompany() async {
+    final id = int.tryParse('${widget.editCompany?['companyId'] ?? ''}');
+    if (id == null) {
+      if (mounted) setState(() => _loadingEditCompany = false);
+      return;
+    }
+    try {
+      final companies = await ref.read(companiesProvider.future);
+      Company? found;
+      for (final c in companies) {
+        if (c.id == id) {
+          found = c;
+          break;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _company = found;
+        _loadingEditCompany = false;
+        if (_company != null) {
+          _applyEditData();
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingEditCompany = false);
     }
   }
 
@@ -115,8 +412,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     _companyEmailController.text = c.email;
     _gstController.text = c.gstNumber ?? '';
     _addressController.text = c.location ?? '';
-    _nameController.text = c.poc?.name ?? '';
-    _mobileController.text = c.poc?.phone ?? '';
+    _nameController.text = c.managerName.isNotEmpty
+        ? c.managerName
+        : (c.poc?.name ?? '');
+    _mobileController.text = c.managerPhone.isNotEmpty
+        ? c.managerPhone
+        : (c.poc?.phone ?? '');
     _emailController.text = c.pocEmail ?? '';
     _passwordController.clear();
     _serviceType = c.serviceType ?? CompanyServiceType.amc;
@@ -181,9 +482,24 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   String _formatDate(DateTime? date) => date == null ? '' : displayDate(date);
 
   void _showError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: const Color(0xFFD32F2F)),
+    _showTopNotification(context, message: msg, type: _NotifType.error);
+  }
+
+  void _showTopNotification(
+    BuildContext ctx, {
+    required String message,
+    required _NotifType type,
+  }) {
+    final overlay = Overlay.of(ctx, rootOverlay: true);
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _TopNotification(
+        message: message,
+        type: type,
+        onDismiss: () => entry.remove(),
+      ),
     );
+    overlay.insert(entry);
   }
 
   /// Mirrors the backend's createCompany / updateCompany validation so the
@@ -192,11 +508,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final name = _companyController.text.trim();
     final branch = _branchNameController.text.trim();
     final gst = _gstController.text.trim().toUpperCase();
+    final email = _companyEmailController.text.trim();
     if (name.isEmpty) return 'Please enter company name';
     if (branch.isEmpty) return 'Please enter branch name';
+    if (email.isNotEmpty &&
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      return 'Please enter a valid company email';
+    }
     if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
       return 'Please enter a valid GST number';
     }
+    if (_serviceType == null) return 'Please select AMC / Non-AMC / Regular';
     if (_isAmc &&
         _startDate != null &&
         _endDate != null &&
@@ -215,7 +537,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         (widget.isEdit && admin[3].isNotEmpty);
     final hasLinkedAdmin = _company?.poc != null;
     if (anyAdmin && !hasLinkedAdmin && admin.any((v) => v.isEmpty)) {
-      return 'Please provide all company manager details or leave them all empty';
+      return 'Company Manager details are optional, but if provided, all fields (Name, Mobile, Email, Password) must be filled';
     }
     if (admin[1].isNotEmpty && !_mobilePattern.hasMatch(admin[1])) {
       return 'Please enter valid mobile number';
@@ -236,10 +558,131 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         _emailController,
       ].every((c) => c.text.trim().isNotEmpty);
 
+  bool _validateWebFields() {
+    final errors = <String, String>{};
+    final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+    final name = _companyController.text.trim();
+    final branch = _branchNameController.text.trim();
+    final companyEmail = _companyEmailController.text.trim();
+    final gst = _gstController.text.trim().toUpperCase();
+    final address = _addressController.text.trim();
+
+    if (name.isEmpty) errors['companyName'] = 'Please fill Company Name';
+    if (branch.isEmpty) errors['branchName'] = 'Please fill Branch Name';
+    if (companyEmail.isEmpty) {
+      errors['companyEmail'] = 'Please enter Company Email';
+    } else if (!emailRegex.hasMatch(companyEmail)) {
+      errors['companyEmail'] = 'Please enter a valid Company Email';
+    }
+    if (gst.isEmpty) {
+      errors['gst'] = 'Please fill GST Number';
+    } else if (!_gstPattern.hasMatch(gst)) {
+      errors['gst'] = 'Please enter a valid GST Number';
+    }
+    if (address.isEmpty) errors['address'] = 'Please fill Company Address';
+    if (_serviceType == null) {
+      errors['serviceType'] = 'Please select AMC / Non-AMC / Regular';
+    }
+    if (_isAmc) {
+      if (_amcType == null) {
+        errors['amcCategory'] = 'Please select AMC Category';
+      }
+      if (_startDate == null) {
+        errors['startDate'] = 'Please select Start Date';
+      }
+      if (_endDate == null) {
+        errors['endDate'] = 'Please select End Date';
+      } else if (_startDate != null && _endDate!.isBefore(_startDate!)) {
+        errors['endDate'] = 'End Date must be after Start Date';
+      }
+    }
+    if (!widget.isEdit && _selectedImage == null) {
+      errors['companyImage'] = 'Please upload Company Image';
+    }
+
+    if (!widget.isEdit) {
+      final mgrName = _nameController.text.trim();
+      final mgrMobile = _mobileController.text.trim();
+      final mgrEmail = _emailController.text.trim();
+      final mgrPassword = _passwordController.text.trim();
+      if (mgrName.isEmpty) errors['managerName'] = 'Please fill Name';
+      if (mgrMobile.isEmpty) {
+        errors['managerMobile'] = 'Please fill Mobile Number';
+      } else if (!_mobilePattern.hasMatch(mgrMobile)) {
+        errors['managerMobile'] = 'Please enter a valid Mobile Number';
+      }
+      if (mgrEmail.isEmpty) {
+        errors['managerEmail'] = 'Please enter Email';
+      } else if (!emailRegex.hasMatch(mgrEmail)) {
+        errors['managerEmail'] = 'Please enter a valid Email';
+      }
+      if (mgrPassword.isEmpty) {
+        errors['managerPassword'] = 'Please enter Password';
+      } else if (mgrPassword.length > 20) {
+        errors['managerPassword'] = 'Password must be at most 20 characters';
+      }
+    }
+
+    setState(() {
+      _webErrors
+        ..clear()
+        ..addAll(errors);
+    });
+    if (errors.isNotEmpty && _webScrollController.hasClients) {
+      _webScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+    return errors.isEmpty;
+  }
+
+  Widget _withWebError(String key, Widget child) {
+    final err = _webErrors[key];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DecoratedBox(
+          decoration: err != null
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: const Color(0xFFD32F2F),
+                    width: 1.2,
+                  ),
+                )
+              : const BoxDecoration(),
+          child: child,
+        ),
+        if (err != null) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text(
+              err,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12,
+                color: Color(0xFFD32F2F),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Future<void> _handleSave() async {
     if (_saving) return;
     if (widget.isEdit && _company == null) {
       _showError('Company not found. Go back and try again.');
+      return;
+    }
+    if (kIsWeb && !_validateWebFields()) {
       return;
     }
     final error = _validate();
@@ -250,7 +693,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
     setState(() => _saving = true);
     final repo = ref.read(amcRepositoryProvider);
-    final messenger = ScaffoldMessenger.of(context);
     final company = _companyController.text.trim();
     final branch = _branchNameController.text.trim();
     final original = _company;
@@ -272,7 +714,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         email: _companyEmailController.text,
         gstNumber: _gstController.text,
         address: _addressController.text,
-        serviceType: _serviceType,
+        serviceType: _serviceType!,
         amcType: _isAmc ? _amcType : null,
         startDate: _isAmc ? _startDate : null,
         endDate: _isAmc ? _endDate : null,
@@ -302,21 +744,32 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             original != null ? 'Company details updated' : 'Branch: $branch',
       );
 
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            (original != null
-                    ? 'Company updated successfully!'
-                    : 'Company created successfully!') +
-                (emailFailed
-                    ? ' The login email to the company manager could not be sent.'
-                    : ''),
-          ),
-          backgroundColor:
-              emailFailed ? Colors.orange.shade800 : AppColors.primary,
-        ),
-      );
-      if (mounted) context.pop(true);
+      final successMsg = (original != null
+              ? 'Company updated successfully!'
+              : 'Company created successfully!') +
+          (emailFailed
+              ? ' The login email to the company manager could not be sent.'
+              : '');
+      if (kIsWeb) {
+        showWebSuccessToast(context, successMsg);
+      } else {
+        _showTopNotification(
+          context,
+          message: successMsg,
+          type: _NotifType.success,
+        );
+      }
+      if (mounted) {
+        try {
+          if (context.canPop()) {
+            context.pop(true);
+          } else {
+            context.go(Routes.amcs);
+          }
+        } catch (_) {
+          context.go(Routes.amcs);
+        }
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
@@ -325,22 +778,156 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
   }
 
+  static const int _maxImageBytes = 5 * 1024 * 1024;
+
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final file = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1600,
-        imageQuality: 85,
-      );
-      if (file != null && mounted) {
+      final file = (kIsWeb && source == ImageSource.camera)
+          ? await captureWebPhoto(context)
+          : await ImagePicker().pickImage(
+              source: source,
+              maxWidth: 1600,
+              imageQuality: 85,
+            );
+      if (file == null || !mounted) return;
+      final size = await file.length();
+      if (size > _maxImageBytes) {
+        if (mounted) {
+          _showError('Image size must be 5 MB or less.');
+        }
+        return;
+      }
+      if (mounted) {
         setState(() => _selectedImage = file);
       }
     } catch (e) {
-      if (mounted) _showError('Could not pick image: $e');
+      if (mounted) {
+        _showError(
+          source == ImageSource.camera
+              ? 'Could not open camera: $e'
+              : 'Could not pick image: $e',
+        );
+      }
     }
   }
 
   void _handleImageUpload() {
+    if (kIsWeb) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => Dialog(
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Upload Company Image',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _pickImage(ImageSource.gallery);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F8F4),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.photo_library,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Text(
+                            'Choose from Gallery',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _pickImage(ImageSource.camera);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F8F4),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.camera_alt,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Text(
+                            'Take Photo',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -479,12 +1066,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           onPressed: () => context.push(Routes.uploadAmc),
           isPrimary: false,
         ),
-      WebHeaderAction(
-        label: widget.isEdit ? 'Update' : 'Save',
-        icon: Icons.check_rounded,
-        onPressed: _saving ? () {} : _handleSave,
-        isPrimary: true,
-      ),
     ]);
 
     return GestureDetector(
@@ -503,6 +1084,25 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                     Container(color: const Color(0xFFF5F8F4)),
               ),
             ),
+            if (_loadingEditCompany)
+              const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: Color(0xFF106220)),
+                    SizedBox(height: 14),
+                    Text(
+                      'Loading company details...',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF4B5A50),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
             Form(
               key: _formKey,
               child: SingleChildScrollView(
@@ -522,9 +1122,64 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                         const SizedBox(height: 24),
                         _webSection(
                           icon: Icons.person_outline,
-                          title: 'Client Details',
+                          title: 'Company Manager Details',
                           subtitle: 'Enter primary contact details',
                           children: _webClientFields(),
+                        ),
+                        const SizedBox(height: 24),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: SizedBox(
+                            height: 48,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF106220),
+                                borderRadius: BorderRadius.circular(14),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF106220)
+                                        .withValues(alpha: 0.32),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 5),
+                                  ),
+                                ],
+                              ),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: _saving ? null : _handleSave,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 24,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          widget.isEdit
+                                              ? Icons.check_rounded
+                                              : Icons.add_business_outlined,
+                                          color: Colors.white,
+                                          size: 20,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          widget.isEdit ? 'Save' : 'Create',
+                                          style: const TextStyle(
+                                            fontFamily: 'Montserrat',
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -648,128 +1303,155 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   List<Widget> _webCompanyFields() {
     return [
       _webPair(
-        _webField(
-          controller: _companyController,
-          hint: 'Company Name',
-          icon: Icons.business_outlined,
+        _withWebError(
+          'companyName',
+          _webField(
+            controller: _companyController,
+            hint: 'Company Name *',
+            icon: Icons.business_outlined,
+          ),
         ),
-        _webDropdown(
-          hint: 'Branch Name',
-          icon: Icons.account_tree_outlined,
-          value: _selectedBranch,
-          items: _branchOptions,
-          onChanged: (v) {
-            setState(() {
-              _selectedBranch = v;
-              _branchNameController.text = v ?? '';
-            });
-          },
+        _withWebError(
+          'branchName',
+          _webField(
+            controller: _branchNameController,
+            hint: 'Enter Branch Name *',
+            icon: Icons.account_tree_outlined,
+          ),
         ),
       ),
       const SizedBox(height: 18),
       _webPair(
-        _webField(
-          controller: _companyEmailController,
-          hint: 'Company Email',
-          icon: Icons.mail_outline,
-          keyboardType: TextInputType.emailAddress,
+        _withWebError(
+          'companyEmail',
+          _webField(
+            controller: _companyEmailController,
+            hint: 'Company Email *',
+            icon: Icons.mail_outline,
+            keyboardType: TextInputType.emailAddress,
+          ),
         ),
-        _webField(
-          controller: _gstController,
-          hint: 'GST Number',
-          icon: Icons.receipt_long_outlined,
-          capitalization: TextCapitalization.characters,
+        _withWebError(
+          'gst',
+          _webField(
+            controller: _gstController,
+            hint: 'GST Number *',
+            icon: Icons.receipt_long_outlined,
+            capitalization: TextCapitalization.characters,
+          ),
         ),
       ),
       const SizedBox(height: 18),
-      _webField(
-        controller: _addressController,
-        hint: 'Company Address',
-        icon: Icons.location_on_outlined,
-        keyboardType: TextInputType.streetAddress,
+      _withWebError(
+        'address',
+        _webField(
+          controller: _addressController,
+          hint: 'Company Address *',
+          icon: Icons.location_on_outlined,
+          keyboardType: TextInputType.streetAddress,
+        ),
       ),
       const SizedBox(height: 18),
-      _webPair(
-        _webDropdown(
-          hint: 'Service Type',
-          icon: Icons.design_services_outlined,
-          value: _serviceType.label,
-          items: [for (final t in CompanyServiceType.values) t.label],
-          onChanged: (v) {
-            final type =
-                CompanyServiceType.values.where((t) => t.label == v).firstOrNull;
-            if (type == null) return;
-            setState(() {
-              _serviceType = type;
-              if (!_isAmc) {
-                _amcType = null;
-                _startDate = null;
-                _endDate = null;
-              }
-            });
-          },
+      if (!widget.isEdit && !_isAmc)
+        _withWebError('serviceType', _webServiceTypeField())
+      else
+        _webPair(
+          _withWebError('serviceType', _webServiceTypeField()),
+          _withWebError('amcCategory', _webAmcCategoryField()),
         ),
-        _isAmc
-            ? _webDropdown(
-                hint: 'AMC Category (NC AMC / C AMC)',
-                icon: Icons.category_outlined,
-                value: _amcType?.label,
-                items: [AmcType.ncAmc.label, AmcType.cAmc.label],
-                onChanged: (v) => setState(
-                  () => _amcType =
-                      AmcType.values.where((t) => t.label == v).firstOrNull,
-                ),
-              )
-            : const SizedBox.shrink(),
-      ),
       if (_isAmc) ...[
         const SizedBox(height: 18),
         _webPair(
-          _webDate(
-            hint: 'Start Date',
-            value: _formatDate(_startDate),
-            onTap: () => _selectDate(context, true),
+          _withWebError(
+            'startDate',
+            _webDate(
+              hint: 'Start Date *',
+              value: _formatDate(_startDate),
+              onTap: () => _selectDate(context, true),
+            ),
           ),
-          _webDate(
-            hint: 'End Date',
-            value: _formatDate(_endDate),
-            onTap: () => _selectDate(context, false),
+          _withWebError(
+            'endDate',
+            _webDate(
+              hint: 'End Date *',
+              value: _formatDate(_endDate),
+              onTap: () => _selectDate(context, false),
+            ),
           ),
         ),
       ],
       const SizedBox(height: 22),
-      _webUploadArea(),
+      _withWebError('companyImage', _webUploadArea()),
     ];
   }
 
   List<Widget> _webClientFields() {
     return [
       _webPair(
-        _webField(
-          controller: _nameController,
-          hint: 'Name',
-          icon: Icons.person_outline,
+        _withWebError(
+          'managerName',
+          _webField(
+            controller: _nameController,
+            hint: 'Name *',
+            icon: Icons.person_outline,
+          ),
         ),
-        _webField(
-          controller: _mobileController,
-          hint: 'Mobile Number',
-          icon: Icons.phone_outlined,
-          keyboardType: TextInputType.phone,
+        _withWebError(
+          'managerMobile',
+          _webField(
+            controller: _mobileController,
+            hint: 'Mobile Number *',
+            icon: Icons.phone_outlined,
+            keyboardType: TextInputType.phone,
+          ),
         ),
       ),
       const SizedBox(height: 18),
       _webPair(
-        _webField(
-          controller: _emailController,
-          hint: 'Email',
-          icon: Icons.alternate_email,
-          keyboardType: TextInputType.emailAddress,
+        _withWebError(
+          'managerEmail',
+          _webField(
+            controller: _emailController,
+            hint: 'Email *',
+            icon: Icons.alternate_email,
+            keyboardType: TextInputType.emailAddress,
+          ),
         ),
-        _webField(
-          controller: _passwordController,
-          hint: 'Password',
-          icon: Icons.lock_outline,
-          isPassword: true,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _withWebError(
+              'managerPassword',
+              _webField(
+                controller: _passwordController,
+                hint: 'Password *',
+                icon: Icons.lock_outline,
+                isPassword: true,
+              ),
+            ),
+            if (!widget.isEdit)
+              TextButton.icon(
+                key: const Key('webRegeneratePassword'),
+                onPressed: () => setState(() {
+                  _passwordController.text = generatePassword();
+                }),
+                icon: const Icon(
+                  Icons.autorenew,
+                  size: 16,
+                  color: AppColors.primary,
+                ),
+                label: const Text(
+                  'Generate New Password',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     ];
@@ -849,6 +1531,126 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     );
   }
 
+  Widget _webServiceTypeField() {
+    final key = GlobalKey();
+    final link = LayerLink();
+    return CompositedTransformTarget(
+      link: link,
+      child: Container(
+        key: key,
+        height: 52,
+        padding: const EdgeInsets.only(left: 13, right: 12),
+        decoration: _webBoxDecoration,
+        child: Row(
+          children: [
+            _webIcon(Icons.design_services_outlined),
+            const SizedBox(width: 12),
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  final box =
+                      key.currentContext?.findRenderObject() as RenderBox?;
+                  if (box == null || !box.attached) return;
+                  _openServiceTypeMenu(
+                    link: link,
+                    fieldWidth: box.size.width,
+                    amcEntry: false,
+                    plainAmcEntry: !widget.isEdit,
+                  );
+                },
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text.rich(
+                    TextSpan(
+                      style: _webValueStyle,
+                      children: [
+                        TextSpan(
+                          text: (!widget.isEdit && _isAmc) ||
+                                  (_isAmc && _amcType == null)
+                              ? 'AMC'
+                              : _classificationLabel,
+                          style: !widget.isEdit &&
+                                  !_serviceTypeSelected &&
+                                  _isAmc &&
+                                  _amcType == null
+                              ? _webHintStyle
+                              : _webValueStyle,
+                        ),
+                        if (!widget.isEdit &&
+                            !_serviceTypeSelected &&
+                            _isAmc &&
+                            _amcType == null)
+                          TextSpan(
+                            text: ' (Non-AMC / Regular)',
+                            style: _webHintStyle,
+                          ),
+                      ],
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: Colors.black.withValues(alpha: 0.55),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _webAmcCategoryField() {
+    final key = GlobalKey();
+    final link = LayerLink();
+    return CompositedTransformTarget(
+      link: link,
+      child: Container(
+        key: key,
+        height: 52,
+        padding: const EdgeInsets.only(left: 13, right: 12),
+        decoration: _webBoxDecoration,
+        child: Row(
+          children: [
+            _webIcon(Icons.category_outlined),
+            const SizedBox(width: 12),
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  final box =
+                      key.currentContext?.findRenderObject() as RenderBox?;
+                  if (box == null || !box.attached) return;
+                  _openServiceTypeMenu(
+                    link: link,
+                    fieldWidth: box.size.width,
+                    categoryOnly: true,
+                  );
+                },
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _amcCategoryValue ?? 'AMC Category (NC AMC / C AMC)',
+                    style: _amcCategoryValue == null
+                        ? _webHintStyle
+                        : _webValueStyle,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: Colors.black.withValues(alpha: 0.55),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _webDropdown({
     required String hint,
     required IconData icon,
@@ -856,38 +1658,100 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     required List<String> items,
     required ValueChanged<String?> onChanged,
   }) {
-    return Container(
-      height: 52,
-      padding: const EdgeInsets.only(left: 13, right: 12),
-      decoration: _webBoxDecoration,
-      child: Row(
-        children: [
-          _webIcon(icon),
-          const SizedBox(width: 12),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: value,
-                isExpanded: true,
-                borderRadius: BorderRadius.circular(14),
-                icon: Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: Colors.black.withValues(alpha: 0.55),
+    final key = GlobalKey();
+    final link = LayerLink();
+    final selectedName = value;
+    return CompositedTransformTarget(
+      link: link,
+      child: Container(
+        key: key,
+        height: 52,
+        padding: const EdgeInsets.only(left: 13, right: 12),
+        decoration: _webBoxDecoration,
+        child: Row(
+          children: [
+            _webIcon(icon),
+            const SizedBox(width: 12),
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: items.isEmpty
+                    ? null
+                    : () {
+                        final renderBox = key.currentContext?.findRenderObject()
+                            as RenderBox?;
+                        if (renderBox == null || !renderBox.attached) return;
+                        final fieldWidth = renderBox.size.width;
+                        final overlay = Overlay.of(context, rootOverlay: true);
+                        late OverlayEntry oe;
+                        oe = OverlayEntry(
+                          builder: (_) => Stack(
+                            children: [
+                              Positioned.fill(
+                                child: GestureDetector(
+                                  onTap: () => oe.remove(),
+                                  behavior: HitTestBehavior.translucent,
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                              CompositedTransformFollower(
+                                link: link,
+                                showWhenUnlinked: false,
+                                offset: const Offset(0, 56),
+                                child: Material(
+                                  elevation: 8,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: SizedBox(
+                                    width: fieldWidth,
+                                    child: ConstrainedBox(
+                                      constraints:
+                                          const BoxConstraints(maxHeight: 300),
+                                      child: ListView(
+                                        shrinkWrap: true,
+                                        padding: EdgeInsets.zero,
+                                        children: [
+                                          for (final item in items)
+                                            InkWell(
+                                              onTap: () {
+                                                oe.remove();
+                                                onChanged(item);
+                                              },
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 16,
+                                                  vertical: 12,
+                                                ),
+                                                child: Text(
+                                                  item,
+                                                  style: _webValueStyle,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                        overlay.insert(oe);
+                      },
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    selectedName ?? hint,
+                    style:
+                        selectedName == null ? _webHintStyle : _webValueStyle,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                hint: Text(hint, style: _webHintStyle),
-                items: items
-                    .map(
-                      (e) => DropdownMenuItem<String>(
-                        value: e,
-                        child: Text(e, style: _webValueStyle),
-                      ),
-                    )
-                    .toList(),
-                onChanged: onChanged,
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -904,11 +1768,13 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         child: Container(
           height: 52,
           padding: const EdgeInsets.symmetric(horizontal: 13),
-          decoration: _webBoxDecoration,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _webFieldBorder),
+          ),
           child: Row(
             children: [
-              _webIcon(Icons.calendar_month),
-              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   value.isEmpty ? hint : value,
@@ -985,110 +1851,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               const Icon(
                 Icons.chevron_right_rounded,
                 color: Color(0xFF278245),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _webBottomBar() {
-    final showBulkUpload = !widget.isEdit &&
-        Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: const Border(top: BorderSide(color: _webLine)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: _webMaxWidth),
-          child: Row(
-            children: [
-              const Spacer(),
-              if (showBulkUpload) ...[
-                SizedBox(
-                  width: 170,
-                  child: OutlinedButton.icon(
-                    onPressed: () => context.push(Routes.uploadAmc),
-                    icon: const Icon(Icons.cloud_upload_outlined, size: 17),
-                    label: const Text('Bulk Upload'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 42),
-                      foregroundColor: const Color(0xFF0E501B),
-                      side: const BorderSide(color: Color(0x80155622)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      textStyle: const TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-              ],
-              SizedBox(
-                width: 170,
-                child: MouseRegion(
-                  cursor: _saving
-                      ? SystemMouseCursors.basic
-                      : SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: _saving ? null : _handleSave,
-                    child: Container(
-                      height: 42,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF138A2A), Color(0xFF106220)],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                const Color(0xFF138A2A).withValues(alpha: 0.25),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: _saving
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(
-                                widget.isEdit ? 'Update' : 'Save',
-                                style: const TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                      ),
-                    ),
-                  ),
-                ),
               ),
             ],
           ),
@@ -1350,61 +2112,43 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             const SizedBox(height: 19),
             _pillField(
               controller: _branchNameController,
-              hint: 'Branch Name *',
+              hint: 'Enter Branch Name *',
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _companyEmailController,
-              hint: 'Company Email (optional)',
+              hint: 'Company Email',
               keyboardType: TextInputType.emailAddress,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _gstController,
-              hint: 'GST Number (optional)',
+              hint: 'GST Number',
               capitalization: TextCapitalization.characters,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _addressController,
-              hint: 'Company Address (optional)',
+              hint: 'Company Address',
               keyboardType: TextInputType.streetAddress,
             ),
             const SizedBox(height: 19),
 
-            // Service Type dropdown (AMC / Non-AMC / Regular).
             _pillDropdown(
-              hint: 'Service Type',
-              value: _serviceType.label,
-              items: [for (final t in CompanyServiceType.values) t.label],
-              onChanged: (v) {
-                final type = CompanyServiceType.values
-                    .where((t) => t.label == v)
-                    .firstOrNull;
-                if (type == null) return;
-                setState(() {
-                  _serviceType = type;
-                  // AMC type and dates only apply to AMC.
-                  if (!_isAmc) {
-                    _amcType = null;
-                    _startDate = null;
-                    _endDate = null;
-                  }
-                });
-              },
+              hint: _serviceTypeHint,
+              value: _serviceType?.label,
+              items: _serviceTypeOptions,
+              onChanged: _setServiceType,
             ),
 
-            // AMC type + contract dates only apply to AMC.
+            // AMC category and contract dates are available only for AMC.
             if (_isAmc) ...[
               const SizedBox(height: 19),
               _pillDropdown(
-                hint: 'AMC Category (NC AMC / C AMC)',
+                hint: 'AMC Category (NC-AMC / C-AMC)',
                 value: _amcType?.label,
-                items: [AmcType.ncAmc.label, AmcType.cAmc.label],
-                onChanged: (v) => setState(
-                  () => _amcType =
-                      AmcType.values.where((t) => t.label == v).firstOrNull,
-                ),
+                items: _amcCategoryOptions,
+                onChanged: _setAmcCategory,
               ),
               const SizedBox(height: 19),
               _pillDateField(
@@ -1683,7 +2427,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                             ),
                           )
                         : Text(
-                            widget.isEdit ? 'Update' : 'Save',
+                            widget.isEdit ? 'Save' : 'Create',
                             style: const TextStyle(
                               fontFamily: 'Montserrat',
                               fontSize: 16,
@@ -1696,6 +2440,115 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+enum _NotifType { success, warning, error }
+
+class _TopNotification extends StatefulWidget {
+  const _TopNotification({
+    required this.message,
+    required this.type,
+    required this.onDismiss,
+  });
+
+  final String message;
+  final _NotifType type;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_TopNotification> createState() => _TopNotificationState();
+}
+
+class _TopNotificationState extends State<_TopNotification>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+  )..forward();
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) {
+        _ctrl.reverse().then((_) {
+          if (mounted) widget.onDismiss();
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color bg, Color fg, IconData icon) = switch (widget.type) {
+      _NotifType.success => (
+          const Color(0xFF106220),
+          Colors.white,
+          Icons.check_circle
+        ),
+      _NotifType.warning => (
+          const Color(0xFFF59E0B),
+          Colors.white,
+          Icons.warning_amber_rounded
+        ),
+      _NotifType.error => (
+          const Color(0xFFD32F2F),
+          Colors.white,
+          Icons.error_outline
+        ),
+    };
+    return Positioned(
+      top: 16,
+      right: 16,
+      child: FadeTransition(
+        opacity: _ctrl,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.2, 0),
+            end: Offset.zero,
+          ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut)),
+          child: Material(
+            color: bg,
+            borderRadius: BorderRadius.circular(12),
+            elevation: 6,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 420),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, color: fg, size: 22),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      widget.message,
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: fg,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: widget.onDismiss,
+                    child: Icon(Icons.close, color: fg, size: 18),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

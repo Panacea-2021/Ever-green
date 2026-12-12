@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../../auth/domain/models/user_model.dart';
@@ -96,45 +97,103 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   Future<void> _pickPhoto() async {
     if (_isLoading) return;
-    final source = await showModalBottomSheet<ImageSource>(
+    final user = ref.read(currentUserProvider);
+    final hasPhoto = _pickedPhoto != null ||
+        (user != null && mediaUrl(user.profilePictureUrl).isNotEmpty);
+
+    final choice = await showDialog<String>(
       context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Change Photo'),
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
               leading: const Icon(Icons.camera_alt, color: AppColors.primary),
               title: const Text('Take Photo'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              onTap: () => Navigator.pop(ctx, 'camera'),
             ),
             ListTile(
               leading:
                   const Icon(Icons.photo_library, color: AppColors.primary),
               title: const Text('Choose from Gallery'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
             ),
+            if (hasPhoto)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: AppColors.error),
+                title: const Text('Remove Profile Photo'),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
           ],
         ),
       ),
     );
-    if (source == null) return;
+    if (choice == null) return;
+    if (choice == 'remove') {
+      await _removePhoto();
+      return;
+    }
+    final source = choice == 'camera'
+        ? ImageSource.camera
+        : ImageSource.gallery;
     final XFile? file;
     try {
-      file = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 800,
-        imageQuality: 80,
-      );
+      // Browsers can't open a camera through ImagePicker (it only shows a file
+      // chooser), so on web use a live webcam capture dialog instead.
+      file = (kIsWeb && source == ImageSource.camera)
+          ? await captureWebPhoto(context)
+          : await ImagePicker().pickImage(
+              source: source,
+              maxWidth: 800,
+              imageQuality: 80,
+            );
     } catch (e) {
       if (mounted) _snack('Could not open ${source.name}: $e', error: true);
       return;
     }
     if (file == null || !mounted) return;
     setState(() => _pickedPhoto = file);
+  }
+
+  Future<void> _removePhoto() async {
+    if (_isLoading) return;
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    // If a photo was only picked locally (not yet uploaded), just clear it.
+    if (_pickedPhoto != null && mediaUrl(user.profilePictureUrl).isEmpty) {
+      setState(() => _pickedPhoto = null);
+      _snack('Profile photo removed');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    final result = await ref.read(usersRepositoryProvider).updateUser(
+          user.backendId,
+          avatarUrl: '',
+        );
+    if (!mounted) return;
+    await result.fold(
+      (failure) async {
+        setState(() => _isLoading = false);
+        _snack(failure.displayMessage, error: true);
+      },
+      (message) async {
+        final notifier = ref.read(authStateProvider.notifier);
+        notifier.updateUser(user.copyWith(profilePictureUrl: ''));
+        final fresh = await ref.read(authRepositoryProvider).getCurrentUser();
+        fresh.fold((_) {}, notifier.updateUser);
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _pickedPhoto = null;
+        });
+        _snack(message.isEmpty ? 'Profile photo removed' : message);
+      },
+    );
   }
 
   Future<void> _pickDateOfBirth() async {
@@ -184,11 +243,15 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     }
 
     final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim();
     final location = _locationController.text.trim();
     final bio = _bioController.text.trim();
     final result = await ref.read(usersRepositoryProvider).updateUser(
           user.backendId,
           name: name,
+          email: email,
+          phone: phone,
           location: location,
           bio: bio,
           dateOfBirth: _dateOfBirth,
@@ -206,6 +269,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         notifier.updateUser(
           user.copyWith(
             name: name,
+            email: email,
+            phone: phone,
             location: location,
             bio: bio,
             dateOfBirth: _dateOfBirth,
@@ -306,7 +371,21 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   label: 'Email Address',
                                   controller: _emailController,
                                   icon: Icons.email_outlined,
-                                  enabled: false,
+                                  keyboardType: TextInputType.emailAddress,
+                                  enabled: true,
+                                  validator: (value) {
+                                    final v = value?.trim() ?? '';
+                                    if (v.isEmpty) {
+                                      return 'Email address is required';
+                                    }
+                                    final emailRegex = RegExp(
+                                      r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                                    );
+                                    if (!emailRegex.hasMatch(v)) {
+                                      return 'Enter a valid email address';
+                                    }
+                                    return null;
+                                  },
                                 ),
                                 const SizedBox(height: 16),
                                 _buildFormField(
@@ -314,7 +393,20 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   controller: _phoneController,
                                   icon: Icons.phone_outlined,
                                   keyboardType: TextInputType.phone,
-                                  enabled: false,
+                                  enabled: true,
+                                  validator: (value) {
+                                    final v = value?.trim() ?? '';
+                                    if (v.isEmpty) {
+                                      return 'Phone number is required';
+                                    }
+                                    final digits =
+                                        v.replaceAll(RegExp(r'\D'), '');
+                                    if (digits.length < 7 ||
+                                        digits.length > 15) {
+                                      return 'Enter a valid phone number';
+                                    }
+                                    return null;
+                                  },
                                 ),
                                 const SizedBox(height: 16),
                                 _buildFormField(

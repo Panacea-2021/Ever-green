@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,11 +9,15 @@ import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
+import '../../../../web/widgets/web_success_toast.dart';
+import '../../../auth/domain/models/user_model.dart';
 import '../../../pickers/presentation/screens/company_picker_screen.dart';
 import '../../data/equipment_provider.dart';
 import '../../../../web/widgets/web_form_kit.dart';
+import '../../domain/models/amc_contract.dart';
 import '../../domain/models/equipment_item.dart';
 
 class AddEquipmentScreen extends ConsumerStatefulWidget {
@@ -52,6 +57,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
 
   String? _selectedYear;
   String? _selectedFrequency;
+
+  final FocusNode _yearFocus = FocusNode();
+  final FocusNode _frequencyFocus = FocusNode();
+  final GlobalKey _pmFreqKey = GlobalKey();
+  final LayerLink _pmFreqLink = LayerLink();
+  OverlayEntry? _pmFrequencyEntry;
   int? _serviceTypeId;
   String? _serviceTypeName;
   int? _companyId;
@@ -59,6 +70,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   bool _uploadingImage = false;
   bool _saving = false;
   bool _pickingCompany = false;
+  final Map<String, String> _webErrors = {};
 
   static const Color _green = Color(0xFF106220);
   static const Color _resetBorder = Color(0x80155622); // rgba(21,86,34,0.5)
@@ -138,6 +150,9 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     _serialNumberController.dispose();
     _locationController.dispose();
     _descriptionController.dispose();
+    _closePmFrequencyMenu();
+    _yearFocus.dispose();
+    _frequencyFocus.dispose();
     super.dispose();
   }
 
@@ -155,12 +170,15 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
             onPressed: () => context.push(Routes.uploadEquipments),
             isPrimary: false,
           ),
-        WebHeaderAction(
-          label: widget.isEdit ? 'Update' : 'Save',
-          icon: Icons.check_rounded,
-          onPressed: _saving ? () {} : _saveEquipment,
-          isPrimary: true,
-        ),
+        if (widget.isEdit)
+          WebHeaderAction(
+            label: 'Save',
+            icon: Icons.check_rounded,
+            onPressed: () {
+              if (!_saving) _saveEquipment();
+            },
+            isPrimary: true,
+          ),
       ]);
     }
 
@@ -328,31 +346,111 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           _pillField(_locationController, 'Location'),
           const SizedBox(height: 19),
 
-          _dropdownField(
-            'Manufacturer Year',
-            _selectedYear,
-            const [],
-            (_) {},
-            onTapOverride: _pickYear,
+          _keyboardClearable(
+            focusNode: _yearFocus,
+            onClear: () => setState(() => _selectedYear = null),
+            child: _dropdownField(
+              'Manufacturer Year',
+              _selectedYear,
+              const [],
+              (_) {},
+              onTapOverride: _pickYear,
+            ),
           ),
           const SizedBox(height: 19),
 
           // PM Frequency dropdown
-          _dropdownField(
-            'PM Frequency',
-            _selectedFrequency,
-            _frequencies,
-            (v) => setState(() => _selectedFrequency = v),
+          _keyboardClearable(
+            focusNode: _frequencyFocus,
+            onClear: () => setState(() => _selectedFrequency = null),
+            child: _dropdownField(
+              'PM Frequency',
+              _selectedFrequency,
+              _frequencies,
+              (v) => setState(() => _selectedFrequency = v),
+            ),
           ),
-          const SizedBox(height: 19),
-
-          _buildServiceTypeField(),
-          const SizedBox(height: 19),
-
           // Description
           _buildDescriptionField(),
         ],
       ),
+    );
+  }
+
+  bool _validateWebEquipment() {
+    final errors = <String, String>{};
+    if (_needsCompany && _companyId == null) {
+      errors['company'] = 'Please select Company';
+    }
+    if (_equipmentNameController.text.trim().isEmpty) {
+      errors['name'] = 'Please fill Equipment Name';
+    }
+    if (_makeController.text.trim().isEmpty) {
+      errors['make'] = 'Please enter Equipment Make';
+    }
+    if (_modelController.text.trim().isEmpty) {
+      errors['model'] = 'Please enter Model Number';
+    }
+    if (_serialNumberController.text.trim().isEmpty) {
+      errors['serial'] = 'Please enter Serial Number';
+    }
+    if (_locationController.text.trim().isEmpty) {
+      errors['location'] = 'Please fill Location';
+    }
+    if ((_selectedYear ?? '').trim().isEmpty) {
+      errors['year'] = 'Please select Manufacturer Year';
+    }
+    if ((_selectedFrequency ?? '').trim().isEmpty) {
+      errors['frequency'] = 'Please select PM Frequency';
+    }
+    if (_descriptionController.text.trim().isEmpty) {
+      errors['description'] = 'Please enter Description';
+    }
+    if (!widget.isEdit && (_imageUrl ?? '').trim().isEmpty) {
+      errors['image'] = 'Please upload Equipment Image';
+    }
+    setState(() {
+      _webErrors
+        ..clear()
+        ..addAll(errors);
+    });
+    return errors.isEmpty;
+  }
+
+  Widget _withWebError(String key, Widget child) {
+    final err = _webErrors[key];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DecoratedBox(
+          decoration: err != null
+              ? BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: const Color(0xFFD32F2F),
+                    width: 1.2,
+                  ),
+                )
+              : const BoxDecoration(),
+          child: child,
+        ),
+        if (err != null) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text(
+              err,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12,
+                color: Color(0xFFD32F2F),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -368,94 +466,131 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: WebForm.pairs([
-              if (_needsCompany) _buildCompanyPicker(),
-              _pillField(_equipmentNameController, 'Fridge'),
-              _pillField(_makeController, 'Make'),
-              _pillField(_modelController, 'Model Number'),
-              _pillField(_serialNumberController, 'Serial Number'),
-              _pillField(_locationController, 'Hyderabad'),
-              _dropdownField(
-                'Manufacturer Year',
-                _selectedYear,
-                const [],
-                (_) {},
-                onTapOverride: _pickYear,
+              if (_needsCompany)
+                _withWebError('company', _buildCompanyPicker()),
+              _withWebError(
+                'name',
+                _pillField(_equipmentNameController, 'Equipment Name *'),
               ),
-              _dropdownField(
-                'PM Frequency',
-                _selectedFrequency,
-                _frequencies,
-                (v) => setState(() => _selectedFrequency = v),
+              _withWebError('make', _pillField(_makeController, 'Make *')),
+              _withWebError(
+                'model',
+                _pillField(_modelController, 'Model Number *'),
               ),
-              _buildServiceTypeField(),
+              _withWebError(
+                'serial',
+                _pillField(_serialNumberController, 'Serial Number *'),
+              ),
+              _withWebError(
+                'location',
+                _pillField(_locationController, 'Location *'),
+              ),
+              _withWebError(
+                'year',
+                _keyboardClearable(
+                  focusNode: _yearFocus,
+                  onClear: () => setState(() => _selectedYear = null),
+                  child: _dropdownField(
+                    'Manufacturer Year *',
+                    _selectedYear,
+                    const [],
+                    (_) {},
+                    onTapOverride: _pickYear,
+                  ),
+                ),
+              ),
+              _withWebError(
+                'frequency',
+                _keyboardClearable(
+                  focusNode: _frequencyFocus,
+                  onClear: () => setState(() => _selectedFrequency = null),
+                  child: kIsWeb
+                      ? _dropdownField(
+                          'PM Frequency *',
+                          _selectedFrequency,
+                          const [],
+                          (_) {},
+                          onTapOverride: _pickPmFrequency,
+                        )
+                      : _dropdownField(
+                          'PM Frequency',
+                          _selectedFrequency,
+                          _frequencies,
+                          (v) => setState(() => _selectedFrequency = v),
+                        ),
+                ),
+              ),
             ]),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildDescriptionField(),
+              _withWebError('description', _buildDescriptionField()),
               const SizedBox(height: 20),
-              _buildUploadBox(),
+              _withWebError('image', _buildUploadBox()),
+              if (!widget.isEdit) ...[
+                const SizedBox(height: 20),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: _buildWebAddButton(),
+                ),
+              ],
             ],
           ),
           leftFlex: 3,
           rightFlex: 2,
         ),
+        if (kIsWeb &&
+            !widget.isEdit &&
+            (ref.watch(currentUserRoleProvider) == UserRole.superAdmin ||
+                ref.watch(currentUserRoleProvider) == UserRole.manager))
+          const SizedBox(height: 64),
       ],
     );
   }
 
-  static const _noServiceType = 'No service type';
-
-  /// Active service types; the equipment's current one stays listed even if
-  /// it was deactivated.
-  Widget _buildServiceTypeField() {
-    final serviceTypes = ref.watch(serviceTypesProvider);
-    final types = serviceTypes.valueOrNull ?? const <ServiceType>[];
-    final names = [
-      for (final t in types) t.name,
-      if (_serviceTypeName != null && !types.any((t) => t.id == _serviceTypeId))
-        _serviceTypeName!,
-    ];
-    final isLoading = !serviceTypes.hasValue && serviceTypes.isLoading;
-    final hasError = !serviceTypes.hasValue && serviceTypes.hasError;
-
-    // Hide the field entirely when no service types are available (field is optional)
-    if (!isLoading && !hasError && names.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final hint = !kIsWeb
-        ? 'Service Type'
-        : isLoading
-            ? 'Loading service types...'
-            : hasError
-                ? 'Service Type (tap to retry)'
-                : 'Service Type';
-    return _dropdownField(
-      hint,
-      _serviceTypeName,
-      [if (_serviceTypeName != null) _noServiceType, ...names],
-      (v) => setState(() {
-        if (v == null || v == _noServiceType) {
-          _serviceTypeId = null;
-          _serviceTypeName = null;
-          return;
-        }
-        for (final t in types) {
-          if (t.name == v) {
-            _serviceTypeId = t.id;
-            _serviceTypeName = t.name;
-          }
-        }
-      }),
-      onTapOverride: !kIsWeb
-          ? null
-          : hasError
-              ? () => ref.invalidate(serviceTypesProvider)
-              : isLoading
-                  ? () => _snack('Service types are still loading.')
-                  : null,
+  Widget _buildWebAddButton() {
+    return SizedBox(
+      height: 44,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFF106220),
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF106220).withValues(alpha: 0.18),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: _saving ? null : _saveEquipment,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add, color: Colors.white, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    'Add',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -496,8 +631,11 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         ref.invalidate(companiesProvider);
       }
       if (!mounted) return;
-      final picked =
-          await CompanyPickerScreen.open(context, selectedId: _companyId);
+      final picked = await CompanyPickerScreen.open(
+        context,
+        selectedId: _companyId,
+        disableInactive: !widget.isEdit,
+      );
       if (picked != null && mounted) setState(() => _companyId = picked.id);
     } catch (error) {
       if (mounted) _snack('Could not load companies: $error', error: true);
@@ -601,6 +739,209 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     );
   }
 
+  /// Wraps a dropdown field so Backspace/Delete clear the selection on web.
+  Widget _keyboardClearable({
+    required FocusNode focusNode,
+    required Widget child,
+    required VoidCallback onClear,
+  }) {
+    if (!kIsWeb) return child;
+    return Focus(
+      focusNode: focusNode,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.backspace ||
+                event.logicalKey == LogicalKeyboardKey.delete)) {
+          onClear();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: child,
+    );
+  }
+
+  Widget _webPmFrequencyField() {
+    return CompositedTransformTarget(
+      link: _pmFreqLink,
+      child: Material(
+        key: _pmFreqKey,
+        color: Colors.white,
+        elevation: 0,
+        shape: WebForm.fieldShape(32),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          onTap: _frequencies.isEmpty ? null : _openWebPmFrequencyMenu,
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _selectedFrequency ?? 'PM Frequency',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: _selectedFrequency == null
+                          ? Colors.black.withValues(alpha: 0.4)
+                          : Colors.black,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down, color: Color(0xFF6B6B6B)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openWebPmFrequencyMenu() async {
+    if (_pmFrequencyEntry != null) {
+      _closePmFrequencyMenu();
+      return;
+    }
+
+    final fieldContext = _pmFreqKey.currentContext;
+    if (fieldContext == null) return;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final overlayObject = overlay.context.findRenderObject();
+    final fieldObject = fieldContext.findRenderObject();
+    if (overlayObject is! RenderBox ||
+        fieldObject is! RenderBox ||
+        !overlayObject.hasSize ||
+        !fieldObject.hasSize) {
+      return;
+    }
+
+    final updatedField = fieldContext.findRenderObject();
+    final updatedOverlay = overlay.context.findRenderObject();
+    if (updatedOverlay is! RenderBox ||
+        updatedField is! RenderBox ||
+        !updatedOverlay.hasSize ||
+        !updatedField.hasSize) {
+      return;
+    }
+
+    // If there is not enough room below, try to bring the field into view.
+    await Scrollable.ensureVisible(
+      fieldContext,
+      alignment: 0.2,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+    );
+    if (!mounted || !fieldContext.mounted || !overlay.mounted) return;
+
+    final fieldTop = updatedField.localToGlobal(Offset.zero).dy -
+        updatedOverlay.localToGlobal(Offset.zero).dy;
+
+    // Compact height for all 5 options (~38px each + 8px padding = ~198px).
+    const double itemHeight = 38.0;
+    final double fullMenuHeight = _frequencies.length * itemHeight + 8.0;
+
+    final availableBelow = updatedOverlay.size.height -
+        fieldTop -
+        updatedField.size.height -
+        12;
+    final availableAbove = fieldTop - 12;
+    final bool openUpwards =
+        availableBelow < fullMenuHeight && availableAbove > availableBelow;
+    final double maxHeight =
+        (openUpwards ? availableAbove : availableBelow)
+            .clamp(120.0, fullMenuHeight)
+            .toDouble();
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: _closePmFrequencyMenu,
+              behavior: HitTestBehavior.translucent,
+              child: const SizedBox.expand(),
+            ),
+          ),
+          CompositedTransformFollower(
+            link: _pmFreqLink,
+            showWhenUnlinked: false,
+            targetAnchor:
+                openUpwards ? Alignment.topLeft : Alignment.bottomLeft,
+            followerAnchor:
+                openUpwards ? Alignment.bottomLeft : Alignment.topLeft,
+            offset: Offset(0, openUpwards ? -4 : 4),
+            child: Material(
+              color: Colors.white,
+              elevation: 4,
+              shadowColor: Colors.black.withValues(alpha: 0.12),
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: Color(0xFFE5E7EB)),
+              ),
+              child: SizedBox(
+                width: updatedField.size.width,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxHeight),
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    children: [
+                      for (final frequency in _frequencies)
+                        InkWell(
+                          hoverColor: const Color(0xFFF3F4F6),
+                          onTap: () {
+                            _closePmFrequencyMenu();
+                            setState(() => _selectedFrequency = frequency);
+                          },
+                          child: Container(
+                            height: itemHeight,
+                            alignment: Alignment.centerLeft,
+                            color: _selectedFrequency == frequency
+                                ? const Color(0xFFF3F4F6)
+                                : null,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                            ),
+                            child: Text(
+                              frequency,
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.black,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    _pmFrequencyEntry = entry;
+    overlay.insert(entry);
+  }
+
+  void _closePmFrequencyMenu() {
+    final entry = _pmFrequencyEntry;
+    _pmFrequencyEntry = null;
+    if (entry == null) return;
+    if (entry.mounted) entry.remove();
+    entry.dispose();
+  }
   Widget _buildDescriptionField() {
     return Material(
       color: Colors.white,
@@ -817,7 +1158,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          widget.isEdit ? 'Update' : 'Save',
+                          widget.isEdit ? 'Save' : 'Add',
                           style: const TextStyle(
                             fontFamily: 'Montserrat',
                             fontSize: 13,
@@ -828,7 +1169,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                       ],
                     )
                   : Text(
-                      widget.isEdit ? 'Update' : 'Save',
+                      widget.isEdit ? 'Save' : 'Add',
                       style: const TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 16,
@@ -897,7 +1238,34 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: items.asMap().entries.map((entry) {
+            children: [
+              if (selectedValue != null)
+                GestureDetector(
+                  onTap: () {
+                    onChanged(null);
+                    Navigator.pop(context);
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    decoration: const BoxDecoration(
+                      borderRadius:
+                          BorderRadius.vertical(top: Radius.circular(16)),
+                    ),
+                    child: const Center(
+                      child: Text(
+                        'Clear selection',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFD32F2F),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ...items.asMap().entries.map((entry) {
               final i = entry.key;
               final item = entry.value;
               final isSelected = item == selectedValue;
@@ -935,7 +1303,8 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                   ),
                 ),
               );
-            }).toList(),
+            }),
+            ],
           ),
         ),
       ),
@@ -977,6 +1346,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           ),
         ),
         actions: [
+          if (_selectedYear != null)
+            TextButton(
+              onPressed: () => Navigator.pop(context, -1),
+              child: const Text('Clear',
+                  style: TextStyle(color: Color(0xFFD32F2F)),),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
@@ -984,10 +1359,130 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         ],
       ),
     );
-    if (picked != null && mounted) setState(() => _selectedYear = '$picked');
+    if (picked == -1) {
+      if (mounted) setState(() => _selectedYear = null);
+    } else if (picked != null && mounted) {
+      setState(() => _selectedYear = '$picked');
+    }
+  }
+
+  Future<void> _pickPmFrequency() async {
+    const clearSentinel = '__clear__';
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(
+          'PM Frequency',
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+        content: SizedBox(
+          width: 300,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final frequency in _frequencies)
+                ListTile(
+                  dense: true,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  selected: _selectedFrequency == frequency,
+                  selectedTileColor: _green.withValues(alpha: 0.12),
+                  title: Text(
+                    frequency,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 14,
+                      fontWeight: _selectedFrequency == frequency
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: _selectedFrequency == frequency
+                          ? _green
+                          : Colors.black87,
+                    ),
+                  ),
+                  trailing: _selectedFrequency == frequency
+                      ? const Icon(Icons.check, color: _green, size: 18)
+                      : null,
+                  onTap: () => Navigator.pop(context, frequency),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          if (_selectedFrequency != null)
+            TextButton(
+              onPressed: () => Navigator.pop(context, clearSentinel),
+              child: const Text(
+                'Clear',
+                style: TextStyle(color: Color(0xFFD32F2F)),
+              ),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (picked == clearSentinel) {
+      if (mounted) setState(() => _selectedFrequency = null);
+    } else if (picked != null && mounted) {
+      setState(() => _selectedFrequency = picked);
+    }
   }
 
   void _showImagePickerDialog() {
+    if (kIsWeb) {
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Choose One',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _pickerOption(
+                    icon: Icons.photo_library_outlined,
+                    label: 'Gallery',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _pickImage(ImageSource.gallery);
+                    },
+                  ),
+                  _pickerOption(
+                    icon: Icons.camera_alt_outlined,
+                    label: 'Camera',
+                    onTap: () {
+                      Navigator.pop(context);
+                      _pickImage(ImageSource.camera);
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1075,11 +1570,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   Future<void> _pickImage(ImageSource source) async {
     final XFile? file;
     try {
-      file = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1600,
-        imageQuality: 80,
-      );
+      file = (kIsWeb && source == ImageSource.camera)
+          ? await captureWebPhoto(context)
+          : await ImagePicker().pickImage(
+              source: source,
+              maxWidth: 1600,
+              imageQuality: 80,
+            );
     } catch (e) {
       _snack('Could not open ${source.name}: $e', error: true);
       return;
@@ -1117,7 +1614,56 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     );
   }
 
+  static const _inactiveCompanyMessage =
+      'This company is inactive. Task and Equipment creation is not allowed.';
+
+  /// Fresh company status from the existing companies API. Blocks only a
+  /// create when that record is inactive. Edit and the website keep their
+  /// current checks.
+  Future<bool> _mobileCreateBlockedForInactiveCompany() async {
+    if (kIsWeb || widget.isEdit || _companyId == null) return false;
+    List<Company> latest;
+    try {
+      latest = await ref.refresh(companiesProvider.future);
+    } catch (_) {
+      latest = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+    }
+    if (!mounted) return true;
+    for (final company in latest) {
+      if (company.id == _companyId) return !company.hasActiveStatus;
+    }
+    return false;
+  }
+
   Future<void> _saveEquipment() async {
+    if (kIsWeb && !_validateWebEquipment()) {
+      return;
+    }
+    if (kIsWeb && !widget.isEdit && _companyId != null) {
+      try {
+        final latestCompanies = await ref.refresh(companiesProvider.future);
+        if (!mounted) return;
+        Company? matched;
+        for (final c in latestCompanies) {
+          if (c.id == _companyId) {
+            matched = c;
+            break;
+          }
+        }
+        if (matched != null && !matched.isActive) {
+          const msg =
+              'Cannot add equipment to an inactive company. Please select an active company.';
+          setState(() => _webErrors['company'] = msg);
+          _snack(msg, error: true);
+          return;
+        }
+      } catch (_) {}
+    }
+    if (await _mobileCreateBlockedForInactiveCompany()) {
+      if (!mounted) return;
+      _snack(_inactiveCompanyMessage, error: true);
+      return;
+    }
     final name = _equipmentNameController.text.trim();
     if (name.isEmpty) {
       _snack('Please enter equipment name', error: true);
@@ -1192,12 +1738,41 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       }
       ref.invalidate(equipmentsProvider);
       ref.invalidate(equipmentInfoProvider);
-      _snack(
-        widget.isEdit
-            ? 'Equipment updated successfully'
-            : 'Equipment added successfully',
-      );
-      if (mounted) context.pop(true);
+      final successMsg = widget.isEdit
+          ? 'Equipment updated successfully!'
+          : 'Equipment added successfully!';
+      if (kIsWeb) {
+        showWebSuccessToast(context, successMsg);
+      } else {
+        _snack(successMsg);
+      }
+      if (mounted) {
+        final createdFor = _companyId;
+        if (!widget.isEdit && createdFor != null) {
+          // After creating equipment, show that company's equipment list.
+          // If we were opened from that same list, just go back to it.
+          final openedFromThisList =
+              int.tryParse(widget.companyId) == createdFor && context.canPop();
+          if (openedFromThisList) {
+            context.pop(true);
+          } else {
+            String? companyName;
+            final companies =
+                ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+            for (final c in companies) {
+              if (c.id == createdFor) companyName = c.name;
+            }
+            context.go(
+              '${Routes.companyEquipments}/$createdFor',
+              extra: {'companyName': companyName},
+            );
+          }
+        } else if (context.canPop()) {
+          context.pop(true);
+        } else {
+          context.go(Routes.amcs);
+        }
+      }
     } catch (e) {
       _snack('$e', error: true);
     } finally {

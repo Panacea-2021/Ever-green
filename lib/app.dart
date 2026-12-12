@@ -10,9 +10,16 @@ import 'core/push/push_service.dart';
 import 'core/router/app_router.dart';
 import 'core/router/routes.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/root_tab_back_handling.dart';
 import 'shared/providers/auth_state_provider.dart';
 import 'shared/widgets/global_scroll_to_top.dart';
+import 'features/settings/data/settings_preferences.dart';
+import 'features/notifications/data/notifications_provider.dart';
+import 'features/dashboard/data/analytics_provider.dart';
+import 'features/dashboard/data/analytics_history_provider.dart';
+import 'l10n/app_localizations.dart';
 import 'web/widgets/web_module_frame.dart';
+import 'web/widgets/web_success_toast.dart';
 
 class EverGreenApp extends ConsumerStatefulWidget {
   const EverGreenApp({super.key});
@@ -46,6 +53,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   StreamSubscription<int>? _tapSub;
   GoRouter? _router;
   int? _pendingTaskId;
+  bool _notificationsWarmed = false;
 
   @override
   void initState() {
@@ -87,6 +95,35 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
     _attach(router);
+    final prefs = ref.watch(settingsPreferencesProvider);
+
+    // Warm up the backend + critical caches as early as possible after login
+    // so the first Dashboard/Notifications open is fast instead of waiting for
+    // a cold Render instance. Runs once per auth session.
+    final isAuth = ref.watch(authStateProvider).isAuthenticated;
+    if (isAuth && !_notificationsWarmed) {
+      _notificationsWarmed = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        // Fire-and-forget: primes the backend and caches the first page.
+        ref.read(notificationsControllerProvider.future).ignore();
+        ref.read(unreadNotificationsCountProvider.future).ignore();
+        // Prime dashboard data for all roles.
+        ref.read(dashboardAnalyticsProvider.future).ignore();
+        ref.read(analyticsHistoryProvider.future).ignore();
+      });
+    }
+    if (!isAuth) {
+      _notificationsWarmed = false;
+    }
+
+    final lang = prefs.language;
+    final locale = switch (lang) {
+      'Hindi' => const Locale('hi'),
+      'Telugu' => const Locale('te'),
+      'Tamil' => const Locale('ta'),
+      _ => const Locale('en'),
+    };
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: EverGreenApp._overlayStyle,
@@ -95,17 +132,26 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         darkTheme: AppTheme.darkTheme,
-        // Force light theme so dark-mode phones do not break the UI.
-        themeMode: ThemeMode.light,
+        themeMode: prefs.themeMode,
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         routerConfig: router,
-        builder: (context, child) => GlobalScrollToTop(
-          child: kIsWeb
-              ? WebModuleFrame(
-                  router: router,
-                  child: child ?? const SizedBox.shrink(),
-                )
-              : child ?? const SizedBox.shrink(),
-        ),
+        builder: (context, child) => kIsWeb
+            ? WebSuccessToastHost(
+                child: GlobalScrollToTop(
+                  child: WebModuleFrame(
+                    router: router,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
+              )
+            // Android back on AMCs/Tasks/Profile returns to Home instead of
+            // letting the OS close the app.
+            : RootTabBackHandling(
+                router: router,
+                child: child ?? const SizedBox.shrink(),
+              ),
       ),
     );
   }

@@ -73,7 +73,7 @@ void main() {
       final t = item(row());
       expect(t.hasAssignee, isFalse);
       expect(t.isUnassigned, isTrue);
-      expect(t.lifecycleLabel, 'Not Assigned');
+      expect(t.lifecycleLabel, 'Open');
       expect(t.priority, TaskPriority.high);
       expect(t.approval, ApprovalState.approved);
     });
@@ -123,7 +123,8 @@ void main() {
 
     test('overdue, unescalated tickets can be escalated by managers', () {
       final a = taskActionsFor(item(row(technician: tech)), user(UserRole.manager, 1));
-      expect(a, containsAll([TaskAction.reassign, TaskAction.unassign, TaskAction.escalate]));
+      expect(a, containsAll([TaskAction.reassign, TaskAction.escalate]));
+      expect(a, isNot(contains(TaskAction.unassign)));
     });
 
     test('assigned technician accepts, then starts, holds and completes', () {
@@ -144,7 +145,11 @@ void main() {
       final requested = item(row(approval: 'requested'));
       expect(
         taskActionsFor(requested, user(UserRole.seniorTechnician, 6)),
-        containsAll([TaskAction.approve, TaskAction.reject, TaskAction.assign]),
+        containsAll([TaskAction.approve, TaskAction.reject]),
+      );
+      expect(
+        taskActionsFor(requested, user(UserRole.seniorTechnician, 6)),
+        isNot(contains(TaskAction.assign)),
       );
       for (final role in [UserRole.superAdmin, UserRole.manager]) {
         expect(
@@ -164,9 +169,9 @@ void main() {
       expect(taskActionsFor(rated, user(UserRole.clientAdmin, 8)), isNot(contains(TaskAction.rate)));
     });
 
-    test('super admin keeps controls on closed tickets; managers do not', () {
+    test('closed tickets show only Service Report for all roles', () {
       final closed = item(row(status: 'closed', approval: 'confirmed', technician: tech));
-      expect(taskActionsFor(closed, user(UserRole.superAdmin, 1)), contains(TaskAction.status));
+      expect(taskActionsFor(closed, user(UserRole.superAdmin, 1)), [TaskAction.serviceReport]);
       expect(taskActionsFor(closed, user(UserRole.manager, 1)), [TaskAction.serviceReport]);
     });
 
@@ -218,38 +223,40 @@ void main() {
       );
       expect(
         taskDetailActionsFor(item(row(technician: tech)), user(UserRole.superAdmin, 1)),
-        containsAll([TaskAction.escalate, TaskAction.unassign, TaskAction.status, TaskAction.delete]),
+        containsAll([TaskAction.escalate, TaskAction.status, TaskAction.delete]),
       );
       final done = item(row(status: 'completed', approval: 'completed', technician: tech));
       expect(taskDetailActionsFor(done, user(UserRole.client, 5)), contains(TaskAction.rate));
     });
 
-    test('priority star is editable only for triage roles', () {
+    test('priority star is editable only for super admin, manager, client admin, and POC', () {
       final open = item(row(status: 'in_progress', technician: tech));
       final closed = item(row(status: 'closed', approval: 'confirmed', technician: tech));
+      expect(canToggleTaskPriority(open, UserRole.superAdmin), isTrue);
       expect(canToggleTaskPriority(open, UserRole.manager), isTrue);
-      expect(canToggleTaskPriority(open, UserRole.seniorTechnician), isTrue);
+      expect(canToggleTaskPriority(open, UserRole.clientAdmin), isTrue);
+      expect(canToggleTaskPriority(open, UserRole.client), isTrue);
+      expect(canToggleTaskPriority(open, UserRole.seniorTechnician), isFalse);
       expect(canToggleTaskPriority(open, UserRole.technician), isFalse);
-      expect(canToggleTaskPriority(open, UserRole.client), isFalse);
-      expect(canToggleTaskPriority(open, UserRole.clientAdmin), isFalse);
-      expect(canToggleTaskPriority(closed, UserRole.superAdmin), isTrue);
+      expect(canToggleTaskPriority(closed, UserRole.superAdmin), isFalse);
       expect(canToggleTaskPriority(closed, UserRole.manager), isFalse);
+      expect(canToggleTaskPriority(closed, UserRole.clientAdmin), isFalse);
     });
 
     test('card Assign shows only for assigning roles', () {
       final open = item(row(status: 'in_progress', technician: tech));
       final closed = item(row(status: 'closed', approval: 'confirmed', technician: tech));
       expect(canAssignFromCard(open, UserRole.manager), isTrue);
-      expect(canAssignFromCard(open, UserRole.seniorTechnician), isTrue);
+      expect(canAssignFromCard(open, UserRole.seniorTechnician), isFalse);
       expect(canAssignFromCard(open, UserRole.technician), isFalse);
       expect(canAssignFromCard(open, UserRole.client), isFalse);
-      expect(canAssignFromCard(closed, UserRole.superAdmin), isTrue);
+      expect(canAssignFromCard(closed, UserRole.superAdmin), isFalse);
       expect(canAssignFromCard(closed, UserRole.seniorTechnician), isFalse);
     });
 
     test('menu items follow the role', () {
       expect(taskMenuFor(UserRole.manager), TaskMenuItem.values);
-      expect(taskMenuFor(UserRole.seniorTechnician), [TaskMenuItem.assign]);
+      expect(taskMenuFor(UserRole.seniorTechnician), isEmpty);
       expect(taskMenuFor(UserRole.client), isEmpty);
     });
   });

@@ -26,8 +26,29 @@ class TaskCounts {
 
   factory TaskCounts.fromJson(dynamic data) {
     final map = data is Map ? data : const {};
+    // Backend counts by ServiceStatus (open/hold/in_progress/completed/closed);
+    // the design collapses completed+closed into the Closed bucket. Accept both
+    // camelCase and snake_case keys so a mismatched envelope never zeroes out
+    // a bucket.
+    int read(List<String> keys) {
+      for (final k in keys) {
+        final v = map[k];
+        if (v != null) return _toInt(v);
+      }
+      return 0;
+    }
+
     return TaskCounts({
-      for (final s in TaskStatus.values) s: _toInt(map[s.key]),
+      TaskStatus.open: read(['open', 'Open']),
+      TaskStatus.hold: read(['hold', 'Hold', 'on_hold', 'onHold']),
+      TaskStatus.inProgress: read([
+        'in_progress',
+        'inProgress',
+        'in-progress',
+        'InProgress',
+      ]),
+      TaskStatus.completed: read(['completed', 'Completed']),
+      TaskStatus.closed: read(['closed', 'Closed']),
     });
   }
 }
@@ -178,17 +199,20 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
 });
 
 final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(dashboardRepositoryProvider).getTaskCounts();
 });
 
 /// Admin-only: watch it only for Super Admin / Manager.
 final userStatsProvider = FutureProvider.autoDispose<UserStats>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(dashboardRepositoryProvider).getUserStats();
 });
 
 /// Admin-only: watch it only for Super Admin / Manager.
 final companiesStatsProvider =
     FutureProvider.autoDispose<List<MonthlyCount>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(dashboardRepositoryProvider).getCompaniesStats();
 });
 
@@ -196,6 +220,7 @@ final companiesStatsProvider =
 /// endpoint fails, so callers fall back to the scoped task list.
 final monthlyStatsProvider =
     FutureProvider.autoDispose<MonthlyStats?>((ref) async {
+  cacheFor(ref, listCacheDuration);
   final role = ref.watch(currentUserRoleProvider);
   if (role != UserRole.superAdmin &&
       role != UserRole.manager &&
@@ -214,6 +239,7 @@ final monthlyStatsProvider =
 /// staff. Null when the role can't list users (clients) or the call fails.
 final dashboardUsersProvider =
     FutureProvider.autoDispose<List<User>?>((ref) async {
+  cacheFor(ref, listCacheDuration);
   final role = ref.watch(currentUserRoleProvider);
   final repo = ref.watch(evergreenRepositoryProvider);
   try {
@@ -241,7 +267,7 @@ final dashboardDataProvider =
   final counts = await ref.watch(taskCountsProvider.future);
   var recent = const <DashboardActivity>[];
   try {
-    final (items, _) =
+    final (items, _, _) =
         await ref.watch(notificationsRepositoryProvider).getPage(1);
     recent = [
       for (final e in items.take(3))

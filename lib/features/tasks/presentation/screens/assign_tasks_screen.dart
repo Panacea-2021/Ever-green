@@ -33,9 +33,7 @@ class _AssignTasksScreenState extends ConsumerState<AssignTasksScreen> {
       return t.matchesQuery(_query);
     }).toList()
       ..sort((a, b) {
-        if (a.priority.rank != b.priority.rank) {
-          return b.priority.rank - a.priority.rank;
-        }
+        // Latest created task always on top.
         return b.createdAt.compareTo(a.createdAt);
       });
 

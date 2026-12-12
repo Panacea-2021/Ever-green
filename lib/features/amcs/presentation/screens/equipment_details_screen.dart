@@ -1,16 +1,25 @@
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:printing/printing.dart';
 
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../core/utils/file_download.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../auth/domain/models/user_model.dart';
 import '../../../qr/data/qr_pdf.dart';
 import '../../../scanner/presentation/widgets/foreign_equipment_notice.dart';
+import '../../../tasks/data/service_report_service.dart';
+import '../../../tasks/data/task_provider.dart';
+import '../../../tasks/domain/models/task_event.dart';
+import '../../../tasks/domain/models/task_item.dart' hide TaskStatus;
 import '../../data/equipment_provider.dart';
+import '../../domain/models/amc_contract.dart';
 
 class EquipmentDetailsScreen extends ConsumerStatefulWidget {
   /// Equipment id (or EG serial / serial number; the backend resolves both).
@@ -82,13 +91,39 @@ class _EquipmentDetailsScreenState
     );
   }
 
+  bool _companyOpenForNewTask(Equipment e) {
+    final id = e.companyId ??
+        (e.company != null && e.company!.id > 0 ? e.company!.id : null);
+    final companies = ref.read(companiesProvider).valueOrNull;
+    if (id != null && companies != null) {
+      for (final company in companies) {
+        if (company.id == id) return company.hasActiveStatus;
+      }
+    }
+    final nested = e.company;
+    if (nested != null && nested.id > 0) return nested.hasActiveStatus;
+    return true;
+  }
+
   void _createTask(Equipment e) {
+    if (!kIsWeb && !_companyOpenForNewTask(e)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This company is inactive. Task and Equipment creation is not allowed.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (!e.isActive) return;
     final companyId = e.companyId?.toString() ?? widget.companyId;
     if (companyId == null || companyId.isEmpty) return;
     context.push(
       '${Routes.addTask}/$companyId',
       extra: {
         'companyName': e.company?.displayName ?? widget.companyName,
+        'preselectEquipmentId': e.id,
         'preselectEquipment': e.name,
         'preselectEquipmentSpecs': <String, String>{
           'make': e.make ?? '',
@@ -107,12 +142,41 @@ class _EquipmentDetailsScreenState
     if (_reportTaskId != null) return;
     setState(() => _reportTaskId = task.id);
     try {
-      final bytes =
-          await ref.read(equipmentApiProvider).serviceReportPdf(task.id);
+      final item = TaskItem.fromService(task);
+      final role = ref.read(currentUserRoleProvider);
+      Uint8List? bytes;
+
+      // Backend PDF is admin-only; fall back to a locally built report for
+      // client admin / client / manager and when the API fails.
+      if (role == UserRole.superAdmin || role == UserRole.manager) {
+        try {
+          bytes =
+              await ref.read(equipmentApiProvider).serviceReportPdf(task.id);
+        } catch (_) {
+          bytes = null;
+        }
+      }
+
+      var events = const <TaskEvent>[];
+      if (bytes == null && item.taskId > 0) {
+        try {
+          events = await ref.read(taskTimelineProvider(item.taskId).future);
+        } catch (_) {}
+        bytes = await ServiceReportService.build(item, events: events);
+      }
+      if (bytes == null) {
+        throw const RepositoryException(
+          'The service report could not be generated',
+        );
+      }
+
       final name = task.ticketNo.isEmpty ? '${task.id}' : task.ticketNo;
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: 'service_report_${qrFileSlug(name)}.pdf',
+      final filename = 'service_report_${qrFileSlug(name)}.pdf';
+      // Mobile: save the file to the device (pick location) instead of share.
+      await downloadBytes(
+        bytes,
+        filename,
+        mimeType: 'application/pdf',
       );
     } catch (err) {
       if (mounted) {
@@ -128,12 +192,21 @@ class _EquipmentDetailsScreenState
   Future<void> _downloadQr(Equipment e) async {
     setState(() => _downloading = true);
     try {
-      await shareQrStickerPdf(
-        ref,
-        equipmentIds: [e.id],
-        filename:
-            'qr_${qrFileSlug(e.egSerialNumber.isEmpty ? e.name : e.egSerialNumber)}.pdf',
-      );
+      final filename =
+          'qr_${qrFileSlug(e.egSerialNumber.isEmpty ? e.name : e.egSerialNumber)}.pdf';
+      if (kIsWeb) {
+        await shareQrStickerPdf(
+          ref,
+          equipmentIds: [e.id],
+          filename: filename,
+        );
+      } else {
+        // Mobile: save the sticker PDF to the device instead of share.
+        final bytes = await ref
+            .read(equipmentApiProvider)
+            .qrStickerPdf(equipmentIds: [e.id]);
+        await downloadBytes(bytes, filename, mimeType: 'application/pdf');
+      }
     } catch (err) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -152,6 +225,9 @@ class _EquipmentDetailsScreenState
     final canManage = Permissions.canAccessRoute(role, Routes.addEquipment);
     final canAddTask = Permissions.canAccessRoute(role, Routes.addTask);
     final info = async.valueOrNull;
+    final companyOpenForTask = kIsWeb ||
+        info?.equipment == null ||
+        _companyOpenForNewTask(info!.equipment);
 
     if (async.error is ForeignEquipmentException) {
       return Scaffold(
@@ -200,6 +276,7 @@ class _EquipmentDetailsScreenState
                 info?.equipment,
                 canManage: canManage,
                 canAddTask: canAddTask,
+                companyOpenForTask: companyOpenForTask,
               ),
 
               const SizedBox(height: 20),
@@ -211,7 +288,7 @@ class _EquipmentDetailsScreenState
                 const SizedBox(height: 16),
 
                 // Equipment Information card
-                _buildEquipmentInformationCard(info.equipment),
+                _buildEquipmentInformationCard(info.equipment, role),
 
                 const SizedBox(height: 24),
 
@@ -296,6 +373,7 @@ class _EquipmentDetailsScreenState
     Equipment? equipment, {
     required bool canManage,
     required bool canAddTask,
+    required bool companyOpenForTask,
   }) {
     final image = mediaUrl(equipment?.imageUrl ?? widget.imageUrl);
     Widget fallback() => Image.asset(
@@ -355,7 +433,7 @@ class _EquipmentDetailsScreenState
             ),
           ),
 
-          // Top bar
+          // Top bar (action buttons only; title/back live in the web frame)
           Positioned(
             top: 0,
             left: 0,
@@ -366,26 +444,6 @@ class _EquipmentDetailsScreenState
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Row(
                   children: [
-                    // Back arrow
-                    GestureDetector(
-                      onTap: () => context.pop(),
-                      child: const Icon(
-                        Icons.arrow_back,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Text(
-                      'Equipment Details',
-                      style: TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                        letterSpacing: -0.6,
-                      ),
-                    ),
                     const Spacer(),
                     // Edit button (green filled circle)
                     if (canManage) ...[
@@ -402,8 +460,10 @@ class _EquipmentDetailsScreenState
                       ),
                       const SizedBox(width: 10),
                     ],
-                    // Task-add button (white circle, green icon)
-                    if (canAddTask)
+                    // Task-add button (white circle, green icon) — active equipment only
+                    if (canAddTask &&
+                        (equipment?.isActive ?? false) &&
+                        companyOpenForTask)
                       _circleAction(
                         onTap: () {
                           if (equipment != null) _createTask(equipment);
@@ -516,20 +576,36 @@ class _EquipmentDetailsScreenState
           ),
           const SizedBox(height: 8),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Icon(Icons.location_on, color: _green, size: 16),
               const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  location ?? '',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: _green,
-                    letterSpacing: -0.42,
-                  ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Location / Address',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _green,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      location ?? '',
+                      softWrap: true,
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF14201A),
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -573,19 +649,22 @@ class _EquipmentDetailsScreenState
   // ---------------------------------------------------------------------------
   // Equipment Information card
   // ---------------------------------------------------------------------------
-  Widget _buildEquipmentInformationCard(Equipment e) {
+  Widget _buildEquipmentInformationCard(Equipment e, UserRole role) {
     String v(String? value) =>
         value == null || value.trim().isEmpty ? '-' : value.trim();
     final rows = <(String, String)>[
-      ('Service Type', v(e.serviceType?.name)),
       ('Make', v(e.make)),
       ('Model', v(e.model)),
-      ('S.No', v(e.serialNumber)),
+      ('S.No', v(e.serialNumber ?? e.egSerialNumber)),
       ('Mfg.Year', v(e.manufacturerDate?.year.toString())),
       ('Maintainance Frequency', v(e.tmFrequency?.label)),
       ('EG Serial Number', v(e.egSerialNumber)),
       ('Description', v(e.description)),
     ];
+
+    if (!kIsWeb && role == UserRole.clientAdmin) {
+      return _clientAdminEquipmentInformationCard(rows);
+    }
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
@@ -652,6 +731,103 @@ class _EquipmentDetailsScreenState
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Company Manager only. Same fields as the shared card, laid out as
+  /// aligned label/value rows so long names wrap instead of running together.
+  Widget _clientAdminEquipmentInformationCard(List<(String, String)> rows) {
+    final labelWidth = MediaQuery.sizeOf(context).width < 360 ? 108.0 : 132.0;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE6EDE7)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFE0D9EE).withValues(alpha: 0.75),
+            blurRadius: 32,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Center(
+              child: Column(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0xFFDCEBDD),
+                      shape: BoxShape.circle,
+                    ),
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Icon(Icons.build, color: _greenTitle, size: 22),
+                    ),
+                  ),
+                  SizedBox(height: 10),
+                  Text(
+                    'Equipment Information',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: _greenTitle,
+                      letterSpacing: -0.54,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0)
+                const Divider(height: 1, thickness: 1, color: Color(0xFFE8EEE9)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: labelWidth,
+                      child: Text(
+                        rows[i].$1,
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          height: 1.35,
+                          color: Color(0xFF6B6B6B),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        rows[i].$2,
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                          color: Color(0xFF1F1F1F),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
