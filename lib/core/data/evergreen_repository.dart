@@ -158,8 +158,15 @@ class EvergreenRepository {
   }
 
   /// Uploads one file to `upload-file` and returns the stored URL/path.
-  Future<String> uploadFile(XFile file, {required String folderName}) async {
-    final multipartFile = kIsWeb
+  /// [fromBytes] reads the file into memory first. EG Manager profile photos
+  /// on mobile use it because the gallery picker can return a path that
+  /// `MultipartFile.fromFile` cannot open.
+  Future<String> uploadFile(
+    XFile file, {
+    required String folderName,
+    bool fromBytes = false,
+  }) async {
+    final multipartFile = kIsWeb || fromBytes
         ? MultipartFile.fromBytes(
             await file.readAsBytes(),
             filename: file.name.isEmpty ? 'upload' : file.name,

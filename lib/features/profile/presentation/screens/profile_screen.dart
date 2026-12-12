@@ -49,11 +49,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  void _showPhotoOptions(User? user) {
+  bool _managerMobilePhoto(User user) =>
+      !kIsWeb && user.role == UserRole.manager;
+
+  Future<void> _showPhotoOptions(User? user) async {
     if (user == null || _uploadingPhoto) return;
     final hasPhoto = (user.profilePictureUrl ?? '').trim().isNotEmpty;
-    showModalBottomSheet<void>(
+    final waitForSheet = _managerMobilePhoto(user);
+    final action = await showModalBottomSheet<String>(
       context: context,
+      useRootNavigator: waitForSheet,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -87,8 +92,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     color: AppColors.primary,),
                 title: const Text('Choose from Gallery'),
                 onTap: () {
-                  Navigator.pop(sheetCtx);
-                  _pickAndPreviewPhoto(ImageSource.gallery, user);
+                  if (waitForSheet) {
+                    Navigator.pop(sheetCtx, 'gallery');
+                  } else {
+                    Navigator.pop(sheetCtx);
+                    _pickAndPreviewPhoto(ImageSource.gallery, user);
+                  }
                 },
               ),
               ListTile(
@@ -96,8 +105,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     color: AppColors.primary,),
                 title: const Text('Take a Photo'),
                 onTap: () {
-                  Navigator.pop(sheetCtx);
-                  _pickAndPreviewPhoto(ImageSource.camera, user);
+                  if (waitForSheet) {
+                    Navigator.pop(sheetCtx, 'camera');
+                  } else {
+                    Navigator.pop(sheetCtx);
+                    _pickAndPreviewPhoto(ImageSource.camera, user);
+                  }
                 },
               ),
               if (hasPhoto)
@@ -109,14 +122,31 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     style: TextStyle(color: Colors.red.shade700),
                   ),
                   onTap: () {
-                    Navigator.pop(sheetCtx);
-                    _removePhoto(user);
+                    if (waitForSheet) {
+                      Navigator.pop(sheetCtx, 'remove');
+                    } else {
+                      Navigator.pop(sheetCtx);
+                      _removePhoto(user);
+                    }
                   },
                 ),
             ],
           ),
         ),
       ),
+    );
+    if (!waitForSheet || !mounted || action == null) return;
+    if (action == 'remove') {
+      await _removePhoto(user);
+      return;
+    }
+    // The profile route uses singleTop. Opening the picker in the same frame
+    // the sheet closes makes Android drop the result, so wait one frame.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted) return;
+    await _pickAndPreviewPhoto(
+      action == 'camera' ? ImageSource.camera : ImageSource.gallery,
+      user,
     );
   }
 
@@ -128,6 +158,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         imageQuality: 80,
       );
       if (picked == null || !mounted) return;
+      final Uint8List? previewBytes = _managerMobilePhoto(user)
+          ? await picked.readAsBytes()
+          : null;
+      if (!mounted) return;
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dctx) => AlertDialog(
@@ -140,12 +174,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
           content: ClipRRect(
             borderRadius: BorderRadius.circular(14),
-            child: Image.file(
-              File(picked.path),
-              height: 220,
-              width: 220,
-              fit: BoxFit.cover,
-            ),
+            child: previewBytes != null
+                ? Image.memory(
+                    previewBytes,
+                    height: 220,
+                    width: 220,
+                    fit: BoxFit.cover,
+                  )
+                : Image.file(
+                    File(picked.path),
+                    height: 220,
+                    width: 220,
+                    fit: BoxFit.cover,
+                  ),
           ),
           actions: [
             TextButton(
@@ -179,7 +220,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     try {
       final avatarUrl = await ref
           .read(evergreenRepositoryProvider)
-          .uploadFile(file, folderName: 'avatar');
+          .uploadFile(
+            file,
+            folderName: 'avatar',
+            fromBytes: _managerMobilePhoto(user),
+          );
       final result = await ref.read(usersRepositoryProvider).updateUser(
             user.backendId,
             avatarUrl: avatarUrl,
@@ -193,7 +238,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           final notifier = ref.read(authStateProvider.notifier);
           notifier.updateUser(user.copyWith(profilePictureUrl: avatarUrl));
           final fresh = await ref.read(authRepositoryProvider).getCurrentUser();
-          fresh.fold((_) {}, notifier.updateUser);
+          fresh.fold((_) {}, (freshUser) {
+            final keepUploaded = _managerMobilePhoto(user) &&
+                (freshUser.profilePictureUrl ?? '').trim().isEmpty;
+            notifier.updateUser(
+              keepUploaded
+                  ? freshUser.copyWith(profilePictureUrl: avatarUrl)
+                  : freshUser,
+            );
+          });
           _snack('Profile photo updated');
         },
       );

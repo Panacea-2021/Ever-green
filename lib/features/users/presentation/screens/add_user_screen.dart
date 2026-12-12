@@ -136,9 +136,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       _amcPickerOpen = false;
       _amcQuery = '';
       _amcSearchController.clear();
-      if (value == UserRole.superAdmin ||
-          value == UserRole.manager ||
-          (value.isTechnicianLevel)) {
+      if (!value.isClientSide) {
         _selectedCompanyId = null;
         _companyController.clear();
       }
@@ -392,8 +390,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
           email: _emailController.text.trim(),
           password: _passwordController.text,
           role: role,
-          companyIds:
-              _selectedCompanyId != null ? [_selectedCompanyId!] : const [],
+          companyIds: _needsCompany && _selectedCompanyId != null
+              ? [_selectedCompanyId!]
+              : const [],
           sendCredentials: _sendCredentials,
           designation: null,
         );
@@ -714,7 +713,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     _buildLockedValueField(UserRole.client.label)
                   else
                     _buildMobileAccessTypeField(actorRole),
-                  if (!_hideCompanyField ||
+                  if (_needsCompany ||
                       actorRole == UserRole.clientAdmin) ...[
                     const SizedBox(height: 14),
                     _buildMobileFieldLabel('Company / AMC'),
@@ -921,8 +920,13 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   Future<void> _openMobileCompanySheet() async {
     FocusScope.of(context).unfocus();
-    final companiesAsync = ref.read(repo.companiesProvider);
-    final companies = [...companiesAsync.valueOrNull ?? const <Company>[]]
+    List<Company> loaded;
+    try {
+      loaded = await ref.read(repo.companiesProvider.future);
+    } catch (_) {
+      loaded = ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    }
+    final companies = [...loaded]
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
 
     final picked = await showModalBottomSheet<Company>(

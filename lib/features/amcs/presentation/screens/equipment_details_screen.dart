@@ -259,7 +259,7 @@ class _EquipmentDetailsScreenState
                 const SizedBox(height: 16),
 
                 // Equipment Information card
-                _buildEquipmentInformationCard(info.equipment),
+                _buildEquipmentInformationCard(info.equipment, role),
 
                 const SizedBox(height: 24),
 
@@ -617,7 +617,7 @@ class _EquipmentDetailsScreenState
   // ---------------------------------------------------------------------------
   // Equipment Information card
   // ---------------------------------------------------------------------------
-  Widget _buildEquipmentInformationCard(Equipment e) {
+  Widget _buildEquipmentInformationCard(Equipment e, UserRole role) {
     String v(String? value) =>
         value == null || value.trim().isEmpty ? '-' : value.trim();
     final rows = <(String, String)>[
@@ -629,6 +629,10 @@ class _EquipmentDetailsScreenState
       ('EG Serial Number', v(e.egSerialNumber)),
       ('Description', v(e.description)),
     ];
+
+    if (!kIsWeb && role == UserRole.clientAdmin) {
+      return _clientAdminEquipmentInformationCard(rows);
+    }
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
@@ -695,6 +699,103 @@ class _EquipmentDetailsScreenState
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Company Manager only. Same fields as the shared card, laid out as
+  /// aligned label/value rows so long names wrap instead of running together.
+  Widget _clientAdminEquipmentInformationCard(List<(String, String)> rows) {
+    final labelWidth = MediaQuery.sizeOf(context).width < 360 ? 108.0 : 132.0;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE6EDE7)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFE0D9EE).withValues(alpha: 0.75),
+            blurRadius: 32,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Center(
+              child: Column(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0xFFDCEBDD),
+                      shape: BoxShape.circle,
+                    ),
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Icon(Icons.build, color: _greenTitle, size: 22),
+                    ),
+                  ),
+                  SizedBox(height: 10),
+                  Text(
+                    'Equipment Information',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: _greenTitle,
+                      letterSpacing: -0.54,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0)
+                const Divider(height: 1, thickness: 1, color: Color(0xFFE8EEE9)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: labelWidth,
+                      child: Text(
+                        rows[i].$1,
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          height: 1.35,
+                          color: Color(0xFF6B6B6B),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        rows[i].$2,
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                          color: Color(0xFF1F1F1F),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),

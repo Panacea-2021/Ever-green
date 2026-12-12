@@ -229,6 +229,19 @@ void main() {
       );
     });
 
+    test('mobile Technician and Jr Service Engineer search is Tasks only', () {
+      expect(mobileSearchTabsFor(UserRole.technician), [SearchTab.tasks]);
+      expect(mobileSearchTabsFor(UserRole.seniorTechnician), [
+        SearchTab.tasks,
+      ]);
+      expect(mobileSearchTabsFor(UserRole.superAdmin), [
+        SearchTab.companies,
+        SearchTab.equipments,
+        SearchTab.tasks,
+        SearchTab.serviceEngineers,
+      ]);
+    });
+
     test('client-side roles hide Companies from Search', () {
       // POC and Company Manager already have Company's List elsewhere.
       expect(searchTabsFor(UserRole.client), [

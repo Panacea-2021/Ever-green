@@ -36,6 +36,19 @@ List<SearchTab> searchTabsFor(UserRole role) => [
 List<SearchTab> webSearchTabsFor(UserRole role) =>
     role.isTechnicianLevel ? const [SearchTab.tasks] : searchTabsFor(role);
 
+/// Tabs shown by the mobile Search module. Technician and Jr. Service
+/// Engineer see Tasks only. Every other role keeps its existing mobile tabs.
+List<SearchTab> mobileSearchTabsFor(UserRole role) {
+  if (role == UserRole.technician || role == UserRole.seniorTechnician) {
+    return const [SearchTab.tasks];
+  }
+  final tabs = searchTabsFor(role);
+  if (role.isTechnicianLevel) {
+    return tabs.where((t) => t != SearchTab.equipments).toList();
+  }
+  return tabs;
+}
+
 /// Technician visibility rule for `getAllTasks` rows, mirroring
 /// `TaskItem.visibleToTechnician`: unassigned open tickets are visible to
 /// every eligible technician; assigned or accepted tickets only to their

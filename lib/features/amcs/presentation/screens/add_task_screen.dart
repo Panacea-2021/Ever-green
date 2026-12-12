@@ -305,6 +305,27 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  static const _inactiveCompanyMessage =
+      'This company is inactive. You cannot create Tasks or Equipment for this company.';
+
+  /// Fresh company status from the existing companies API. Blocks only a
+  /// create when that record is inactive. Edit and the website keep their
+  /// current checks.
+  Future<bool> _mobileCreateBlockedForInactiveCompany() async {
+    if (kIsWeb || widget.isEdit || _companyId == null) return false;
+    List<Company> latest;
+    try {
+      latest = await ref.refresh(companiesProvider.future);
+    } catch (_) {
+      latest = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+    }
+    if (!mounted) return true;
+    for (final company in latest) {
+      if (company.id == _companyId) return !company.isActive;
+    }
+    return false;
+  }
+
   Future<void> _saveTask(
     TaskItem? editing,
     List<IssueType> issueTypes,
@@ -332,6 +353,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           return;
         }
       } catch (_) {}
+    }
+    if (await _mobileCreateBlockedForInactiveCompany()) {
+      if (!mounted) return;
+      _snack(_inactiveCompanyMessage);
+      return;
     }
     if (_equipmentId == null) return _snack(l10n?.pleaseSelectEquipment ?? 'Please select equipment');
     if (!widget.isEdit && activeTask != null) {

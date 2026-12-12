@@ -1548,6 +1548,8 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         ref.read(currentUserRoleProvider) == UserRole.superAdmin;
     final roleChoices = viewerIsSuperAdmin
         ? UserRole.values
+            .where((role) => kIsWeb || role != UserRole.superAdmin)
+            .toList()
         : const [
             UserRole.technician,
             UserRole.seniorTechnician,
