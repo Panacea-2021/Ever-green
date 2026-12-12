@@ -24,6 +24,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
   final _title = TextEditingController();
   final _message = TextEditingController();
   final _search = TextEditingController();
+  final _pageScroll = ScrollController();
   final Set<String> _activeRecipientFilters = {};
   final Set<String> _selectedPeople = {};
   final Set<String> _excludedPeople = {};
@@ -35,6 +36,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     _title.dispose();
     _message.dispose();
     _search.dispose();
+    _pageScroll.dispose();
     super.dispose();
   }
 
@@ -99,6 +101,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
         return ColoredBox(
           color: WebTokens.cream,
           child: SingleChildScrollView(
+            controller: _pageScroll,
             padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 12 : 24),
             child: Center(
               child: ConstrainedBox(
@@ -177,7 +180,12 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
       },
     );
 
-    if (kIsWeb) return body;
+    if (kIsWeb) {
+      return Scaffold(
+        backgroundColor: WebTokens.cream,
+        body: body,
+      );
+    }
     return Scaffold(
       backgroundColor: const Color(0xFFF5F8F5),
       appBar: AppBar(
@@ -388,6 +396,13 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
 
   Future<void> _send(List<AnnouncementRecipient> recipients) async {
     if (_title.text.trim().isEmpty || _message.text.trim().isEmpty) {
+      if (_pageScroll.hasClients) {
+        _pageScroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
       _showMessage('Add a title and message before sending.');
       return;
     }

@@ -116,16 +116,55 @@ class PushService {
   }
 
   /// Asks for notification permission and registers this device's token.
-  Future<void> registerForUser() async {
-    if (!_ready) return;
+  /// Returns false when permission was denied or this platform has no Firebase setup.
+  Future<bool> registerForUser() async {
+    if (!_ready) return false;
     try {
-      await FirebaseMessaging.instance.requestPermission();
+      final settings = await FirebaseMessaging.instance.requestPermission();
+      final allowed = settings.authorizationStatus ==
+              AuthorizationStatus.authorized ||
+          settings.authorizationStatus == AuthorizationStatus.provisional;
+      if (!allowed) return false;
       final token = await currentToken();
-      if (token != null) await _upsert(token);
+      if (token == null) return false;
+      await _upsert(token);
       await _refreshSub?.cancel();
       _refreshSub = FirebaseMessaging.instance.onTokenRefresh.listen(_upsert);
+      return true;
     } catch (e) {
       debugPrint('PushService: token registration failed ($e)');
+      return false;
+    }
+  }
+
+  /// Drops this device's token so the server stops sending it pushes.
+  Future<void> unregisterForUser() async {
+    await _refreshSub?.cancel();
+    _refreshSub = null;
+    String? token;
+    if (_ready) {
+      try {
+        token = await currentToken();
+      } catch (_) {}
+    }
+    try {
+      if (await _tokenStorage.hasValidTokens()) {
+        final deviceId = await _tokenStorage.getDeviceId();
+        await _apiClient.post<dynamic>(
+          'user/removeToken',
+          data: {
+            'device_id': deviceId,
+            if (token != null) 'fcm_id': token,
+          },
+        );
+      }
+    } catch (e) {
+      debugPrint('PushService: token removal failed ($e)');
+    }
+    if (_ready) {
+      try {
+        await FirebaseMessaging.instance.deleteToken();
+      } catch (_) {}
     }
   }
 

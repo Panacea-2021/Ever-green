@@ -26,9 +26,8 @@ void main() {
         }),
       ),
       amcsByStatus: const {
-        AmcHealth.active: 4,
-        AmcHealth.expiringSoon: 1,
-        AmcHealth.expired: 1,
+        AmcHealth.active: 5,
+        AmcHealth.inactive: 1,
       },
       equipmentByStatus: const {
         EquipmentCondition.operational: 9,
@@ -57,7 +56,7 @@ void main() {
       expect(csv, contains('Users,Super Admin,1'));
       expect(csv, contains('Tasks,Completed,1'));
       expect(csv, contains('Tasks,Closed,1'));
-      expect(csv, contains('AMCs,Expired,1'));
+      expect(csv, contains('AMCs,Inactive,1'));
       expect(csv, contains('Totals,Users,21'));
       expect(csv, contains('Totals,AMCs,6'));
       expect(csv, contains('Equipment,Operational,9'));
