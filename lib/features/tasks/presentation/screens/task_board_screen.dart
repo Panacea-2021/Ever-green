@@ -202,6 +202,14 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       });
     }
 
+    // Cold Room and Company Manager deleted requests can echo the active
+    // list. Keep those records on All Tasks only; Deleted uses deletedAt.
+    if (!kIsWeb &&
+        (role == UserRole.coldRoomTechnician ||
+            role == UserRole.clientAdmin)) {
+      scoped = scoped.where((t) => !t.isDeleted);
+    }
+
     final searched = scoped.where((t) => t.matchesQuery(_query)).toList();
     bool matchesMobileFilter(TaskItem t) {
       switch (_mobileFilter) {
@@ -242,7 +250,10 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
             .watch(deletedTasksProvider)
             .valueOrNull
             ?.map(TaskItem.fromService)
-            .where((t) => taskInScope(t) && t.matchesQuery(_query))
+            .where((t) =>
+                taskInScope(t) &&
+                t.matchesQuery(_query) &&
+                _deletedRecordVisible(t, role))
             .length
         : null;
     final loaded = async.hasValue;
@@ -1036,11 +1047,23 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
   static const String _deletedLabel = 'Deleted';
 
+  /// Deleted rows for Cold Room and Company Manager must actually be
+  /// soft-deleted. Other roles keep the existing deleted-list behaviour.
+  bool _deletedRecordVisible(TaskItem task, UserRole role) {
+    if (!kIsWeb &&
+        (role == UserRole.coldRoomTechnician ||
+            role == UserRole.clientAdmin)) {
+      return task.isDeleted;
+    }
+    return true;
+  }
+
   Widget _deletedList() {
+    final role = ref.watch(currentUserRoleProvider);
     final async = ref.watch(deletedTasksProvider);
     final tasks = (async.valueOrNull ?? const [])
         .map(TaskItem.fromService)
-        .where((t) => t.matchesQuery(_query))
+        .where((t) => t.matchesQuery(_query) && _deletedRecordVisible(t, role))
         .toList()
       ..sort((a, b) {
         final ad = a.source?.deletedAt ?? a.createdAt;

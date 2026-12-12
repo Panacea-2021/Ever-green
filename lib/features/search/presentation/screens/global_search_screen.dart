@@ -350,15 +350,9 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final role = ref.watch(currentUserRoleProvider);
-    // Web technician roles get a Tasks-only Search module; every other role
-    // and the mobile app keep the existing tab set.
-    final tabs = kIsWeb
-        ? webSearchTabsFor(role)
-        : (role.isTechnicianLevel
-            ? searchTabsFor(role)
-                .where((t) => t != SearchTab.equipments)
-                .toList()
-            : searchTabsFor(role));
+    // Web technician roles get a Tasks-only Search module. On mobile, Technician
+    // and Jr. Service Engineer are Tasks-only; every other role keeps its tabs.
+    final tabs = kIsWeb ? webSearchTabsFor(role) : mobileSearchTabsFor(role);
     final selected = tabs.contains(_selected) ? _selected! : tabs.first;
 
     // Initialize display count for progressive rendering

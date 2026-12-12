@@ -2117,19 +2117,19 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             const SizedBox(height: 19),
             _pillField(
               controller: _companyEmailController,
-              hint: 'Company Email (optional)',
+              hint: 'Company Email',
               keyboardType: TextInputType.emailAddress,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _gstController,
-              hint: 'GST Number (optional)',
+              hint: 'GST Number',
               capitalization: TextCapitalization.characters,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _addressController,
-              hint: 'Company Address (optional)',
+              hint: 'Company Address',
               keyboardType: TextInputType.streetAddress,
             ),
             const SizedBox(height: 19),
