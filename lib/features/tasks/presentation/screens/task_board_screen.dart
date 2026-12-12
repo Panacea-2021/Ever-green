@@ -169,6 +169,11 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         if (role.isTechnicianLevel) {
           return t.visibleToTechnician(user?.backendId ?? 0);
         }
+        // Website My Tasks for EG Manager is the tickets they raised
+        // (client id), not tickets assigned to them as an engineer.
+        if (!kIsWeb && role == UserRole.manager) {
+          return t.clientId != null && t.clientId == user?.backendId;
+        }
         return t.technicianId != null && t.technicianId == user?.backendId;
       }
       if (widget.scope == TaskBoardScope.raisedByMe) {
@@ -189,9 +194,14 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       // confirmed tickets, so trust the server list as the website does.
       scoped = all;
     } else if (role == UserRole.client) {
-      scoped = all.where(
-        (t) => t.clientId != null && t.clientId == user?.backendId,
-      );
+      final uid = user?.backendId ?? 0;
+      scoped = all.where((t) {
+        final own = t.clientId != null && t.clientId == uid;
+        // Mobile My Service Tasks keeps soft-deleted rows on the Deleted
+        // chip. Website keeps its existing list.
+        if (kIsWeb) return own;
+        return own && !t.isDeleted;
+      });
     }
 
     if (!kIsWeb && role == UserRole.seniorTechnician) {
@@ -202,11 +212,13 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       });
     }
 
-    // Cold Room and Company Manager deleted requests can echo the active
-    // list. Keep those records on All Tasks only; Deleted uses deletedAt.
+    // Cold Room, Company Manager, and Technician deleted requests can echo
+    // the active list. Keep those records on All Tasks only; Deleted uses
+    // deletedAt.
     if (!kIsWeb &&
         (role == UserRole.coldRoomTechnician ||
-            role == UserRole.clientAdmin)) {
+            role == UserRole.clientAdmin ||
+            role == UserRole.technician)) {
       scoped = scoped.where((t) => !t.isDeleted);
     }
 
@@ -253,7 +265,8 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
             .where((t) =>
                 taskInScope(t) &&
                 t.matchesQuery(_query) &&
-                _deletedRecordVisible(t, role))
+                _deletedRecordVisible(t, role) &&
+                _pocDeletedVisible(t, role, user?.backendId))
             .length
         : null;
     final loaded = async.hasValue;
@@ -1047,12 +1060,23 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
   static const String _deletedLabel = 'Deleted';
 
-  /// Deleted rows for Cold Room and Company Manager must actually be
-  /// soft-deleted. Other roles keep the existing deleted-list behaviour.
+  /// Mobile POC Deleted chip: only tickets this POC created, and only when
+  /// they are actually soft-deleted. Other roles are unchanged.
+  bool _pocDeletedVisible(TaskItem task, UserRole role, int? userId) {
+    if (kIsWeb || role != UserRole.client) return true;
+    return task.clientId != null &&
+        task.clientId == userId &&
+        task.isDeleted;
+  }
+
+  /// Deleted rows for Cold Room, Company Manager, and Technician must
+  /// actually be soft-deleted. Other roles keep the existing deleted-list
+  /// behaviour.
   bool _deletedRecordVisible(TaskItem task, UserRole role) {
     if (!kIsWeb &&
         (role == UserRole.coldRoomTechnician ||
-            role == UserRole.clientAdmin)) {
+            role == UserRole.clientAdmin ||
+            role == UserRole.technician)) {
       return task.isDeleted;
     }
     return true;
@@ -1061,9 +1085,20 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   Widget _deletedList() {
     final role = ref.watch(currentUserRoleProvider);
     final async = ref.watch(deletedTasksProvider);
+    final user = ref.watch(currentUserProvider);
     final tasks = (async.valueOrNull ?? const [])
         .map(TaskItem.fromService)
-        .where((t) => t.matchesQuery(_query) && _deletedRecordVisible(t, role))
+        .where((t) {
+          if (!kIsWeb &&
+              role == UserRole.manager &&
+              widget.scope == TaskBoardScope.assignedToMe &&
+              (t.clientId == null || t.clientId != user?.backendId)) {
+            return false;
+          }
+          return t.matchesQuery(_query) &&
+              _deletedRecordVisible(t, role) &&
+              _pocDeletedVisible(t, role, user?.backendId);
+        })
         .toList()
       ..sort((a, b) {
         final ad = a.source?.deletedAt ?? a.createdAt;

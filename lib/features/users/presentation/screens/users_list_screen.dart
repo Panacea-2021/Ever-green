@@ -1751,7 +1751,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
       if (kIsWeb) {
         showWebSuccessToast(context, 'User created successfully!');
       } else {
-        _snack('User created successfully');
+        _showMobileCreateSnack('User created successfully.');
       }
     } else if (result == 'email_failed') {
       if (kIsWeb) {
@@ -1760,9 +1760,39 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
           'User created successfully! The login email could not be sent.',
         );
       } else {
-        _snack('User created, but the login email could not be sent');
+        _showMobileCreateSnack(
+          'User created, but the login email could not be sent.',
+        );
       }
     }
+  }
+
+  /// Shown after Add User has popped. A snackbar fired during that pop is
+  /// cleared with the route, so this waits until the list is current again
+  /// and floats above the system navigation bar.
+  void _showMobileCreateSnack(String message) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final bottom = MediaQuery.viewPaddingOf(context).bottom;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              message,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+            backgroundColor: _addGreen,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+            margin: EdgeInsets.fromLTRB(16, 0, 16, bottom + 16),
+          ),
+        );
+    });
   }
 
   void _snack(String message, {bool error = false, bool warning = false}) {

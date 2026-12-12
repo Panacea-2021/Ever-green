@@ -984,6 +984,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
         ),
       ],
+      // Mobile EG Manager only. Same history entry technicians already use.
+      // Company Profile stays hidden for this role.
+      if (!kIsWeb && role == UserRole.manager)
+        _MenuEntry(
+          icon: Icons.assignment_outlined,
+          label: l10n?.myTasksHistory ?? 'My Tasks History',
+          onTap: () => context.push(
+            Routes.taskBoard,
+            extra: {
+              'status': TaskStatus.closed,
+              'title': 'Task History',
+              'scope': TaskBoardScope.assignedToMe,
+            },
+          ),
+        ),
       if (Permissions.canViewAuditLog(role))
         _MenuEntry(
           icon: Icons.history,

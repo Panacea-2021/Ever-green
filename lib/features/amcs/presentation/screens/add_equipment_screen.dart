@@ -17,6 +17,7 @@ import '../../../auth/domain/models/user_model.dart';
 import '../../../pickers/presentation/screens/company_picker_screen.dart';
 import '../../data/equipment_provider.dart';
 import '../../../../web/widgets/web_form_kit.dart';
+import '../../domain/models/amc_contract.dart';
 import '../../domain/models/equipment_item.dart';
 
 class AddEquipmentScreen extends ConsumerStatefulWidget {
@@ -633,7 +634,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       final picked = await CompanyPickerScreen.open(
         context,
         selectedId: _companyId,
-        disableInactive: kIsWeb && !widget.isEdit,
+        disableInactive: !widget.isEdit,
       );
       if (picked != null && mounted) setState(() => _companyId = picked.id);
     } catch (error) {
@@ -1614,7 +1615,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   }
 
   static const _inactiveCompanyMessage =
-      'This company is inactive. You cannot create Tasks or Equipment for this company.';
+      'This company is inactive. Task and Equipment creation is not allowed.';
 
   /// Fresh company status from the existing companies API. Blocks only a
   /// create when that record is inactive. Edit and the website keep their
@@ -1629,7 +1630,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     }
     if (!mounted) return true;
     for (final company in latest) {
-      if (company.id == _companyId) return !company.isActive;
+      if (company.id == _companyId) return !company.hasActiveStatus;
     }
     return false;
   }

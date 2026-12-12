@@ -163,6 +163,20 @@ class AppDrawer extends ConsumerWidget {
                             context.go(Routes.tasks);
                           },
                         ),
+                        // EG Manager only. Same personal list as the website
+                        // My Tasks item. Super Admin keeps My Tasks hidden
+                        // on mobile.
+                        if (!kIsWeb && role == UserRole.manager)
+                          _buildMenuItem(
+                            context,
+                            icon: Icons.task_alt_outlined,
+                            title: l10n?.myTasks ?? 'My Tasks',
+                            isSelected: location == Routes.myTasks,
+                            onTap: () {
+                              Navigator.pop(context);
+                              context.go(Routes.myTasks);
+                            },
+                          ),
                         // Super Admin gets the personal My Service Tasks view
                         // on mobile (My Tasks is hidden for Super Admin).
                         if (role == UserRole.superAdmin) ...[
