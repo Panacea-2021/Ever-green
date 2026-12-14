@@ -411,12 +411,10 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     _companyEmailController.text = c.email;
     _gstController.text = c.gstNumber ?? '';
     _addressController.text = c.location ?? '';
-    _nameController.text = c.managerName.isNotEmpty
-        ? c.managerName
-        : (c.poc?.name ?? '');
-    _mobileController.text = c.managerPhone.isNotEmpty
-        ? c.managerPhone
-        : (c.poc?.phone ?? '');
+    _nameController.text =
+        c.managerName.isNotEmpty ? c.managerName : (c.poc?.name ?? '');
+    _mobileController.text =
+        c.managerPhone.isNotEmpty ? c.managerPhone : (c.poc?.phone ?? '');
     _emailController.text = c.pocEmail ?? '';
     _passwordController.clear();
     _serviceType = c.serviceType ?? CompanyServiceType.amc;
@@ -748,35 +746,10 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ? ' The login email to the company manager could not be sent.'
               : '');
       if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            original != null ? 'Company updated' : 'Company created',
-            style: const TextStyle(
-              fontFamily: 'Montserrat',
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          content: Text(
-            successMsg,
-            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text(
-                'OK',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF106220),
-                ),
-              ),
-            ),
-          ],
-        ),
+      _showTopNotification(
+        context,
+        message: successMsg,
+        type: emailFailed ? _NotifType.warning : _NotifType.success,
       );
       if (mounted) {
         try {
@@ -1122,90 +1095,90 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 ),
               )
             else
-            Form(
-              key: _formKey,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: _webMaxWidth),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _webSection(
-                          icon: Icons.apartment,
-                          title: 'Company Information',
-                          subtitle: 'Provide basic details of the company',
-                          children: _webCompanyFields(),
-                        ),
-                        const SizedBox(height: 24),
-                        _webSection(
-                          icon: Icons.person_outline,
-                          title: 'Company Manager Details',
-                          subtitle: 'Enter primary contact details',
-                          children: _webClientFields(),
-                        ),
-                        const SizedBox(height: 24),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: SizedBox(
-                            height: 48,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF106220),
-                                borderRadius: BorderRadius.circular(14),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF106220)
-                                        .withValues(alpha: 0.32),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 5),
-                                  ),
-                                ],
-                              ),
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
+              Form(
+                key: _formKey,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: _webMaxWidth),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _webSection(
+                            icon: Icons.apartment,
+                            title: 'Company Information',
+                            subtitle: 'Provide basic details of the company',
+                            children: _webCompanyFields(),
+                          ),
+                          const SizedBox(height: 24),
+                          _webSection(
+                            icon: Icons.person_outline,
+                            title: 'Company Manager Details',
+                            subtitle: 'Enter primary contact details',
+                            children: _webClientFields(),
+                          ),
+                          const SizedBox(height: 24),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: SizedBox(
+                              height: 48,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF106220),
                                   borderRadius: BorderRadius.circular(14),
-                                  onTap: _saving ? null : _handleSave,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 24,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF106220)
+                                          .withValues(alpha: 0.32),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 5),
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          widget.isEdit
-                                              ? Icons.check_rounded
-                                              : Icons.add_business_outlined,
-                                          color: Colors.white,
-                                          size: 20,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          widget.isEdit ? 'Save' : 'Create',
-                                          style: const TextStyle(
-                                            fontFamily: 'Montserrat',
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w700,
+                                  ],
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: _saving ? null : _handleSave,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 24,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            widget.isEdit
+                                                ? Icons.check_rounded
+                                                : Icons.add_business_outlined,
                                             color: Colors.white,
+                                            size: 20,
                                           ),
-                                        ),
-                                      ],
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            widget.isEdit ? 'Save' : 'Create',
+                                            style: const TextStyle(
+                                              fontFamily: 'Montserrat',
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),

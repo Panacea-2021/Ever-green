@@ -15,6 +15,9 @@ class _EmptyAuditLogRepository implements AuditLogRepository {
   Future<(List<AuditLogEntry>, int)> getPage(
     int page, {
     AuditEntity? entity,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? search,
   }) async =>
       (const <AuditLogEntry>[], 0);
 }

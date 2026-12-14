@@ -60,13 +60,22 @@ class AuditLogRepository {
   /// Admins see every row; a Client Admin sees rows by their companies'
   /// users; POCs and service engineers see only their own actions. Newest
   /// first. A backend that still refuses the role (403) yields an empty page.
-  Future<(List<AuditLogEntry>, int)> getPage(int page, {AuditEntity? entity}) async {
+  Future<(List<AuditLogEntry>, int)> getPage(
+    int page, {
+    AuditEntity? entity,
+    DateTime? dateFrom,
+    DateTime? dateTo,
+    String? search,
+  }) async {
     final result = await _repo.api.post<dynamic>(
       'user/getAuditLogs',
       data: {
         'page': page,
         'limit': pageSize,
         if (entity != null) 'entity': entity.key,
+        if (dateFrom != null) 'date_from': dateFrom.toUtc().toIso8601String(),
+        if (dateTo != null) 'date_to': dateTo.toUtc().toIso8601String(),
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
       },
     );
     if (isAccessDenied(result.getLeft().toNullable())) {
@@ -77,7 +86,8 @@ class AuditLogRepository {
     final inner = body is Map && body['data'] is Map ? body['data'] : body;
     final rows = dataList(inner).map(AuditLogEntry.fromBackend).toList();
     final rawTotal = inner is Map ? inner['total'] : null;
-    final total = rawTotal is num ? rawTotal.toInt() : int.tryParse('$rawTotal');
+    final total =
+        rawTotal is num ? rawTotal.toInt() : int.tryParse('$rawTotal');
     return (rows, total ?? rows.length);
   }
 }
@@ -87,17 +97,49 @@ final auditLogRepositoryProvider = Provider<AuditLogRepository>((ref) {
 });
 
 /// The audit trail for one entity filter (null = all), paged from the server.
-class AuditLogController
-    extends AutoDisposeFamilyAsyncNotifier<AuditLogFeed, AuditEntity?> {
+class AuditLogFilter {
+  final AuditEntity? entity;
+  final DateTime? dateFrom;
+  final DateTime? dateTo;
+  final String search;
+
+  const AuditLogFilter({
+    this.entity,
+    this.dateFrom,
+    this.dateTo,
+    this.search = '',
+  });
+
   @override
-  Future<AuditLogFeed> build(AuditEntity? entity) async {
-    final (items, total) =
-        await ref.watch(auditLogRepositoryProvider).getPage(1, entity: entity);
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AuditLogFilter &&
+          entity == other.entity &&
+          dateFrom == other.dateFrom &&
+          dateTo == other.dateTo &&
+          search == other.search;
+
+  @override
+  int get hashCode => Object.hash(entity, dateFrom, dateTo, search);
+}
+
+class AuditLogController
+    extends AutoDisposeFamilyAsyncNotifier<AuditLogFeed, AuditLogFilter> {
+  @override
+  Future<AuditLogFeed> build(AuditLogFilter filter) async {
+    final (items, total) = await ref.watch(auditLogRepositoryProvider).getPage(
+          1,
+          entity: filter.entity,
+          dateFrom: filter.dateFrom,
+          dateTo: filter.dateTo,
+          search: filter.search,
+        );
     return AuditLogFeed(
       items: items,
       total: total,
       page: 1,
-      hasMore: items.length < total && items.length >= AuditLogRepository.pageSize,
+      hasMore:
+          items.length < total && items.length >= AuditLogRepository.pageSize,
     );
   }
 
@@ -106,18 +148,28 @@ class AuditLogController
     if (feed == null || !feed.hasMore || feed.loadingMore) return;
     state = AsyncData(feed.copyWith(loadingMore: true));
     try {
-      final (items, total) = await ref
-          .read(auditLogRepositoryProvider)
-          .getPage(feed.page + 1, entity: arg);
+      final (items, total) = await ref.read(auditLogRepositoryProvider).getPage(
+            feed.page + 1,
+            entity: arg.entity,
+            dateFrom: arg.dateFrom,
+            dateTo: arg.dateTo,
+            search: arg.search,
+          );
       final seen = feed.items.map((e) => e.id).toSet();
-      final merged = [...feed.items, ...items.where((e) => !seen.contains(e.id))];
-      state = AsyncData(feed.copyWith(
-        items: merged,
-        total: total,
-        page: feed.page + 1,
-        hasMore: items.length >= AuditLogRepository.pageSize && merged.length < total,
-        loadingMore: false,
-      ),);
+      final merged = [
+        ...feed.items,
+        ...items.where((e) => !seen.contains(e.id)),
+      ];
+      state = AsyncData(
+        feed.copyWith(
+          items: merged,
+          total: total,
+          page: feed.page + 1,
+          hasMore: items.length >= AuditLogRepository.pageSize &&
+              merged.length < total,
+          loadingMore: false,
+        ),
+      );
     } catch (e) {
       state = AsyncData(feed.copyWith(loadingMore: false, loadMoreError: e));
     }
@@ -125,4 +177,6 @@ class AuditLogController
 }
 
 final auditLogProvider = AsyncNotifierProvider.autoDispose
-    .family<AuditLogController, AuditLogFeed, AuditEntity?>(AuditLogController.new);
+    .family<AuditLogController, AuditLogFeed, AuditLogFilter>(
+  AuditLogController.new,
+);
