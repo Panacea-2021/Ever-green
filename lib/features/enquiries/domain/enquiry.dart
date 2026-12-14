@@ -38,6 +38,39 @@ String _phoneOf(Map<String, dynamic> json) {
   return '';
 }
 
+String? _emailOf(Map<String, dynamic> json) {
+  const keys = [
+    'email',
+    'email_id',
+    'emailId',
+    'customer_email',
+    'customerEmail',
+    'contact_email',
+    'contactEmail',
+    'guest_email',
+    'guestEmail',
+    'email_address',
+    'emailAddress',
+    'mail',
+  ];
+  for (final k in keys) {
+    final v = json[k];
+    if (v != null) {
+      final s = '$v'.trim();
+      if (s.isNotEmpty) return s;
+    }
+  }
+  // Nested objects
+  for (final nestedKey in const ['customer', 'guest', 'user', 'contact']) {
+    final nested = json[nestedKey];
+    if (nested is Map<String, dynamic>) {
+      final r = _emailOf(nested);
+      if (r != null && r.isNotEmpty) return r;
+    }
+  }
+  return null;
+}
+
 /// Assigned technician details
 class AssignedTechnician {
   const AssignedTechnician({
@@ -115,7 +148,7 @@ class Enquiry {
       tokenId: '${json['token_id'] ?? json['tokenId'] ?? json['id'] ?? ''}',
       customerName: '${json['customer_name'] ?? json['customerName'] ?? json['name'] ?? json['customer'] ?? json['full_name'] ?? json['userName'] ?? json['user_name'] ?? json['guest_name'] ?? ''}',
       phone: _phoneOf(json),
-      email: (json['email'] as String?)?.trim().isEmpty == true ? null : json['email']?.toString(),
+      email: _emailOf(json),
       equipment: (json['equipment'] ?? json['equipment_name'] ?? json['equipmentName'] ?? json['equipment_id'] ?? json['equipmentId'])?.toString(),
       service: (json['service'] ?? json['service_name'] ?? json['serviceName'] ?? json['service_id'] ?? json['serviceId'])?.toString(),
       requestType: (json['request_type'] ?? json['requestType'] ?? json['type'] ?? json['booking_type'])?.toString(),

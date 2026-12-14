@@ -784,7 +784,7 @@ class _CompanyTasksScreenState extends ConsumerState<CompanyTasksScreen> {
 
   void _editTask(ServiceTask task) {
     context.push(
-      '${Routes.addTask}/${widget.companyId}',
+      '${Routes.addTask}/${widget.companyId}?taskId=${task.id}',
       extra: {
         'companyName': widget.companyName,
         'isEdit': true,

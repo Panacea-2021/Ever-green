@@ -21,6 +21,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../data/notification_permission.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../users/data/users_repository.dart';
@@ -40,6 +41,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
   /// Mirrors the OS notification permission for this app (or saved web pref).
   bool _pushNotifications = false;
+  bool _pushBusy = false;
   String? _loadedWebPushKey;
   int _pushPrefEpoch = 0;
 
@@ -71,8 +73,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       _loadedWebPushKey = key;
       // Default OFF until this specific user explicitly enables push on web.
       final saved = key != null ? (prefs.getBool(key) ?? false) : false;
+      if (!saved) {
+        if (mounted && epoch == _pushPrefEpoch) {
+          setState(() => _pushNotifications = false);
+        }
+        return;
+      }
+      // Restore ON only when browser permission is still granted.
+      final permission = browserNotificationPermission();
+      final granted =
+          browserNotificationsSupported && permission == 'granted';
       if (mounted && epoch == _pushPrefEpoch) {
-        setState(() => _pushNotifications = saved);
+        setState(() => _pushNotifications = granted);
+      }
+      if (!granted) {
+        await _savePushPref(prefs, false);
       }
       return;
     }
@@ -148,37 +163,85 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   /// Turning on asks for permission and registers this device's token.
   /// Turning off deletes that token so the server stops sending pushes.
   Future<void> _setPushNotifications(bool value) async {
+    // Prevent rapid taps from racing and leaving inconsistent state.
+    if (_pushBusy) return;
+    _pushBusy = true;
     final epoch = ++_pushPrefEpoch;
-    final prefs = await SharedPreferences.getInstance();
-    final push = ref.read(pushServiceProvider);
-    if (!value) {
-      await _savePushPref(prefs, false);
-      await push.unregisterForUser();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final push = ref.read(pushServiceProvider);
+      if (!value) {
+        await _savePushPref(prefs, false);
+        await push.unregisterForUser();
+        if (!mounted || epoch != _pushPrefEpoch) return;
+        setState(() => _pushNotifications = false);
+        _toast(
+          kIsWeb
+              ? 'Push notifications turned off for this browser'
+              : 'Push notifications turned off for this phone',
+        );
+        return;
+      }
+
+      // Web: only act on explicit user tap; never auto-request on load.
+      // Request browser notification permission and persist only on success.
+      if (kIsWeb) {
+        if (!browserNotificationsSupported) {
+          await _savePushPref(prefs, false);
+          if (!mounted || epoch != _pushPrefEpoch) return;
+          setState(() => _pushNotifications = false);
+          _toast(
+            'Push notifications are not supported in this browser.',
+            error: true,
+          );
+          return;
+        }
+
+        final permission = await requestBrowserNotificationPermission();
+        if (!mounted || epoch != _pushPrefEpoch) return;
+        if (permission == 'granted') {
+          // Permission granted. Save preference only after actual grant.
+          // (FCM server-push subscription is not configured for web in this build.)
+          await _savePushPref(prefs, true);
+          if (!mounted || epoch != _pushPrefEpoch) return;
+          setState(() => _pushNotifications = true);
+          _toast('Push notifications turned on');
+          return;
+        }
+
+        await _savePushPref(prefs, false);
+        setState(() => _pushNotifications = false);
+        if (permission == 'denied') {
+          _toast(
+            'Notification permission was denied. Allow notifications for this site in browser settings, then try again.',
+            error: true,
+          );
+        } else {
+          _toast(
+            'Push notifications were not enabled.',
+            error: true,
+          );
+        }
+        return;
+      }
+
+      final registered = await push.registerForUser();
       if (!mounted || epoch != _pushPrefEpoch) return;
-      setState(() => _pushNotifications = false);
-      _toast(
-        kIsWeb
-            ? 'Push notifications turned off for this browser'
-            : 'Push notifications turned off for this phone',
-      );
-      return;
+      if (!registered) {
+        await _savePushPref(prefs, false);
+        setState(() => _pushNotifications = false);
+        _toast(
+          'Allow notifications for EverGreen in your phone\'s Settings',
+          error: true,
+        );
+        return;
+      }
+      await _savePushPref(prefs, true);
+      setState(() => _pushNotifications = true);
+      _toast('Push notifications turned on');
+    } finally {
+      _pushBusy = false;
     }
-    final registered = await push.registerForUser();
-    if (!mounted || epoch != _pushPrefEpoch) return;
-    if (!registered) {
-      await _savePushPref(prefs, false);
-      setState(() => _pushNotifications = false);
-      _toast(
-        kIsWeb
-            ? 'This website is not set up to receive push notifications. Use the EverGreen phone app.'
-            : 'Allow notifications for EverGreen in your phone’s Settings',
-        error: true,
-      );
-      return;
-    }
-    await _savePushPref(prefs, true);
-    setState(() => _pushNotifications = true);
-    _toast('Push notifications turned on');
   }
 
   @override

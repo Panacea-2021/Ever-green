@@ -221,6 +221,7 @@ class TaskItem {
   final int? rating; // 1..5, set by client on confirm
   final String? feedback;
   final List<String> attachments; // task image URLs
+  final List<String> screenshotUrls; // uploaded screenshot URLs
   final String imageUrl;
   final String? resolutionNotes; // technician's work-done summary
   final DateTime? startedAt; // when the technician began work on-site
@@ -266,6 +267,7 @@ class TaskItem {
     this.rating,
     this.feedback,
     this.attachments = const [],
+    this.screenshotUrls = const [],
     this.imageUrl = 'assets/images/login_bg.png',
     this.resolutionNotes,
     this.startedAt,
@@ -324,6 +326,7 @@ class TaskItem {
       rating: t.rating,
       feedback: t.feedback,
       attachments: images,
+      screenshotUrls: t.outImages,
       imageUrl: images.isNotEmpty
           ? images.first
           : equipmentImage.isNotEmpty

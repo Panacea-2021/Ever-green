@@ -310,16 +310,24 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
   }
 
   String _titleFor(UserRole role) {
-    final l10n = AppLocalizations.of(context);
-    for (final entry in WebSideNav.entriesFor(role, l10n: l10n)) {
-      if (entry.route == _location) return entry.label;
-    }
+    // Edit screens can override the route title (e.g. "Update Equipment").
+    final override = ref.watch(webHeaderActionsProvider).pageTitle;
+    if (override != null && override.isNotEmpty) return override;
+    // Edit URLs share the create route, so resolve them before the side-nav
+    // label lookup that would otherwise return the Create label.
     if (_location == Routes.createAmc &&
         (widget.router.routerDelegate.currentConfiguration.uri
                     .queryParameters['companyId'] ??
                 '')
             .isNotEmpty) {
-      return 'Edit Company';
+      return 'Update Company';
+    }
+    if (_location == '${Routes.addTask}/edit') {
+      return 'Update Task';
+    }
+    final l10n = AppLocalizations.of(context);
+    for (final entry in WebSideNav.entriesFor(role, l10n: l10n)) {
+      if (entry.route == _location) return entry.label;
     }
     for (final e in WebModuleFrame._detailTitles.entries) {
       if (_location == e.key || _location.startsWith('${e.key}/')) {

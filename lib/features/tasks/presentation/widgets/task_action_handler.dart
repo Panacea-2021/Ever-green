@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/models/backend_models.dart' show HoldType;
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -413,15 +414,105 @@ class TaskActionHandler {
     );
   }
 
-  /// Picks a screenshot; it is uploaded with the work report on
-  /// "Complete Work".
+  Future<XFile?> _pickTaskImage() async {
+    try {
+      final picker = ImagePicker();
+      return await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+    } catch (e) {
+      if (context.mounted) _snack('Could not open image picker: $e');
+      return null;
+    }
+  }
+
+  Future<XFile?> _pickAndConfirmScreenshot({required String title}) async {
+    final picked = await _pickTaskImage();
+    if (picked == null || !context.mounted) return null;
+    final bytes = await picked.readAsBytes();
+    if (!context.mounted) return null;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        title: Text(title, style: const TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700, fontSize: 16)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(bytes, height: 180, width: double.infinity, fit: BoxFit.contain),
+            ),
+            const SizedBox(height: 8),
+            Text(picked.name, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 12, color: Color(0xFF808080))),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: _green, foregroundColor: Colors.white),
+            child: const Text('Upload'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return null;
+    return picked;
+  }
+
+  /// Start Work flow: prompt for screenshot (Add Screenshot), upload it to the
+  /// task so it is saved/persisted, then start work.
+  Future<void> _startWorkWithScreenshot(TaskItem t) async {
+    final picked = await _pickAndConfirmScreenshot(title: 'Add Screenshot');
+    if (!context.mounted) return;
+    if (picked != null) {
+      final role = ref.read(currentUserRoleProvider);
+      final canUpdateTask = role == UserRole.superAdmin || role == UserRole.manager;
+      if (canUpdateTask) {
+        final uploaded = await runTaskAction(
+          context,
+          () => _actions.update(t, imageFiles: [picked]),
+          success: 'Screenshot uploaded successfully.',
+        );
+        if (!uploaded || !context.mounted) return;
+      } else {
+        // Technicians/Client Admin cannot call user/updateTask (backend rejects
+        // "can't update task"). Stage locally; uploaded on Complete Work via the
+        // existing updateTaskFeedback flow.
+        final notifier = ref.read(pendingScreenshotsProvider.notifier);
+        final list = [...?notifier.state[t.id], picked];
+        notifier.state = {...notifier.state, t.id: list};
+        _snack('Screenshot selected. It will be uploaded when work is submitted.');
+      }
+    }
+    await runTaskAction(
+      context,
+      () => _actions.startWork(t),
+      success: 'Work started on "${t.title}"',
+    );
+  }
+
+  /// Picks a screenshot and uploads it to the task immediately so it is saved.
   Future<void> _addScreenshot(TaskItem t) async {
-    final path = await pickTaskImage(context);
-    if (path == null || !context.mounted) return;
+    final picked = await _pickAndConfirmScreenshot(title: 'Add Screenshot');
+    if (picked == null || !context.mounted) return;
+    final role = ref.read(currentUserRoleProvider);
+    final canUpdateTask = role == UserRole.superAdmin || role == UserRole.manager;
+    if (canUpdateTask) {
+      await runTaskAction(
+        context,
+        () => _actions.update(t, imageFiles: [picked]),
+        success: 'Screenshot uploaded successfully.',
+      );
+      return;
+    }
+    // Technicians/Client Admin cannot call user/updateTask (backend rejects
+    // "can't update task"). Stage locally; uploaded on Complete Work via the
+    // existing updateTaskFeedback flow.
     final notifier = ref.read(pendingScreenshotsProvider.notifier);
-    final list = [...?notifier.state[t.id], path];
+    final list = [...?notifier.state[t.id], picked];
     notifier.state = {...notifier.state, t.id: list};
-    _snack('Screenshot added (${t.attachments.length + list.length})');
+    _snack('Screenshot selected. It will be uploaded when work is submitted.');
   }
 
   /// Hold needs a reason on the backend: pick one of its hold types and optional reason.

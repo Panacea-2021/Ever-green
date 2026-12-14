@@ -72,6 +72,16 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   bool _pickingCompany = false;
   final Map<String, String> _webErrors = {};
 
+  /// Edit data comes from the navigation `extra`; the URL also carries the
+  /// equipment id so a browser refresh can rebuild the same edit page from
+  /// the existing `getEquipmentInfo` API.
+  Map<String, dynamic>? _editData;
+  String? _routeEquipmentId;
+  bool _routeEditChecked = false;
+  bool _restoringEdit = false;
+
+  bool get _isEdit => _editData != null;
+
   static const Color _green = Color(0xFF106220);
   static const Color _resetBorder = Color(0x80155622); // rgba(21,86,34,0.5)
 
@@ -95,13 +105,68 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   }
 
   bool get _needsCompany =>
-      !widget.isEdit && int.tryParse(widget.companyId) == null;
+      !_isEdit && int.tryParse(widget.companyId) == null;
 
   @override
   void initState() {
     super.initState();
+    _editData = widget.editEquipment;
     _companyId = int.tryParse(widget.companyId);
-    if (widget.isEdit) _applyEditData();
+    if (_editData != null) _applyEditData(_editData!);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_routeEditChecked) return;
+    _routeEditChecked = true;
+    if (!kIsWeb) return;
+    final raw = GoRouterState.of(context).uri.queryParameters['equipmentId'];
+    final trimmed = raw?.trim();
+    _routeEquipmentId =
+        (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    if (_editData == null) {
+      final id = int.tryParse(_routeEquipmentId ?? '');
+      if (id != null) _restoreEdit(id);
+    }
+  }
+
+  /// Rebuilds the edit form after a page refresh, when GoRouter's in-memory
+  /// `extra` is gone but the URL still carries `?equipmentId=`.
+  Future<void> _restoreEdit(int id) async {
+    setState(() => _restoringEdit = true);
+    try {
+      final info = await ref.read(equipmentApiProvider).getInfo('$id');
+      final e = info.equipment;
+      final data = <String, dynamic>{
+        'id': e.id,
+        'companyId': (e.companyId ?? _companyId)?.toString(),
+        'name': e.name,
+        'make': e.make,
+        'model': e.model,
+        'serialNumber': e.serialNumber,
+        'location': e.location,
+        'year': e.manufacturerDate?.year.toString(),
+        'frequency': e.tmFrequency?.key,
+        'description': e.description,
+        'imageUrl': e.imageUrl,
+        'status': e.status.key,
+        'type': e.type,
+        'installedAt': e.installedAt?.toIso8601String(),
+        'serviceTypeId': e.serviceType?.id,
+        'serviceTypeName': e.serviceType?.name,
+      };
+      if (!mounted) return;
+      setState(() {
+        _editData = data;
+        _applyEditData(data);
+        _restoringEdit = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _restoringEdit = false);
+      _snack('Could not load equipment: $e', error: true);
+    }
   }
 
   String _frequencyLabel(TmFrequency f) {
@@ -121,8 +186,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     return null;
   }
 
-  void _applyEditData() {
-    final d = widget.editEquipment!;
+  void _applyEditData(Map<String, dynamic> d) {
     String s(String k) => d[k]?.toString().trim() ?? '';
     _equipmentNameController.text = s('name');
     _makeController.text = s('make');
@@ -160,7 +224,10 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   Widget build(BuildContext context) {
     // Register header actions for web
     if (kIsWeb) {
-      final showBulkUpload = !widget.isEdit &&
+      // While a refreshed edit page reloads its record, keep the edit heading
+      // and hide the create-only actions so the page never flashes "Add".
+      final editing = _isEdit || _restoringEdit;
+      final showBulkUpload = !editing &&
           Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
       setHeaderActions([
         if (showBulkUpload)
@@ -170,9 +237,9 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
             onPressed: () => context.push(Routes.uploadEquipments),
             isPrimary: false,
           ),
-        if (widget.isEdit)
+        if (_isEdit)
           WebHeaderAction(
-            label: 'Save',
+            label: 'Update',
             icon: Icons.check_rounded,
             onPressed: () {
               if (!_saving) _saveEquipment();
@@ -180,6 +247,9 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
             isPrimary: true,
           ),
       ]);
+      // The edit route shares its URL with the create form, so the screen
+      // supplies the edit-specific heading to the module frame.
+      setPageTitle(editing ? 'Update Equipment' : null);
     }
 
     return GestureDetector(
@@ -218,15 +288,18 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                 children: [
                   if (!kIsWeb) _buildHeader(context),
                   Expanded(
-                    child: kIsWeb
-                        ? WebForm.page(
-                            maxWidth: 1120,
-                            [_webFormCard()],
-                          )
-                        : SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                            child: _buildFormCard(),
-                          ),
+                    child: _restoringEdit
+                        ? const Center(child: CircularProgressIndicator())
+                        : kIsWeb
+                            ? WebForm.page(
+                                maxWidth: 1120,
+                                [_webFormCard()],
+                              )
+                            : SingleChildScrollView(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                                child: _buildFormCard(),
+                              ),
                   ),
                   if (!kIsWeb) _buildBottomButtons(),
                 ],
@@ -253,7 +326,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           const SizedBox(width: 14),
           Flexible(
             child: Text(
-              widget.isEdit ? 'Update Equipment' : 'Add Equipment',
+              _isEdit ? 'Update Equipment' : 'Add Equipment',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -379,35 +452,17 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
 
   bool _validateWebEquipment() {
     final errors = <String, String>{};
+    // Only Company, Equipment Name and Serial Number are mandatory. Every
+    // other field (make, model, location, year, PM frequency, description,
+    // image) is optional on the website.
     if (_needsCompany && _companyId == null) {
       errors['company'] = 'Please select Company';
     }
     if (_equipmentNameController.text.trim().isEmpty) {
       errors['name'] = 'Please fill Equipment Name';
     }
-    if (_makeController.text.trim().isEmpty) {
-      errors['make'] = 'Please enter Equipment Make';
-    }
-    if (_modelController.text.trim().isEmpty) {
-      errors['model'] = 'Please enter Model Number';
-    }
     if (_serialNumberController.text.trim().isEmpty) {
       errors['serial'] = 'Please enter Serial Number';
-    }
-    if (_locationController.text.trim().isEmpty) {
-      errors['location'] = 'Please fill Location';
-    }
-    if ((_selectedYear ?? '').trim().isEmpty) {
-      errors['year'] = 'Please select Manufacturer Year';
-    }
-    if ((_selectedFrequency ?? '').trim().isEmpty) {
-      errors['frequency'] = 'Please select PM Frequency';
-    }
-    if (_descriptionController.text.trim().isEmpty) {
-      errors['description'] = 'Please enter Description';
-    }
-    if (!widget.isEdit && (_imageUrl ?? '').trim().isEmpty) {
-      errors['image'] = 'Please upload Equipment Image';
     }
     setState(() {
       _webErrors
@@ -472,10 +527,10 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                 'name',
                 _pillField(_equipmentNameController, 'Equipment Name *'),
               ),
-              _withWebError('make', _pillField(_makeController, 'Make *')),
+              _withWebError('make', _pillField(_makeController, 'Make')),
               _withWebError(
                 'model',
-                _pillField(_modelController, 'Model Number *'),
+                _pillField(_modelController, 'Model Number'),
               ),
               _withWebError(
                 'serial',
@@ -483,7 +538,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               ),
               _withWebError(
                 'location',
-                _pillField(_locationController, 'Location *'),
+                _pillField(_locationController, 'Location'),
               ),
               _withWebError(
                 'year',
@@ -491,7 +546,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                   focusNode: _yearFocus,
                   onClear: () => setState(() => _selectedYear = null),
                   child: _dropdownField(
-                    'Manufacturer Year *',
+                    'Manufacturer Year',
                     _selectedYear,
                     const [],
                     (_) {},
@@ -506,7 +561,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                   onClear: () => setState(() => _selectedFrequency = null),
                   child: kIsWeb
                       ? _dropdownField(
-                          'PM Frequency *',
+                          'PM Frequency',
                           _selectedFrequency,
                           const [],
                           (_) {},
@@ -528,7 +583,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               _withWebError('description', _buildDescriptionField()),
               const SizedBox(height: 20),
               _withWebError('image', _buildUploadBox()),
-              if (!widget.isEdit) ...[
+              if (!_isEdit) ...[
                 const SizedBox(height: 20),
                 Align(
                   alignment: Alignment.centerRight,
@@ -541,7 +596,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           rightFlex: 2,
         ),
         if (kIsWeb &&
-            !widget.isEdit &&
+            !_isEdit &&
             (ref.watch(currentUserRoleProvider) == UserRole.superAdmin ||
                 ref.watch(currentUserRoleProvider) == UserRole.manager))
           const SizedBox(height: 64),
@@ -605,11 +660,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     return _dropdownField(
       hasError
           ? kIsWeb
-              ? 'Company'
+              ? 'Company *'
               : 'Company (tap to retry)'
           : kIsWeb && _pickingCompany
               ? 'Loading companies...'
-              : 'Company',
+              : kIsWeb
+                  ? 'Company *'
+                  : 'Company',
       selected?.displayName,
       const [],
       (_) {},
@@ -634,7 +691,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       final picked = await CompanyPickerScreen.open(
         context,
         selectedId: _companyId,
-        disableInactive: !widget.isEdit,
+        disableInactive: !_isEdit,
       );
       if (picked != null && mounted) setState(() => _companyId = picked.id);
     } catch (error) {
@@ -1037,9 +1094,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
             Text(
               hasImage
                   ? 'Tap to change the equipment image'
-                  : widget.isEdit
+                  : _isEdit
                       ? 'Please upload your image here'
-                      : 'Equipment image (required)',
+                      // The image is optional on the website, so avoid the
+                      // "(required)" wording there while keeping mobile as-is.
+                      : kIsWeb
+                          ? 'Equipment image'
+                          : 'Equipment image (required)',
               style: const TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 14,
@@ -1075,7 +1136,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   // Bottom buttons
   // ---------------------------------------------------------------------------
   Widget _buildBottomButtons({bool webTop = false}) {
-    final showBulkUpload = !widget.isEdit &&
+    final showBulkUpload = !_isEdit &&
         Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
     final bulkUploadButton = GestureDetector(
       onTap: () => context.push(Routes.uploadEquipments),
@@ -1158,7 +1219,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          widget.isEdit ? 'Save' : 'Add',
+                          _isEdit ? 'Save' : 'Add',
                           style: const TextStyle(
                             fontFamily: 'Montserrat',
                             fontSize: 13,
@@ -1169,7 +1230,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                       ],
                     )
                   : Text(
-                      widget.isEdit ? 'Save' : 'Add',
+                      _isEdit ? 'Save' : 'Add',
                       style: const TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 16,
@@ -1621,7 +1682,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   /// create when that record is inactive. Edit and the website keep their
   /// current checks.
   Future<bool> _mobileCreateBlockedForInactiveCompany() async {
-    if (kIsWeb || widget.isEdit || _companyId == null) return false;
+    if (kIsWeb || _isEdit || _companyId == null) return false;
     List<Company> latest;
     try {
       latest = await ref.refresh(companiesProvider.future);
@@ -1639,7 +1700,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     if (kIsWeb && !_validateWebEquipment()) {
       return;
     }
-    if (kIsWeb && !widget.isEdit && _companyId != null) {
+    if (kIsWeb && !_isEdit && _companyId != null) {
       try {
         final latestCompanies = await ref.refresh(companiesProvider.future);
         if (!mounted) return;
@@ -1669,13 +1730,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       _snack('Please enter equipment name', error: true);
       return;
     }
-    final edit = widget.editEquipment;
+    final edit = _editData;
     final editId = int.tryParse('${edit?['id'] ?? ''}');
-    if (widget.isEdit && editId == null) {
+    if (_isEdit && editId == null) {
       _snack('Missing equipment id', error: true);
       return;
     }
-    if (!widget.isEdit && _companyId == null) {
+    if (!_isEdit && _companyId == null) {
       _snack('Please select a company', error: true);
       return;
     }
@@ -1684,7 +1745,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       _snack('Please wait for the image to finish uploading', error: true);
       return;
     }
-    if (!widget.isEdit && (_imageUrl ?? '').isEmpty) {
+    if (!kIsWeb && !_isEdit && (_imageUrl ?? '').isEmpty) {
       _snack('Please upload an equipment image', error: true);
       _showImagePickerDialog();
       return;
@@ -1698,13 +1759,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     final make = text(_makeController);
     final model = text(_modelController);
     final frequency = _frequencyFor(_selectedFrequency);
-    final status = widget.isEdit
+    final status = _isEdit
         ? EquipmentStatusX.fromKey(edit?['status']?.toString())
         : EquipmentStatus.operational;
     final editType = edit?['type']?.toString().trim() ?? '';
     final type =
-        widget.isEdit ? (editType.isEmpty ? null : editType) : (model ?? make);
-    final installedAt = widget.isEdit
+        _isEdit ? (editType.isEmpty ? null : editType) : (model ?? make);
+    final installedAt = _isEdit
         ? DateTime.tryParse('${edit?['installedAt'] ?? ''}')
         : DateTime.now();
 
@@ -1731,14 +1792,14 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     setState(() => _saving = true);
     try {
       final api = ref.read(equipmentApiProvider);
-      if (widget.isEdit) {
+      if (_isEdit) {
         await api.update(editId!, fields);
       } else {
         await api.create({...fields, 'company_link': _companyId});
       }
       ref.invalidate(equipmentsProvider);
       ref.invalidate(equipmentInfoProvider);
-      final successMsg = widget.isEdit
+      final successMsg = _isEdit
           ? 'Equipment updated successfully!'
           : 'Equipment added successfully!';
       if (kIsWeb) {
@@ -1748,7 +1809,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       }
       if (mounted) {
         final createdFor = _companyId;
-        if (!widget.isEdit && createdFor != null) {
+        if (!_isEdit && createdFor != null) {
           // After creating equipment, show that company's equipment list.
           // If we were opened from that same list, just go back to it.
           final openedFromThisList =

@@ -786,17 +786,22 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ? ' The login email to the company manager could not be sent.'
               : '');
       if (!mounted) return;
+
+      // Web create: same pattern as Add Equipment (showWebSuccessToast, then
+      // navigate back to the list). The toast host is above the root navigator
+      // so it survives the route change.
       if (kIsWeb && original == null) {
-        // Company's List shows the toast after this page is gone. A toast
-        // fired here is cleared with the route, which is why none appeared.
+        showWebSuccessToast(context, 'Company created successfully.');
+        // Ensure the list refetches (also invalidated above).
+        ref.invalidate(companiesProvider);
         if (context.canPop()) {
           context.pop('created');
         } else {
-          showWebSuccessToast(context, 'Company created successfully.');
           context.go(Routes.amcs);
         }
         return;
       }
+
       await showDialog<void>(
           context: context,
           builder: (ctx) => AlertDialog(
@@ -1128,18 +1133,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final showBulkUpload = !widget.isEdit &&
         Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
     setHeaderActions([
-      if (!widget.isEdit)
-        WebHeaderAction(
-          label: 'Add',
-          icon: Icons.add,
-          isPrimary: true,
-          onPressed: () async {
-            final result = await context.push<String>(Routes.createAmc);
-            if (result == 'created' && mounted) {
-              showWebSuccessToast(context, 'Company created successfully.');
-            }
-          },
-        ),
       if (showBulkUpload)
         WebHeaderAction(
           label: 'Bulk Upload',
@@ -1246,7 +1239,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                                         ),
                                         const SizedBox(width: 8),
                                         Text(
-                                          widget.isEdit ? 'Save' : 'Create',
+                                          widget.isEdit ? 'Update' : 'Create',
                                           style: const TextStyle(
                                             fontFamily: 'Montserrat',
                                             fontSize: 14,
@@ -1416,7 +1409,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'gst',
           _webField(
             controller: _gstController,
-            hint: widget.isEdit ? 'GST Number (optional)' : 'GST Number *',
+            hint: widget.isEdit ? 'GST Number' : 'GST Number *',
             icon: Icons.receipt_long_outlined,
             capitalization: TextCapitalization.characters,
           ),
@@ -2193,7 +2186,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             const SizedBox(height: 19),
             _pillField(
               controller: _branchNameController,
-              hint: 'Enter Branch Name *',
+              hint: widget.isEdit ? 'Enter Branch Name *' : 'Enter Branch Name',
             ),
             const SizedBox(height: 19),
             _pillField(
@@ -2204,13 +2197,13 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             const SizedBox(height: 19),
             _pillField(
               controller: _gstController,
-              hint: 'GST Number',
+              hint: widget.isEdit ? 'GST Number' : 'GST Number *',
               capitalization: TextCapitalization.characters,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _addressController,
-              hint: 'Company Address',
+              hint: widget.isEdit ? 'Company Address' : 'Company Address *',
               keyboardType: TextInputType.streetAddress,
             ),
             const SizedBox(height: 19),

@@ -13,7 +13,6 @@ import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
 import '../widgets/web_header_actions.dart';
-import '../widgets/web_success_toast.dart';
 import '../widgets/web_side_nav.dart' show WebSideNav;
 import '../widgets/web_table.dart';
 
@@ -107,11 +106,10 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
           icon: Icons.add,
           isPrimary: true,
           onPressed: () async {
-            final result = await context.push<String>(Routes.createAmc);
+            // Create Company shows its own success confirmation from the root
+            // overlay, so just refresh the list when it returns.
+            await context.push<String>(Routes.createAmc);
             if (!context.mounted) return;
-            if (result == 'created') {
-              showWebSuccessToast(context, 'Company created successfully.');
-            }
             ref.invalidate(companiesProvider);
           },
         ),

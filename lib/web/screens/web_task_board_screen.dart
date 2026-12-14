@@ -57,6 +57,8 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
 
   late _BoardFilter _filter = _initialFilter();
   final ScrollController _filterScrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   /// My Tasks pagination. Defaults to 10 tasks per page.
   static const List<int> _pageSizeOptions = [10, 20, 50];
@@ -75,6 +77,13 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       case TaskStatus.closed:
         return _BoardFilter.confirmed;
     }
+  }
+
+  @override
+  void dispose() {
+    _filterScrollController.dispose();
+    _searchController.dispose();
+    super.dispose();
   }
 
   TaskActionHandler get _handler => TaskActionHandler(context, ref);
@@ -103,6 +112,13 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       case _BoardFilter.deleted:
         return 0; // Deleted count is passed separately
     }
+  }
+
+  /// Case-insensitive partial match on task name or company name.
+  bool _taskMatchesSearch(TaskItem t, String query) {
+    final q = query.toLowerCase();
+    return t.title.toLowerCase().contains(q) ||
+        t.companyName.toLowerCase().contains(q);
   }
 
   /// Filter tasks based on selected filter.
@@ -186,9 +202,13 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     }
 
     final scopedList = scoped.toList();
-    final visible = _filter == _BoardFilter.deleted
+    List<TaskItem> visible = _filter == _BoardFilter.deleted
         ? deletedItems
         : _filterTasks(scopedList);
+    final searchQuery = _searchQuery.trim().toLowerCase();
+    if (searchQuery.isNotEmpty) {
+      visible = visible.where((t) => _taskMatchesSearch(t, searchQuery)).toList();
+    }
     visible.sort((a, b) {
       // Newest first by actual creation timestamp.
       final cmp = b.createdAt.compareTo(a.createdAt);
@@ -199,10 +219,10 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       return 0;
     });
 
-    // Pagination applies to the list after scoping, filtering and sorting, so
-    // every view (including Deleted) gets the same page controls.
-    final totalItems =
-        _filter == _BoardFilter.deleted ? deletedItems.length : visible.length;
+    // Pagination applies to the list after scoping, filtering and sorting,
+    // search and status filtering, so every view (including Deleted) gets
+    // the same page controls.
+    final totalItems = visible.length;
     final totalPages =
         totalItems == 0 ? 1 : (totalItems + _pageSize - 1) ~/ _pageSize;
     final currentPage = _page.clamp(1, totalPages).toInt();
@@ -214,14 +234,14 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     final pageStart = (currentPage - 1) * _pageSize;
     final pageEnd =
         pageStart + _pageSize < totalItems ? pageStart + _pageSize : totalItems;
-    final paged = _filter == _BoardFilter.deleted
-        ? deletedItems.sublist(pageStart, pageEnd)
-        : visible.sublist(pageStart, pageEnd);
+    final paged = visible.sublist(pageStart, pageEnd);
 
     Widget body;
     if (_filter == _BoardFilter.deleted) {
-      if (deletedItems.isEmpty) {
-        body = _empty();
+      if (visible.isEmpty) {
+        body = _searchQuery.trim().isNotEmpty
+            ? _searchEmpty()
+            : _empty();
       } else {
         body = _pagedBody(
           _cardGrid(paged, role),
@@ -238,7 +258,9 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     } else if (all.isEmpty && async.hasError) {
       body = _error(async.error);
     } else if (visible.isEmpty) {
-      body = _empty();
+      body = _searchQuery.trim().isNotEmpty
+          ? _searchEmpty()
+          : _empty();
     } else {
       body = _pagedBody(
         _grid(paged, role),
@@ -265,7 +287,9 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Filter row only (Add button moved to header bar)
+                  // Search input, then the status filter tiles.
+                  _searchField(),
+                  const SizedBox(height: 22),
                   _filters(scopedList, deletedItems.length),
                   const SizedBox(height: 22),
                   body,
@@ -302,6 +326,87 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
           }),
         ),
       ],
+    );
+  }
+
+  Widget _searchField() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: WebTokens.softShadow,
+      ),
+      child: TextField(
+        controller: _searchController,
+        onChanged: (value) => setState(() {
+          _searchQuery = value;
+          // The result set changes with the query, so start at the top.
+          _page = 1;
+        }),
+        style: const TextStyle(
+          fontSize: 14,
+          color: WebTokens.ink,
+          fontWeight: FontWeight.w500,
+        ),
+        decoration: InputDecoration(
+          hintText: 'Search by task name or company name...',
+          hintStyle: const TextStyle(
+            fontSize: 14,
+            color: WebTokens.faint,
+            fontWeight: FontWeight.w400,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: WebTokens.faint,
+            size: 20,
+          ),
+          suffixIcon: _searchQuery.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: WebTokens.faint,
+                    size: 18,
+                  ),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                )
+              : null,
+          filled: true,
+          fillColor: Colors.white,
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: WebTokens.line),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: WebTokens.line),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: _green, width: 1.5),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _searchEmpty() {
+    return _StateBox(
+      icon: Icons.search_off_rounded,
+      child: Text(
+        'No matching tasks found',
+        style: WebTokens.bodyText(
+          16,
+          color: const Color(0xFF6B6B6B),
+          weight: FontWeight.w600,
+        ),
+      ),
     );
   }
 

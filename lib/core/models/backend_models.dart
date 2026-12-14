@@ -643,6 +643,7 @@ class ServiceTask {
   final int? rating;
   final String? statusReason;
   final List<String> images;
+  final List<String> outImages;
   final List<HoldReason> holdReasons;
   final Equipment? equipment;
   final TaskPerson? client;
@@ -702,6 +703,7 @@ class ServiceTask {
     this.rating,
     this.statusReason,
     this.images = const [],
+    this.outImages = const [],
     this.holdReasons = const [],
     this.equipment,
     this.client,
@@ -782,6 +784,24 @@ class ServiceTask {
             task['photos'] ??
             task['attachment'] ??
             task['attachments'];
+        if (raw is List) {
+          return raw
+              .map((e) => e is Map ? _str(e['url'] ?? e['image_url'] ?? e['imageUrl'] ?? e['path'] ?? e['file']) : _str(e))
+              .where((e) => e.isNotEmpty)
+              .toList();
+        }
+        if (raw is String && raw.trim().isNotEmpty) return [raw.trim()];
+        return const <String>[];
+      })(),
+      outImages: (() {
+        final raw = task['out_images'] ??
+            task['outImages'] ??
+            task['work_images'] ??
+            task['workImages'] ??
+            task['screenshot_images'] ??
+            task['screenshots'] ??
+            json['out_images'] ??
+            json['screenshots'];
         if (raw is List) {
           return raw
               .map((e) => e is Map ? _str(e['url'] ?? e['image_url'] ?? e['imageUrl'] ?? e['path'] ?? e['file']) : _str(e))

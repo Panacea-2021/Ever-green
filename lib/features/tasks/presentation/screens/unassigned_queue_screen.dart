@@ -697,6 +697,21 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                   const Color(0xFFF1F1F1),
                   const Color(0xFF545454),
                 ),
+                  _tag(
+                    'Priority: ${t.priority.label}',
+                    switch (t.priority) {
+                      TaskPriority.critical => const Color(0xFFD32F2F),
+                      TaskPriority.high => const Color(0xFFE08600),
+                      TaskPriority.medium => const Color(0xFF1565C0),
+                      TaskPriority.low => const Color(0xFF6B6B6B),
+                    }.withValues(alpha: 0.12),
+                    switch (t.priority) {
+                      TaskPriority.critical => const Color(0xFFD32F2F),
+                      TaskPriority.high => const Color(0xFFE08600),
+                      TaskPriority.medium => const Color(0xFF1565C0),
+                      TaskPriority.low => const Color(0xFF6B6B6B),
+                    },
+                  ),
                 if (t.isIndividual)
                   _tag('Individual', const Color(0xFFEBF0EA), _green),
                 if (t.escalated)
@@ -912,6 +927,23 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                           const Color(0xFFF1F1F1),
                           const Color(0xFF545454),
                         ),
+                          _tag(
+                            'Priority: ${t.priority.label}',
+                            switch (t.priority) {
+                              TaskPriority.critical =>
+                                const Color(0xFFD32F2F),
+                              TaskPriority.high => const Color(0xFFE08600),
+                              TaskPriority.medium => const Color(0xFF1565C0),
+                              TaskPriority.low => const Color(0xFF6B6B6B),
+                            }.withValues(alpha: 0.12),
+                            switch (t.priority) {
+                              TaskPriority.critical =>
+                                const Color(0xFFD32F2F),
+                              TaskPriority.high => const Color(0xFFE08600),
+                              TaskPriority.medium => const Color(0xFF1565C0),
+                              TaskPriority.low => const Color(0xFF6B6B6B),
+                            },
+                          ),
                         if (t.isIndividual)
                           _tag('Individual', const Color(0xFFEBF0EA), _green),
                         if (t.escalated)
@@ -1420,19 +1452,27 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
       TaskPriority.low => const Color(0xFF6B6B6B),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: c.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: c.withValues(alpha: 0.28)),
       ),
-      child: Text(
-        p.label,
-        style: TextStyle(
-          fontFamily: 'Montserrat',
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: c,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.flag_rounded, size: 12, color: c),
+          const SizedBox(width: 4),
+          Text(
+            p.label,
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: c,
+            ),
+          ),
+        ],
       ),
     );
   }
