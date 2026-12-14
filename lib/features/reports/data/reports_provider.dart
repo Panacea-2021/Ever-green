@@ -203,10 +203,14 @@ final reportsDashboardProvider = FutureProvider<ReportsDashboard>((ref) async {
 
 /// Date range for reports
 class ReportDateRange {
-  final DateTime from;
-  final DateTime to;
+  final DateTime? from;
+  final DateTime? to;
 
-  const ReportDateRange({required this.from, required this.to});
+  const ReportDateRange({this.from, this.to});
+
+  static const ReportDateRange all = ReportDateRange();
+
+  bool get isAll => from == null || to == null;
 
   static ReportDateRange thisMonth() {
     final now = DateTime.now();
@@ -252,7 +256,7 @@ class ReportDateRange {
 
 /// Selected date range provider
 final reportDateRangeProvider = StateProvider<ReportDateRange>((ref) {
-  return ReportDateRange.thisMonth();
+  return ReportDateRange.all;
 });
 
 /// Task summary report provider

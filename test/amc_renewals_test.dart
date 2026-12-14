@@ -208,6 +208,47 @@ void main() {
     });
   });
 
+  group('report AMC counts', () {
+    Company row({
+      required int id,
+      String? serviceType,
+      String? end,
+      bool isActive = true,
+    }) {
+      return Company.fromJson({
+        'id': id,
+        'name': 'Co $id',
+        'branch_name': 'Main',
+        'service_type': serviceType,
+        'end_date': end,
+        'is_active': isActive,
+      });
+    }
+
+    test('every company counts, and an expired AMC is not active', () {
+      final today = DateTime.now();
+      String day(int offset) {
+        final d = DateTime(today.year, today.month, today.day + offset);
+        final m = d.month.toString().padLeft(2, '0');
+        final dd = d.day.toString().padLeft(2, '0');
+        return '${d.year}-$m-${dd}T00:00:00.000Z';
+      }
+
+      final counts = companyAmcCounts([
+        row(id: 1, serviceType: 'amc', end: day(40)),
+        row(id: 2, serviceType: 'amc', end: day(10)),
+        row(id: 3, serviceType: 'amc', end: day(-2)),
+        row(id: 4, serviceType: 'regular'),
+        row(id: 5, serviceType: 'non_amc', isActive: false),
+      ]);
+
+      expect(counts.total, 5);
+      expect(counts.active, 3);
+      expect(counts.expired, 1);
+      expect(counts.expiringSoon, 1);
+    });
+  });
+
   group('addMonthsClamped', () {
     test('plain months', () {
       expect(addMonthsClamped(DateTime(2026, 10, 30), 12), DateTime(2027, 10, 30));

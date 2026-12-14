@@ -13,7 +13,6 @@ import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
-import '../../../../web/widgets/web_success_toast.dart';
 import '../../../audit/data/audit_logger.dart';
 import '../../../audit/domain/models/audit_log_entry.dart';
 import '../../data/amc_provider.dart';
@@ -575,9 +574,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     } else if (!emailRegex.hasMatch(companyEmail)) {
       errors['companyEmail'] = 'Please enter a valid Company Email';
     }
-    if (gst.isEmpty) {
-      errors['gst'] = 'Please fill GST Number';
-    } else if (!_gstPattern.hasMatch(gst)) {
+    if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
       errors['gst'] = 'Please enter a valid GST Number';
     }
     if (address.isEmpty) errors['address'] = 'Please fill Company Address';
@@ -750,15 +747,37 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           (emailFailed
               ? ' The login email to the company manager could not be sent.'
               : '');
-      if (kIsWeb) {
-        showWebSuccessToast(context, successMsg);
-      } else {
-        _showTopNotification(
-          context,
-          message: successMsg,
-          type: _NotifType.success,
-        );
-      }
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+            original != null ? 'Company updated' : 'Company created',
+            style: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          content: Text(
+            successMsg,
+            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text(
+                'OK',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF106220),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
       if (mounted) {
         try {
           if (context.canPop()) {
@@ -1335,7 +1354,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'gst',
           _webField(
             controller: _gstController,
-            hint: 'GST Number *',
+            hint: 'GST Number (optional)',
             icon: Icons.receipt_long_outlined,
             capitalization: TextCapitalization.characters,
           ),
