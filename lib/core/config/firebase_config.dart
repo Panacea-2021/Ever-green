@@ -2,10 +2,10 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
 /// Firebase configuration for all platforms (Android, iOS, Web).
-/// 
+///
 /// All values are read from compile-time environment variables via
 /// `--dart-define` or `--dart-define-from-file=.env`.
-/// 
+///
 /// Usage:
 /// ```dart
 /// await Firebase.initializeApp(
@@ -112,6 +112,11 @@ class FirebaseConfig {
     defaultValue: '',
   );
 
+  static const String _webVapidKey = String.fromEnvironment(
+    'FIREBASE_WEB_VAPID_KEY',
+    defaultValue: '',
+  );
+
   // ============================================
   // Platform-specific Options
   // ============================================
@@ -122,7 +127,8 @@ class FirebaseConfig {
         appId: _androidAppId,
         messagingSenderId: _androidMessagingSenderId,
         projectId: _androidProjectId,
-        storageBucket: _androidStorageBucket.isNotEmpty ? _androidStorageBucket : null,
+        storageBucket:
+            _androidStorageBucket.isNotEmpty ? _androidStorageBucket : null,
       );
 
   /// Firebase options for iOS platform.
@@ -146,7 +152,7 @@ class FirebaseConfig {
       );
 
   /// Returns the appropriate Firebase options for the current platform.
-  /// 
+  ///
   /// Returns `null` if the configuration for the current platform is not set
   /// (i.e., required fields are empty).
   static FirebaseOptions? get currentPlatform {
@@ -174,18 +180,19 @@ class FirebaseConfig {
 
   /// Check if iOS Firebase is properly configured.
   static bool get _isIosConfigured =>
-      _iosApiKey.isNotEmpty &&
-      _iosAppId.isNotEmpty &&
-      _iosProjectId.isNotEmpty;
+      _iosApiKey.isNotEmpty && _iosAppId.isNotEmpty && _iosProjectId.isNotEmpty;
 
   /// Check if Web Firebase is properly configured.
   static bool get _isWebConfigured =>
-      _webApiKey.isNotEmpty &&
-      _webAppId.isNotEmpty &&
-      _webProjectId.isNotEmpty;
+      _webApiKey.isNotEmpty && _webAppId.isNotEmpty && _webProjectId.isNotEmpty;
 
   /// Check if Firebase is configured for the current platform.
   static bool get isConfigured => currentPlatform != null;
+
+  /// Public VAPID key used to register Web Push/FCM tokens.
+  static bool get hasWebVapidKey => kIsWeb && _webVapidKey.isNotEmpty;
+
+  static String get webVapidKey => _webVapidKey;
 
   /// Debug summary of Firebase configuration status.
   static String get configurationStatus {

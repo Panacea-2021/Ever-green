@@ -9,9 +9,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/firebase_config.dart';
 import '../network/api_client.dart';
 import '../storage/token_storage.dart';
+import 'notification_permission_stub.dart'
+    if (dart.library.js_interop) 'notification_permission_web.dart';
 
 final pushServiceProvider = Provider<PushService>((ref) {
-  return PushService(ref.watch(apiClientProvider), ref.watch(tokenStorageProvider));
+  return PushService(
+      ref.watch(apiClientProvider), ref.watch(tokenStorageProvider));
 });
 
 /// Firebase Cloud Messaging for the backend's task notifications. The backend
@@ -64,9 +67,34 @@ class PushService {
 
   /// Never throws: the app must still start if Firebase is unavailable.
   static Future<void> initialize() async {
-    if (kIsWeb) return;
-
     try {
+      if (kIsWeb) {
+        final firebaseOptions = FirebaseConfig.currentPlatform;
+        if (firebaseOptions == null) {
+          debugPrint('PushService: Web Firebase configuration is missing.');
+          return;
+        }
+        if (Firebase.apps.isEmpty) {
+          await Firebase.initializeApp(options: firebaseOptions);
+        }
+        FirebaseMessaging.onMessage.listen((message) {
+          final title =
+              message.notification?.title ?? message.data['title']?.toString();
+          final body =
+              message.notification?.body ?? message.data['body']?.toString();
+          if (title != null || body != null) {
+            // The web service worker or browser notification API may already
+            // display the payload. Foreground taps are handled via data action.
+            debugPrint('PushService: Foreground notification $title - $body');
+          }
+        });
+        FirebaseMessaging.onMessageOpenedApp.listen(
+          (message) => _openTask(_taskIdOf(message.data)),
+        );
+        _ready = true;
+        return;
+      }
+
       // Use FirebaseConfig for platform-specific options if configured
       final firebaseOptions = FirebaseConfig.currentPlatform;
       if (firebaseOptions != null) {
@@ -96,7 +124,8 @@ class PushService {
       if (initial != null) _pendingTaskId = _taskIdOf(initial.data);
       final launch = await _local.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp ?? false) {
-        _pendingTaskId ??= int.tryParse(launch!.notificationResponse?.payload ?? '');
+        _pendingTaskId ??=
+            int.tryParse(launch!.notificationResponse?.payload ?? '');
       }
       _ready = true;
     } catch (e) {
@@ -107,9 +136,18 @@ class PushService {
   static Future<String?> currentToken() async {
     if (!_ready) return null;
     try {
-      return await FirebaseMessaging.instance
-          .getToken()
-          .timeout(const Duration(seconds: 10));
+      return kIsWeb
+          ? await FirebaseMessaging.instance
+              .getToken(
+                vapidKey: FirebaseConfig.webVapidKey.isEmpty
+                    ? null
+                    : FirebaseConfig.webVapidKey,
+                serviceWorkerScriptPath: 'firebase-messaging-sw.js',
+              )
+              .timeout(const Duration(seconds: 10))
+          : await FirebaseMessaging.instance
+              .getToken()
+              .timeout(const Duration(seconds: 10));
     } catch (_) {
       return null;
     }
@@ -118,12 +156,29 @@ class PushService {
   /// Asks for notification permission and registers this device's token.
   /// Returns false when permission was denied or this platform has no Firebase setup.
   Future<bool> registerForUser() async {
+    if (kIsWeb) {
+      if (!_ready) return false;
+      if (!FirebaseConfig.hasWebVapidKey) return false;
+      try {
+        final permission = await requestNotificationPermission();
+        if (permission != 'granted') return false;
+        final token = await currentToken();
+        if (token == null) return false;
+        await _upsert(token);
+        await _refreshSub?.cancel();
+        _refreshSub = FirebaseMessaging.instance.onTokenRefresh.listen(_upsert);
+        return true;
+      } catch (e) {
+        debugPrint('PushService: web token registration failed ($e)');
+        return false;
+      }
+    }
     if (!_ready) return false;
     try {
       final settings = await FirebaseMessaging.instance.requestPermission();
-      final allowed = settings.authorizationStatus ==
-              AuthorizationStatus.authorized ||
-          settings.authorizationStatus == AuthorizationStatus.provisional;
+      final allowed =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional;
       if (!allowed) return false;
       final token = await currentToken();
       if (token == null) return false;

@@ -94,32 +94,32 @@ class AuditLogEntry {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map) {
-        final entries = decoded.entries
-            .map((entry) {
-              final key = entry.key.toString();
-              final label = switch (key) {
-                'is_active' => 'Status',
-                'access_level' => 'Access type',
-                _ => key
-                    .split('_')
-                    .map((part) => part.isEmpty
-                        ? part
-                        : '${part[0].toUpperCase()}${part.substring(1)}',)
-                    .join(' '),
-              };
-              final value = entry.value;
-              final readable = key == 'is_active' && value is bool
-                  ? (value ? 'Active' : 'Inactive')
-                  : value is bool
-                      ? (value ? 'Yes' : 'No')
+        final entries = decoded.entries.map((entry) {
+          final key = entry.key.toString();
+          final label = switch (key) {
+            'is_active' => 'Status',
+            'access_level' => 'Access type',
+            _ => key
+                .split('_')
+                .map(
+                  (part) => part.isEmpty
+                      ? part
+                      : '${part[0].toUpperCase()}${part.substring(1)}',
+                )
+                .join(' '),
+          };
+          final value = entry.value;
+          final readable = key == 'is_active' && value is bool
+              ? (value ? 'Active' : 'Inactive')
+              : value is bool
+                  ? (value ? 'Yes' : 'No')
                   : value == null
                       ? 'Cleared'
                       : value is Map || value is List
                           ? jsonEncode(value)
                           : '$value';
-              return '$label: $readable';
-            })
-            .toList();
+          return '$label: $readable';
+        }).toList();
         if (entries.isNotEmpty) return entries.join(' · ');
       }
     } catch (_) {

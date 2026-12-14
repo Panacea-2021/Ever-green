@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +23,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
     with WebHeaderActionsMixin {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  String _appliedQuery = '';
+  Timer? _searchTimer;
 
   // null = All; otherwise filter by this entity.
   AuditEntity? _entityFilter;
@@ -36,17 +40,29 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _searchController.dispose();
     _webScroll.dispose();
     super.dispose();
   }
+
+  AuditLogFilter get _auditFilter => AuditLogFilter(
+        entity: _entityFilter,
+        dateFrom: _dateRange?.start,
+        dateTo: _dateRange?.end,
+        search: _appliedQuery,
+      );
 
   static const _entityFilters = <(String, AuditEntity?, IconData)>[
     ('All', null, Icons.grid_view_rounded),
     ('Users', AuditEntity.user, Icons.people_outline_rounded),
     ('Tasks', AuditEntity.task, Icons.task_alt_rounded),
     ('AMCs', AuditEntity.amc, Icons.handshake_outlined),
-    ('Equipment', AuditEntity.equipment, Icons.precision_manufacturing_outlined),
+    (
+      'Equipment',
+      AuditEntity.equipment,
+      Icons.precision_manufacturing_outlined
+    ),
   ];
 
   static const _dateFilters = <(String, RangePreset?, IconData)>[
@@ -66,23 +82,19 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
 
     final canFilterEntity =
         Permissions.canFilterAuditByEntity(ref.watch(currentUserRoleProvider));
-    final async = ref.watch(auditLogProvider(_entityFilter));
+    final filter = AuditLogFilter(
+      entity: _entityFilter,
+      dateFrom: _dateRange?.start,
+      dateTo: _dateRange?.end,
+      search: _appliedQuery,
+    );
+    final async = ref.watch(auditLogProvider(filter));
     final feed = async.valueOrNull;
     final all = feed?.items ?? const <AuditLogEntry>[];
-    final filtered = all.where((e) {
-      if (_entityFilter != null && e.entity != _entityFilter) return false;
-      if (_dateRange != null && !_dateRange!.contains(e.timestamp)) {
-        return false;
-      }
-      if (_query.isEmpty) return true;
-      final q = _query.toLowerCase();
-      return e.actorName.toLowerCase().contains(q) ||
-          e.entityName.toLowerCase().contains(q) ||
-          (e.details ?? '').toLowerCase().contains(q) ||
-          e.action.label.toLowerCase().contains(q);
-    }).toList();
+    final filtered = all;
 
-    if (kIsWeb) return _webBuild(async, filtered, canFilterEntity, feed?.total ?? 0);
+    if (kIsWeb)
+      return _webBuild(async, filtered, canFilterEntity, feed?.total ?? 0);
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
@@ -178,7 +190,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
   }
 
   Widget _webFilterBar(bool canFilterEntity, int total) {
-    final hasFilters = _entityFilter != null || _dateRange != null || _query.isNotEmpty;
+    final hasFilters =
+        _entityFilter != null || _dateRange != null || _query.isNotEmpty;
 
     final entityChips = _entityFilters
         .map(
@@ -342,10 +355,12 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                 _dateRange = null;
                 _entityFilter = null;
                 _query = '';
+                _appliedQuery = '';
                 _searchController.clear();
               }),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: Colors.red.shade50,
                   borderRadius: BorderRadius.circular(8),
@@ -354,7 +369,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.filter_alt_off_rounded, size: 14, color: Colors.red.shade700),
+                    Icon(Icons.filter_alt_off_rounded,
+                        size: 14, color: Colors.red.shade700),
                     const SizedBox(width: 6),
                     Text(
                       'Clear',
@@ -453,7 +469,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
               color: Colors.black.withValues(alpha: 0.4),
             ),
           ),
-          prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+          prefixIconConstraints:
+              const BoxConstraints(minWidth: 0, minHeight: 0),
           suffixIcon: _query.isNotEmpty
               ? IconButton(
                   icon: Icon(
@@ -463,11 +480,15 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                   ),
                   onPressed: () {
                     _searchController.clear();
-                    setState(() => _query = '');
+                    setState(() {
+                      _query = '';
+                      _appliedQuery = '';
+                    });
                   },
                 )
               : null,
-          contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+          contentPadding:
+              const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide.none,
@@ -490,12 +511,13 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         n is ScrollUpdateNotification &&
         (n.scrollDelta ?? 0) > 0 &&
         n.metrics.extentAfter < 300) {
-      ref.read(auditLogProvider(_entityFilter).notifier).loadMore();
+      ref.read(auditLogProvider(_auditFilter).notifier).loadMore();
     }
     return false;
   }
 
-  Widget _webList(AsyncValue<AuditLogFeed> async, List<AuditLogEntry> filtered) {
+  Widget _webList(
+      AsyncValue<AuditLogFeed> async, List<AuditLogEntry> filtered) {
     final feed = async.valueOrNull;
     if (feed == null) {
       if (async.hasError) {
@@ -523,7 +545,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
             return Center(
               child: TextButton(
                 onPressed: () => ref
-                    .read(auditLogProvider(_entityFilter).notifier)
+                    .read(auditLogProvider(_auditFilter).notifier)
                     .loadMore(),
                 child: const Text(
                   'Retry loading more',
@@ -594,11 +616,13 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
                           color: color.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: color.withValues(alpha: 0.2)),
+                          border:
+                              Border.all(color: color.withValues(alpha: 0.2)),
                         ),
                         child: Text(
                           '${e.action.label} ${e.entity.label}',
@@ -670,7 +694,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                             color: _green.withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.person_rounded, size: 16, color: _green),
+                          child: const Icon(Icons.person_rounded,
+                              size: 16, color: _green),
                         ),
                         const SizedBox(width: 10),
                         Flexible(
@@ -686,14 +711,16 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                               children: [
                                 TextSpan(
                                   text: e.actorName,
-                                  style: const TextStyle(color: Color(0xFF14201A)),
+                                  style:
+                                      const TextStyle(color: Color(0xFF14201A)),
                                 ),
                                 if (e.actorRole.isNotEmpty)
                                   TextSpan(
                                     text: '  •  ${e.actorRole}',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w500,
-                                      color: Colors.black.withValues(alpha: 0.4),
+                                      color:
+                                          Colors.black.withValues(alpha: 0.4),
                                     ),
                                   ),
                               ],
@@ -727,9 +754,9 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
   // ════════════════════════════════════════════════════════════════════════════
 
   Future<void> _refresh() async {
-    ref.invalidate(auditLogProvider(_entityFilter));
+    ref.invalidate(auditLogProvider(_auditFilter));
     try {
-      await ref.read(auditLogProvider(_entityFilter).future);
+      await ref.read(auditLogProvider(_auditFilter).future);
     } catch (_) {
       // Rendered as the error state.
     }
@@ -762,7 +789,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (n.metrics.extentAfter < 300) {
-          ref.read(auditLogProvider(_entityFilter).notifier).loadMore();
+          ref.read(auditLogProvider(_auditFilter).notifier).loadMore();
         }
         return false;
       },
@@ -776,7 +803,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
             return Center(
               child: TextButton(
                 onPressed: () => ref
-                    .read(auditLogProvider(_entityFilter).notifier)
+                    .read(auditLogProvider(_auditFilter).notifier)
                     .loadMore(),
                 child: const Text(
                   'Retry loading more',
@@ -807,7 +834,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.cloud_off_outlined, size: 72, color: Colors.grey.shade300),
+            Icon(Icons.cloud_off_outlined,
+                size: 72, color: Colors.grey.shade300),
             const SizedBox(height: 16),
             Text(
               "Couldn't load activity",
@@ -850,7 +878,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
           if (!kIsWeb) ...[
             GestureDetector(
               onTap: () => context.pop(),
-              child: const Icon(Icons.arrow_back, color: Colors.black, size: 24),
+              child:
+                  const Icon(Icons.arrow_back, color: Colors.black, size: 24),
             ),
             const SizedBox(width: 14),
             const Text(
@@ -898,7 +927,14 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
           controller: _searchController,
           cursorColor: _green,
           textAlignVertical: TextAlignVertical.center,
-          onChanged: (v) => setState(() => _query = v),
+          onChanged: (v) {
+            setState(() => _query = v);
+            _searchTimer?.cancel();
+            _searchTimer = Timer(const Duration(milliseconds: 350), () {
+              if (!mounted) return;
+              setState(() => _appliedQuery = v.trim());
+            });
+          },
           style: const TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 16,
@@ -988,7 +1024,9 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                   fontFamily: 'Montserrat',
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: isSelected ? Colors.white : Colors.black.withValues(alpha: 0.6),
+                  color: isSelected
+                      ? Colors.white
+                      : Colors.black.withValues(alpha: 0.6),
                   letterSpacing: -0.3,
                 ),
               ),
@@ -1086,7 +1124,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
       barrierDismissible: true,
       builder: (ctx) => _CustomDateRangeDialog(
         initialStart: initial.start,
-        initialEnd: DateTime(initial.end.year, initial.end.month, initial.end.day),
+        initialEnd:
+            DateTime(initial.end.year, initial.end.month, initial.end.day),
         focusStart: focusStart,
       ),
     );
@@ -1137,6 +1176,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                   _dateRange = null;
                   _entityFilter = null;
                   _query = '';
+                  _appliedQuery = '';
                   _searchController.clear();
                 });
               },
