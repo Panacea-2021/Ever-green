@@ -214,8 +214,7 @@ class TaskDetailsScreen extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildHeroHeader(context, img),
-        if (task != null && task.attachments.isNotEmpty)
-          _buildViewImages(context, task.attachments),
+        if (task != null) _buildImagesRow(context, task),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Text(
@@ -310,7 +309,7 @@ class TaskDetailsScreen extends ConsumerWidget {
           return;
         }
         context.push(
-          '${Routes.addTask}/edit',
+          '${Routes.addTask}/edit?taskId=$taskId',
           extra: {
             'isEdit': true,
             'companyName': company,
@@ -449,60 +448,99 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildViewImages(BuildContext context, List<String> images) {
-    final label =
-        images.length == 1 ? 'View image' : 'View images (${images.length})';
+  Widget _buildImagesRow(BuildContext context, TaskItem task) {
+    final mainImage = task.imageUrl;
+    final hasMainImage = mainImage.isNotEmpty &&
+        (mainImage.startsWith('http://') ||
+            mainImage.startsWith('https://') ||
+            mainImage.startsWith('uploads/'));
+    final all = task.attachments.where((u) => u.isNotEmpty).toList();
+    // Original task image(s) uploaded when task was created.
+    final originalImages = hasMainImage ? <String>[mainImage] : <String>[];
+    // Prefer explicit screenshot/out_images from backend; fallback to attachments
+    // excluding the original main image (merged upload path).
+    final explicitScreens = task.screenshotUrls.where((url) {
+      final value = url.trim();
+      return value.isNotEmpty &&
+          (value.startsWith('http://') ||
+              value.startsWith('https://') ||
+              value.startsWith('uploads/') ||
+              value.startsWith('/uploads/') ||
+              value.contains('/'));
+    }).toList();
+    final screenshots = explicitScreens.isNotEmpty
+        ? explicitScreens
+        : all.where((u) => u != mainImage).toList();
+
+    if (originalImages.isEmpty && screenshots.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    Widget thumb(String url, List<String> all, int index) {
+      return GestureDetector(
+        onTap: () => _openTaskImages(context, all, initial: index),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            color: const Color(0xFFE4ECE5),
+            height: 100,
+            width: 100,
+            alignment: Alignment.centerLeft,
+            child: Image.network(
+              mediaUrl(url),
+              height: 100,
+              width: 100,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => Container(
+                width: 100,
+                height: 100,
+                color: const Color(0xFFE4ECE5),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.broken_image_outlined,
+                  color: Color(0xFF9A9A9A),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget section(String title, List<String> urls) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF808080),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var i = 0; i < urls.length; i++) thumb(urls[i], urls, i),
+            ],
+          ),
+        ],
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextButton.icon(
-            onPressed: () => _openTaskImages(context, images),
-            style: TextButton.styleFrom(
-              foregroundColor: _green,
-              backgroundColor: _lightGreenBg,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            icon: const Icon(Icons.photo_library_outlined, size: 18),
-            label: Text(
-              label,
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 72,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: images.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) => GestureDetector(
-                onTap: () => _openTaskImages(context, images, initial: index),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    mediaUrl(images[index]),
-                    width: 96,
-                    height: 72,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
-                      width: 96,
-                      color: const Color(0xFFE4ECE5),
-                      child: const Icon(Icons.broken_image_outlined),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          if (originalImages.isNotEmpty) section('Image', originalImages),
+          if (originalImages.isNotEmpty && screenshots.isNotEmpty)
+            const SizedBox(height: 12),
+          if (screenshots.isNotEmpty) section('Screenshot', screenshots),
         ],
       ),
     );
@@ -1649,7 +1687,7 @@ class TaskDetailsScreen extends ConsumerWidget {
         return;
       }
       context.push(
-        '${Routes.addTask}/edit',
+        '${Routes.addTask}/edit?taskId=$taskId',
         extra: {
           'isEdit': true,
           'companyName': company,
@@ -1728,7 +1766,7 @@ class TaskDetailsScreen extends ConsumerWidget {
         return;
       }
       context.push(
-        '${Routes.addTask}/edit',
+        '${Routes.addTask}/edit?taskId=$taskId',
         extra: {
           'isEdit': true,
           'companyName': company,

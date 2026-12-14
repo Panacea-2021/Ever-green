@@ -133,7 +133,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Edit ${widget.userName}',
+                  'Update ${widget.userName}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -310,7 +310,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           ),
-          child: const Text('Save'),
+          child: const Text('Update'),
         ),
       ],
     );

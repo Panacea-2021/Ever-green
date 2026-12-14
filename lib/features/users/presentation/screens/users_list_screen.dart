@@ -1747,7 +1747,13 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
   }
 
   void _showCreateResult(String? result) {
-    if (result == 'created') {
+    if (result == 'poc_created') {
+      if (kIsWeb) {
+        showWebSuccessToast(context, 'POC created successfully.');
+      } else {
+        _showMobileCreateSnack('POC created successfully.');
+      }
+    } else if (result == 'created') {
       if (kIsWeb) {
         showWebSuccessToast(context, 'User created successfully!');
       } else {

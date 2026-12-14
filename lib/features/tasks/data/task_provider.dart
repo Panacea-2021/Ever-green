@@ -305,7 +305,11 @@ class TaskActions {
     String? address,
     List<XFile> imageFiles = const [],
   }) async {
-    final images = await _upload(imageFiles, 'tasks');
+    final uploaded = await _upload(imageFiles, 'tasks');
+    final mergedImages = <String>{
+      ...t.attachments.where((u) => u.isNotEmpty),
+      ...uploaded,
+    }.toList();
     await _post('user/updateTask', {
       'task_link': t.taskId,
       if (name != null) 'name': name,
@@ -318,7 +322,8 @@ class TaskActions {
       if (contactName != null) 'contact_name': contactName,
       if (contactPhone != null) 'contact_phone': contactPhone,
       if (address != null) 'address': address,
-      if (images.isNotEmpty) 'images': images,
+      // When adding screenshots, merge with existing attachments so originals are preserved.
+      if (uploaded.isNotEmpty) 'images': mergedImages,
     });
   }
 

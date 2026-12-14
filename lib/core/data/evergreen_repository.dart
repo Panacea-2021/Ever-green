@@ -186,7 +186,19 @@ class EvergreenRepository {
         queryParameters: {'folderName': folderName},
       ),
     );
-    final url = body is Map ? body['image_url']?.toString() : null;
+    String? url;
+    if (body is Map) {
+      url = (body['image_url'] ?? body['url'] ?? body['imageUrl'] ?? body['path'] ?? body['file'])
+          ?.toString();
+      // Some APIs nest the payload.
+      final data = body['data'];
+      if ((url == null || url.isEmpty) && data is Map) {
+        url = (data['image_url'] ?? data['url'] ?? data['imageUrl'] ?? data['path'] ?? data['file'])
+            ?.toString();
+      }
+    } else if (body is String && body.trim().isNotEmpty) {
+      url = body.trim();
+    }
     if (url == null || url.isEmpty) {
       throw const RepositoryException('Upload returned no file URL');
     }

@@ -9,6 +9,7 @@ import '../../../../core/data/evergreen_repository.dart' as repo;
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/errors/failures.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -254,7 +255,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   /// manage their own company's client users.
   List<UserRole> _creatableRoles(UserRole actor) => UserRole.values.where((r) {
         if (r == UserRole.superAdmin) return false;
-        if (!kIsWeb && actor == UserRole.manager && r == UserRole.manager) {
+        // EG Manager must not be able to assign/create another EG Manager.
+        if (actor == UserRole.manager && r == UserRole.manager) {
           return false;
         }
         if (actor == UserRole.clientAdmin) return r == UserRole.client;
@@ -383,7 +385,46 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       return;
     }
 
+    final actor = ref.read(currentUserRoleProvider);
+    final isClientAdminPocCreate =
+        actor == UserRole.clientAdmin && role == UserRole.client;
+
     setState(() => _isSaving = true);
+
+    var resolved = false;
+    void resolvePocSuccess() {
+      if (resolved || !mounted) return;
+      resolved = true;
+      ref.invalidate(usersListProvider);
+      setState(() => _isSaving = false);
+      context.pop('poc_created');
+    }
+
+    // For Company Manager POC creation, confirm success by observing the created
+    // user in the list (backend may create successfully but respond slowly).
+    Future<void> pollForCreatedPoc() async {
+      final email = _emailController.text.trim().toLowerCase();
+      for (var i = 0; i < 20; i++) {
+        await Future.delayed(const Duration(seconds: 4));
+        if (resolved || !mounted) return;
+        try {
+          ref.invalidate(usersListProvider);
+          final users = await ref.read(usersListProvider.future);
+          final found = users.any((u) => u.email.trim().toLowerCase() == email);
+          if (found) {
+            resolvePocSuccess();
+            return;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (isClientAdminPocCreate) {
+      // Fire-and-forget poll; it only resolves when the user actually exists.
+      // ignore: unawaited_futures
+      pollForCreatedPoc();
+    }
+
     final result = await ref.read(usersRepositoryProvider).createUser(
           name: _nameController.text.trim(),
           phone: _mobileController.text.trim(),
@@ -396,22 +437,43 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
           sendCredentials: _sendCredentials,
           designation: null,
         );
+    if (resolved) return; // Poll already confirmed success.
     if (!mounted) return;
     setState(() => _isSaving = false);
 
-    result.fold(
-      (failure) => ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(failure.displayMessage),
-          backgroundColor: AppColors.error,
-        ),
-      ),
-      (message) {
+    await result.fold(
+      (failure) async {
+        if (isClientAdminPocCreate && failure is TimeoutFailure) {
+          try {
+            ref.invalidate(usersListProvider);
+            final users = await ref.read(usersListProvider.future);
+            final createdEmail = _emailController.text.trim().toLowerCase();
+            final found = users.any((u) => u.email.trim().toLowerCase() == createdEmail);
+            if (found && context.mounted) {
+              context.pop('poc_created');
+              return;
+            }
+          } catch (_) {
+            // Fall through to show the real error.
+          }
+        }
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(failure.displayMessage),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      },
+      (message) async {
         ref.invalidate(usersListProvider);
         if (role.isTechnicianLevel) ref.invalidate(repo.techniciansProvider);
         final emailFailed = message.contains('could not be sent');
-        // Return a result so Users List can show the green success snackbar
-        // after this route is popped (snackbars on this page are cleared on pop).
+        if (!context.mounted) return;
+        if (isClientAdminPocCreate) {
+          context.pop('poc_created');
+          return;
+        }
         context.pop(emailFailed ? 'email_failed' : 'created');
       },
     );

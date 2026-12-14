@@ -86,7 +86,15 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   bool _autoSelectedCompany = false;
   Company? _selectedCompany;
 
-  String? get _editTaskId => widget.editTask?['taskId']?.toString();
+  /// Record id carried in the URL so an edit page survives a browser refresh
+  /// (GoRouter's in-memory `extra` is lost on reload).
+  String? _routeTaskId;
+  bool _routeTaskIdChecked = false;
+
+  String? get _editTaskId =>
+      widget.editTask?['taskId']?.toString() ?? _routeTaskId;
+
+  bool get _isEdit => widget.isEdit || _editTaskId != null;
 
   /// Legacy tickets have only a call type; matched to its issue type once
   /// the list loads.
@@ -99,6 +107,18 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_routeTaskIdChecked) return;
+    _routeTaskIdChecked = true;
+    if (kIsWeb) {
+      _routeTaskId =
+          GoRouterState.of(context).uri.queryParameters['taskId']?.trim();
+      if (_routeTaskId != null && _routeTaskId!.isEmpty) _routeTaskId = null;
+    }
+  }
+
+  @override
   void dispose() {
     _locationController.dispose();
     _subjectController.dispose();
@@ -108,7 +128,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   TaskItem? _editingTask(List<TaskItem> tasks) {
     final id = _editTaskId;
-    if (!widget.isEdit || id == null) return null;
+    if (!_isEdit || id == null) return null;
     for (final t in tasks) {
       if (t.id == id) return t;
     }
@@ -313,7 +333,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   /// create when that record is inactive. Edit and the website keep their
   /// current checks.
   Future<bool> _mobileCreateBlockedForInactiveCompany() async {
-    if (kIsWeb || widget.isEdit || _companyId == null) return false;
+    if (kIsWeb || _isEdit || _companyId == null) return false;
     List<Company> latest;
     try {
       latest = await ref.refresh(companiesProvider.future);
@@ -336,7 +356,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final l10n = AppLocalizations.of(context);
     if (_companyName == null) return _snack(l10n?.pleaseSelectCompany ?? 'Please select a company');
     if (_companyId == null) return _snack(l10n?.pleaseSelectBranch ?? 'Please select a branch');
-    if (kIsWeb && !widget.isEdit) {
+    if (kIsWeb && !_isEdit) {
       try {
         final latestCompanies = await ref.refresh(companiesProvider.future);
         if (!mounted) return;
@@ -361,7 +381,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       return;
     }
     if (_equipmentId == null) return _snack(l10n?.pleaseSelectEquipment ?? 'Please select equipment');
-    if (!widget.isEdit && activeTask != null) {
+    if (!_isEdit && activeTask != null) {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -402,7 +422,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final actions = ref.read(taskActionsProvider);
     final description = _descriptionController.text.trim();
     final bool ok;
-    if (widget.isEdit) {
+    if (_isEdit) {
       if (editing == null) return _snack(l10n?.taskNoLongerAvailable ?? 'This task is no longer available');
       ok = await runTaskAction(
         context,
@@ -436,7 +456,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     }
     if (ok && mounted) {
       ref.invalidate(tasksProvider);
-      if (!widget.isEdit) {
+      if (!_isEdit) {
         // Drop local selection so a stuck Create Task page cannot show the
         // banner for the ticket that was just raised.
         final raisedOn = _equipmentId;
@@ -487,7 +507,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
     // Company Manager / POC only raise tickets for their own company — fill
     // and lock the company name so they never have to pick it.
-    if (role.isClientSide && companyList.isNotEmpty && !widget.isEdit) {
+    if (role.isClientSide && companyList.isNotEmpty && !_isEdit) {
       final uniqueNames = {for (final c in companyList) c.name};
       _companyLocked = uniqueNames.length == 1 || companyList.length == 1;
 
@@ -612,14 +632,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       }
     }
 
-    final activeAsync = !widget.isEdit && _equipmentId != null
+    final activeAsync = !_isEdit && _equipmentId != null
         ? ref.watch(activeTaskForEquipmentProvider(_equipmentId!))
         : null;
     // Only show after a successful fetch for this equipment id. Loading /
     // error must not reuse another unit's ticket.
     final activeTask = activeAsync?.asData?.value;
 
-    final waitingForEdit = widget.isEdit &&
+    final waitingForEdit = _isEdit &&
         editing == null &&
         tasksAsync.isLoading &&
         !tasksAsync.hasValue;
@@ -765,14 +785,15 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         onPressed: _resetForm,
         isPrimary: false,
       ),
-      if (widget.isEdit)
+      if (_isEdit)
         WebHeaderAction(
-          label: l10n?.save ?? 'Save',
+          label: 'Update',
           icon: Icons.check_rounded,
           onPressed: () => _saveTask(editing, issueTypes, activeTask),
           isPrimary: true,
         ),
     ]);
+    setPageTitle(_isEdit ? 'Update Task' : null);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F9F7),
@@ -900,7 +921,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   const SizedBox(height: 20),
                                   _buildImageUploadSection(),
                                   const SizedBox(height: 24),
-                                  if (!widget.isEdit) Align(
+                                  if (!_isEdit) Align(
                                     alignment: Alignment.centerRight,
                                     child: SizedBox(
                                       height: 48,
@@ -1118,7 +1139,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       context,
       selectedId: _companyId,
       allowedIds: _allowedCompanyIds,
-      disableInactive: !widget.isEdit,
+      disableInactive: !_isEdit,
     );
     if (picked == null || !mounted || picked.id == _companyId) return;
     setState(() {
@@ -1365,7 +1386,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             ),
           ),
           Text(
-            widget.isEdit ? (l10n?.editTaskTitle ?? 'Edit Task') : (l10n?.addTaskTitle ?? 'Add Task'),
+            _isEdit ? (l10n?.editTaskTitle ?? 'Edit Task') : (l10n?.addTaskTitle ?? 'Add Task'),
             style: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 20,
@@ -2195,7 +2216,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                         borderRadius: BorderRadius.circular(32),
                       ),
                       child: Text(
-                        widget.isEdit ? 'Save' : 'Create',
+                        _isEdit ? 'Save' : 'Create',
                         style: const TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 16,

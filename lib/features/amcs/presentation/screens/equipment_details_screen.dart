@@ -66,7 +66,7 @@ class _EquipmentDetailsScreenState
   Future<void> _openEdit(Equipment e) async {
     final companyId = e.companyId?.toString() ?? widget.companyId ?? '';
     await context.push<bool>(
-      '${Routes.addEquipment}/$companyId',
+      '${Routes.addEquipment}/$companyId?equipmentId=${e.id}',
       extra: {
         'companyName': e.company?.displayName ?? widget.companyName,
         'editEquipment': <String, dynamic>{

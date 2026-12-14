@@ -106,8 +106,11 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
           icon: Icons.add,
           isPrimary: true,
           onPressed: () async {
-            await context.push(Routes.createAmc);
-            if (mounted) ref.invalidate(companiesProvider);
+            // Create Company shows its own success confirmation from the root
+            // overlay, so just refresh the list when it returns.
+            await context.push<String>(Routes.createAmc);
+            if (!context.mounted) return;
+            ref.invalidate(companiesProvider);
           },
         ),
       ]);
@@ -370,7 +373,8 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
                 Align(
                   alignment: Alignment.centerRight,
                   child: _RowMenuButton(
-                    onTap: (at) => _showCompanyMenu(c, at),
+                    onOpen: (buttonContext) =>
+                        _showCompanyMenu(c, buttonContext),
                   ),
                 ),
             ],
@@ -417,8 +421,10 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
                 child: _WebCompanyCard(
                   company: company,
                   onTap: () => _openCompany(company),
-                  onMenu:
-                      canManage ? (at) => _showCompanyMenu(company, at) : null,
+                  onMenu: canManage
+                      ? (buttonContext) =>
+                          _showCompanyMenu(company, buttonContext)
+                      : null,
                 ),
               ),
           ],
@@ -441,18 +447,32 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
     );
   }
 
-  Future<void> _showCompanyMenu(Company company, Offset at) async {
-    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-    final size = overlay.size;
-    final position = RelativeRect.fromLTRB(
-      (at.dx - 200).clamp(8.0, size.width - 8),
-      at.dy + 8,
-      size.width - at.dx,
-      size.height - at.dy,
+  Future<void> _showCompanyMenu(Company company, BuildContext buttonContext) async {
+    final button = buttonContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(buttonContext).context.findRenderObject() as RenderBox?;
+    if (button == null ||
+        !button.attached ||
+        !button.hasSize ||
+        overlay == null ||
+        !overlay.attached ||
+        !overlay.hasSize) {
+      return;
+    }
+    const menuWidth = 200.0;
+    // Two rows (44) plus the menu's vertical padding.
+    const menuHeight = 104.0;
+    final buttonRect =
+        button.localToGlobal(Offset.zero, ancestor: overlay) & button.size;
+    final position = _companyMenuPosition(
+      button: buttonRect,
+      overlay: overlay.size,
+      menuWidth: menuWidth,
+      menuHeight: menuHeight,
     );
 
     final choice = await showMenu<String>(
-      context: context,
+      context: buttonContext,
       position: position,
       color: Colors.white,
       elevation: 10,
@@ -618,19 +638,49 @@ class _ServiceCell extends StatelessWidget {
   }
 }
 
+/// Places the company-row menu on the clicked three-dots button.
+/// [showMenu] uses [RelativeRect.top] as the menu's y, so that value is the
+/// top of the popup: just under the button, or just above it when the
+/// viewport has more room above than below.
+RelativeRect _companyMenuPosition({
+  required Rect button,
+  required Size overlay,
+  required double menuWidth,
+  required double menuHeight,
+}) {
+  const pad = 8.0;
+  final spaceBelow = overlay.height - button.bottom - pad;
+  final spaceAbove = button.top - pad;
+  final showAbove = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+  var top = showAbove ? button.top - menuHeight : button.bottom;
+  final maxTop = overlay.height - menuHeight - pad;
+  if (maxTop >= pad) {
+    top = top.clamp(pad, maxTop);
+  }
+  var left = button.right - menuWidth;
+  final maxLeft = overlay.width - menuWidth - pad;
+  if (maxLeft >= pad) {
+    left = left.clamp(pad, maxLeft);
+  }
+  return RelativeRect.fromLTRB(
+    left,
+    top,
+    overlay.width - left - menuWidth,
+    overlay.height - top - menuHeight,
+  );
+}
+
 class _RowMenuButton extends StatelessWidget {
-  const _RowMenuButton({required this.onTap});
-  final void Function(Offset at) onTap;
+  const _RowMenuButton({required this.onOpen});
+  final void Function(BuildContext buttonContext) onOpen;
 
   @override
   Widget build(BuildContext context) {
-    Offset tapPos = Offset.zero;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => tapPos = d.globalPosition,
-        onTap: () => onTap(tapPos),
+        onTap: () => onOpen(context),
         child: const Padding(
           padding: EdgeInsets.all(6),
           child: Icon(Icons.more_vert, color: Colors.black54, size: 20),
@@ -669,7 +719,7 @@ class _WebCompanyCard extends StatefulWidget {
 
   final Company company;
   final VoidCallback onTap;
-  final void Function(Offset at)? onMenu;
+  final void Function(BuildContext buttonContext)? onMenu;
 
   @override
   State<_WebCompanyCard> createState() => _WebCompanyCardState();
@@ -847,14 +897,14 @@ class _WebCompanyCardState extends State<_WebCompanyCard> {
   }
 
   Widget _menuButton() {
-    Offset tapPos = Offset.zero;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (d) => tapPos = d.globalPosition,
-      onTap: () => widget.onMenu!(tapPos),
-      child: const Padding(
-        padding: EdgeInsets.all(8),
-        child: Icon(Icons.more_vert, color: Colors.black54, size: 20),
+    return Builder(
+      builder: (buttonContext) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => widget.onMenu!(buttonContext),
+        child: const Padding(
+          padding: EdgeInsets.all(8),
+          child: Icon(Icons.more_vert, color: Colors.black54, size: 20),
+        ),
       ),
     );
   }

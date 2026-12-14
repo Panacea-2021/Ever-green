@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 /// Model for a single header action button.
 class WebHeaderAction {
@@ -23,14 +24,26 @@ class WebHeaderAction {
 class WebHeaderActionsNotifier extends ChangeNotifier {
   List<WebHeaderAction> _actions = const [];
   String? _pageKey;
+  String? _pageTitle;
 
   List<WebHeaderAction> get actions => _actions;
   String? get pageKey => _pageKey;
+
+  /// Pages that need an edit-specific heading (e.g. "Update Equipment") set
+  /// this; null keeps the frame's route-based title.
+  String? get pageTitle => _pageTitle;
 
   void setActions(List<WebHeaderAction> actions, {String? pageKey}) {
     _actions = actions;
     _pageKey = pageKey;
     notifyListeners();
+  }
+
+  void setTitle(String? title, {String? pageKey}) {
+    final changed = _pageTitle != title;
+    _pageTitle = title;
+    if (pageKey != null) _pageKey = pageKey;
+    if (changed) notifyListeners();
   }
 
   /// Clears header actions. When called from route changes (no pageKey),
@@ -43,6 +56,7 @@ class WebHeaderActionsNotifier extends ChangeNotifier {
       return;
     }
     _actions = const [];
+    _pageTitle = null;
     _pageKey = null;
     notifyListeners();
   }
@@ -74,9 +88,43 @@ mixin WebHeaderActionsMixin<T extends ConsumerStatefulWidget>
       if (!mounted) return;
       final route = ModalRoute.of(context);
       if (route != null && !route.isCurrent) return;
+      // A page kept alive under a pushed route (Company's List under Create
+      // Company) is still "current" on the shell navigator. It must not
+      // replace the visible page's header buttons.
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        final config = router.routerDelegate.currentConfiguration;
+        if (config.isNotEmpty) {
+          final top = config.last.matchedLocation;
+          final here = GoRouterState.of(context).matchedLocation;
+          if (here != top && !top.startsWith('$here/')) return;
+        }
+      }
       final notifier = ref.read(webHeaderActionsProvider);
       _cachedNotifier = notifier;
       notifier.setActions(actions, pageKey: _pageKey);
+    });
+  }
+
+  /// Overrides the module-frame heading while this page is current, e.g.
+  /// "Update Equipment" when editing. Pass null to keep the route title.
+  void setPageTitle(String? title) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        final config = router.routerDelegate.currentConfiguration;
+        if (config.isNotEmpty) {
+          final top = config.last.matchedLocation;
+          final here = GoRouterState.of(context).matchedLocation;
+          if (here != top && !top.startsWith('$here/')) return;
+        }
+      }
+      final notifier = ref.read(webHeaderActionsProvider);
+      _cachedNotifier = notifier;
+      notifier.setTitle(title, pageKey: _pageKey);
     });
   }
 
