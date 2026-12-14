@@ -414,12 +414,10 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     _companyEmailController.text = c.email;
     _gstController.text = c.gstNumber ?? '';
     _addressController.text = c.location ?? '';
-    _nameController.text = c.managerName.isNotEmpty
-        ? c.managerName
-        : (c.poc?.name ?? '');
-    _mobileController.text = c.managerPhone.isNotEmpty
-        ? c.managerPhone
-        : (c.poc?.phone ?? '');
+    _nameController.text =
+        c.managerName.isNotEmpty ? c.managerName : (c.poc?.name ?? '');
+    _mobileController.text =
+        c.managerPhone.isNotEmpty ? c.managerPhone : (c.poc?.phone ?? '');
     _emailController.text = c.pocEmail ?? '';
     _passwordController.clear();
     _serviceType = c.serviceType ?? CompanyServiceType.amc;
@@ -620,9 +618,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       final mgrPassword = _passwordController.text.trim();
       // A generated password is filled in before the user types anything.
       // It must not turn the optional manager section into a required one.
-      final anyManager = mgrName.isNotEmpty ||
-          mgrMobile.isNotEmpty ||
-          mgrEmail.isNotEmpty;
+      final anyManager =
+          mgrName.isNotEmpty || mgrMobile.isNotEmpty || mgrEmail.isNotEmpty;
       if (anyManager && mgrName.isEmpty) {
         errors['managerName'] = 'Please fill Name';
       }
@@ -730,9 +727,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       final webCreate = kIsWeb && original == null;
       // The website create form shows AMC as a placeholder until the user
       // picks a type. Don't send that placeholder as a real service type.
-      final CompanyServiceType? service = webCreate && !_serviceTypeSelected
-          ? null
-          : _serviceType;
+      final CompanyServiceType? service =
+          webCreate && !_serviceTypeSelected ? null : _serviceType;
       final bothDates = _startDate != null && _endDate != null;
       final input = CompanyInput(
         name: company,
@@ -786,13 +782,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ? ' The login email to the company manager could not be sent.'
               : '');
       if (!mounted) return;
-
-      // Web create: same pattern as Add Equipment (showWebSuccessToast, then
-      // navigate back to the list). The toast host is above the root navigator
-      // so it survives the route change.
       if (kIsWeb && original == null) {
-        showWebSuccessToast(context, 'Company created successfully.');
-        // Ensure the list refetches (also invalidated above).
+        showWebSuccessToast(context, successMsg);
         ref.invalidate(companiesProvider);
         if (context.canPop()) {
           context.pop('created');
@@ -801,38 +792,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         }
         return;
       }
-
-      await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Text(
-              original != null ? 'Company updated' : 'Company created',
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            content: Text(
-              successMsg,
-              style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text(
-                  'OK',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF106220),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
+      _showTopNotification(
+        context,
+        message: successMsg,
+        type: emailFailed ? _NotifType.warning : _NotifType.success,
+      );
       if (mounted) {
         try {
           if (context.canPop()) {
@@ -1177,90 +1141,90 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 ),
               )
             else
-            Form(
-              key: _formKey,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: _webMaxWidth),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _webSection(
-                          icon: Icons.apartment,
-                          title: 'Company Information',
-                          subtitle: 'Provide basic details of the company',
-                          children: _webCompanyFields(),
-                        ),
-                        const SizedBox(height: 24),
-                        _webSection(
-                          icon: Icons.person_outline,
-                          title: 'Company Manager Details',
-                          subtitle: 'Enter primary contact details',
-                          children: _webClientFields(),
-                        ),
-                        const SizedBox(height: 24),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: SizedBox(
-                            height: 48,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF106220),
-                                borderRadius: BorderRadius.circular(14),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF106220)
-                                        .withValues(alpha: 0.32),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 5),
-                                  ),
-                                ],
-                              ),
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
+              Form(
+                key: _formKey,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: _webMaxWidth),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _webSection(
+                            icon: Icons.apartment,
+                            title: 'Company Information',
+                            subtitle: 'Provide basic details of the company',
+                            children: _webCompanyFields(),
+                          ),
+                          const SizedBox(height: 24),
+                          _webSection(
+                            icon: Icons.person_outline,
+                            title: 'Company Manager Details',
+                            subtitle: 'Enter primary contact details',
+                            children: _webClientFields(),
+                          ),
+                          const SizedBox(height: 24),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: SizedBox(
+                              height: 48,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF106220),
                                   borderRadius: BorderRadius.circular(14),
-                                  onTap: _saving ? null : _handleSave,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 24,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF106220)
+                                          .withValues(alpha: 0.32),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 5),
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          widget.isEdit
-                                              ? Icons.check_rounded
-                                              : Icons.add_business_outlined,
-                                          color: Colors.white,
-                                          size: 20,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          widget.isEdit ? 'Update' : 'Create',
-                                          style: const TextStyle(
-                                            fontFamily: 'Montserrat',
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w700,
+                                  ],
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: _saving ? null : _handleSave,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 24,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            widget.isEdit
+                                                ? Icons.check_rounded
+                                                : Icons.add_business_outlined,
                                             color: Colors.white,
+                                            size: 20,
                                           ),
-                                        ),
-                                      ],
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            widget.isEdit ? 'Update' : 'Create',
+                                            style: const TextStyle(
+                                              fontFamily: 'Montserrat',
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),

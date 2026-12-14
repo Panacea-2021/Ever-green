@@ -119,6 +119,7 @@ class TaskDetailsScreen extends ConsumerWidget {
       }
       return null;
     }
+
     final clientUser = userById(task?.source?.client?.id);
     final techUser = userById(task?.source?.technician?.id);
     final client = hasCompany
@@ -187,12 +188,26 @@ class TaskDetailsScreen extends ConsumerWidget {
             task.serviceStatus == ServiceStatus.closed ||
             task.serviceStatus == ServiceStatus.completed)
         : stat.toLowerCase() == 'closed';
-    final canEdit = taskMenuFor(role).contains(TaskMenuItem.edit) &&
-        (kIsWeb || !isClosed);
+    final canEdit =
+        taskMenuFor(role).contains(TaskMenuItem.edit) && (kIsWeb || !isClosed);
 
     final editButton = canEdit
-        ? _buildBottomButtons(context, ref, task, title, loc, stat, company,
-            client, mob, tech, techMob, created, sNo, desc,)
+        ? _buildBottomButtons(
+            context,
+            ref,
+            task,
+            title,
+            loc,
+            stat,
+            company,
+            client,
+            mob,
+            tech,
+            techMob,
+            created,
+            sNo,
+            desc,
+          )
         : null;
 
     final details = Column(
@@ -239,7 +254,8 @@ class TaskDetailsScreen extends ConsumerWidget {
         ),
         const SizedBox(height: kIsWeb ? 14 : 20),
         if (individual)
-          _buildContactCard(context, task!, resolvedTechMob, acceptedBy, technicianLabel: technicianLabel)
+          _buildContactCard(context, task!, resolvedTechMob, acceptedBy,
+              technicianLabel: technicianLabel)
         else
           _buildCompanyCard(
             company,
@@ -248,7 +264,8 @@ class TaskDetailsScreen extends ConsumerWidget {
             techMobile: resolvedTechMob,
             acceptedBy: acceptedBy,
             technicianLabel: technicianLabel,
-            raisedBy: raisedByName.trim().isNotEmpty ? raisedByName.trim() : null,
+            raisedBy:
+                raisedByName.trim().isNotEmpty ? raisedByName.trim() : null,
             imageUrl: mediaUrl(task?.source?.company?.imageUrl),
           ),
         const SizedBox(height: kIsWeb ? 14 : 20),
@@ -263,6 +280,8 @@ class TaskDetailsScreen extends ConsumerWidget {
           task?.source?.equipment?.serviceType?.name,
           equipmentImageUrl: task?.source?.equipment?.imageUrl,
           priority: task?.priority.label,
+          rating: task?.rating,
+          feedback: task?.feedback,
         ),
         if (task != null && actions.isNotEmpty) ...[
           const SizedBox(height: kIsWeb ? 14 : 20),
@@ -327,7 +346,8 @@ class TaskDetailsScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      backgroundColor: kIsWeb ? const Color(0xFFF3F7F3) : const Color(0xFFF5F8F5),
+      backgroundColor:
+          kIsWeb ? const Color(0xFFF3F7F3) : const Color(0xFFF5F8F5),
       body: kIsWeb
           ? SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
@@ -387,7 +407,8 @@ class TaskDetailsScreen extends ConsumerWidget {
           if (!kIsWeb)
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 child: Row(
                   children: [
                     Material(
@@ -438,12 +459,15 @@ class TaskDetailsScreen extends ConsumerWidget {
     final originalImages = hasMainImage ? <String>[mainImage] : <String>[];
     // Prefer explicit screenshot/out_images from backend; fallback to attachments
     // excluding the original main image (merged upload path).
-    final explicitScreens = task.screenshotUrls
-        .where((u) {
-          final s = u.trim();
-          return s.isNotEmpty && (s.startsWith('http://') || s.startsWith('https://') || s.startsWith('uploads/') || s.startsWith('/uploads/') || s.contains('/'));
-        })
-        .toList();
+    final explicitScreens = task.screenshotUrls.where((url) {
+      final value = url.trim();
+      return value.isNotEmpty &&
+          (value.startsWith('http://') ||
+              value.startsWith('https://') ||
+              value.startsWith('uploads/') ||
+              value.startsWith('/uploads/') ||
+              value.contains('/'));
+    }).toList();
     final screenshots = explicitScreens.isNotEmpty
         ? explicitScreens
         : all.where((u) => u != mainImage).toList();
@@ -472,7 +496,10 @@ class TaskDetailsScreen extends ConsumerWidget {
                 height: 100,
                 color: const Color(0xFFE4ECE5),
                 alignment: Alignment.center,
-                child: const Icon(Icons.broken_image_outlined, color: Color(0xFF9A9A9A)),
+                child: const Icon(
+                  Icons.broken_image_outlined,
+                  color: Color(0xFF9A9A9A),
+                ),
               ),
             ),
           ),
@@ -519,7 +546,8 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
-  void _openTaskImages(BuildContext context, List<String> images, {int initial = 0}) {
+  void _openTaskImages(BuildContext context, List<String> images,
+      {int initial = 0}) {
     showDialog<void>(
       context: context,
       barrierColor: Colors.black87,
@@ -541,7 +569,9 @@ class TaskDetailsScreen extends ConsumerWidget {
             width: 6,
             height: 6,
             decoration: const BoxDecoration(
-                color: Color(0xFF125420), shape: BoxShape.circle,),
+              color: Color(0xFF125420),
+              shape: BoxShape.circle,
+            ),
           ),
           const SizedBox(width: 6),
           Text(
@@ -558,8 +588,16 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildCompanyCard(String company, String client, String mobile,
-      {String? imageUrl, String techMobile = '', String? acceptedBy, String technicianLabel = 'Accepted By', String? raisedBy,}) {
+  Widget _buildCompanyCard(
+    String company,
+    String client,
+    String mobile, {
+    String? imageUrl,
+    String techMobile = '',
+    String? acceptedBy,
+    String technicianLabel = 'Accepted By',
+    String? raisedBy,
+  }) {
     if (!kIsWeb) {
       final raisedByValue =
           (raisedBy != null && raisedBy.isNotEmpty) ? raisedBy : client;
@@ -669,8 +707,8 @@ class TaskDetailsScreen extends ConsumerWidget {
                 ? Image.network(
                     imageUrl,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) =>
-                        const Icon(Icons.business, color: _greenTitle, size: 26),
+                    errorBuilder: (_, __, ___) => const Icon(Icons.business,
+                        color: _greenTitle, size: 26),
                   )
                 : const Icon(Icons.business, color: _greenTitle, size: 26),
           ),
@@ -709,7 +747,12 @@ class TaskDetailsScreen extends ConsumerWidget {
   /// Individual tickets: the person, a tap-to-copy mobile number and the
   /// address, in place of the company / equipment details.
   Widget _buildContactCard(
-      BuildContext context, TaskItem task, String techMobile, String? acceptedBy, {String technicianLabel = 'Accepted By',}) {
+    BuildContext context,
+    TaskItem task,
+    String techMobile,
+    String? acceptedBy, {
+    String technicianLabel = 'Accepted By',
+  }) {
     final phone = task.contactPhone;
     if (!kIsWeb) {
       final raisedByValue = (task.raisedByName ?? '').trim().isNotEmpty
@@ -801,8 +844,7 @@ class TaskDetailsScreen extends ConsumerWidget {
                             child: InkWell(
                               borderRadius: BorderRadius.circular(8),
                               onTap: () async {
-                                final messenger =
-                                    ScaffoldMessenger.of(context);
+                                final messenger = ScaffoldMessenger.of(context);
                                 await Clipboard.setData(
                                   ClipboardData(text: phone),
                                 );
@@ -921,9 +963,11 @@ class TaskDetailsScreen extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Flexible(
-                              child: _infoField('Mobile', phone, link: true),),
+                            child: _infoField('Mobile', phone, link: true),
+                          ),
                           const SizedBox(width: 6),
-                          const Icon(Icons.copy_rounded, size: 16, color: _green),
+                          const Icon(Icons.copy_rounded,
+                              size: 16, color: _green),
                         ],
                       ),
                     ),
@@ -1053,7 +1097,8 @@ class TaskDetailsScreen extends ConsumerWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: const Color(0xFFE2E8E3)),
         boxShadow: const [
-          BoxShadow(color: Color(0x0F000000), blurRadius: 12, offset: Offset(0, 4)),
+          BoxShadow(
+              color: Color(0x0F000000), blurRadius: 12, offset: Offset(0, 4)),
         ],
       ),
       child: Column(
@@ -1068,7 +1113,8 @@ class TaskDetailsScreen extends ConsumerWidget {
                   color: const Color(0xFFD32F2F).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.delete_outline, color: Color(0xFFD32F2F), size: 22),
+                child: const Icon(Icons.delete_outline,
+                    color: Color(0xFFD32F2F), size: 22),
               ),
               const SizedBox(width: 12),
               const Expanded(
@@ -1087,8 +1133,11 @@ class TaskDetailsScreen extends ConsumerWidget {
           const SizedBox(height: 16),
           row('Deleted By', deletedBy),
           row('Deleted Date & Time', fmt(deletedAt)),
-          row('Deletion Reason',
-              (reason == null || reason.trim().isEmpty) ? 'Not Available' : reason),
+          row(
+              'Deletion Reason',
+              (reason == null || reason.trim().isEmpty)
+                  ? 'Not Available'
+                  : reason),
         ],
       ),
     );
@@ -1105,6 +1154,8 @@ class TaskDetailsScreen extends ConsumerWidget {
     String? serviceType, {
     String? equipmentImageUrl,
     String? priority,
+    int? rating,
+    String? feedback,
   }) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
@@ -1229,6 +1280,20 @@ class TaskDetailsScreen extends ConsumerWidget {
                             description.isEmpty ? '-' : description,
                           ),
                         ),
+                        if (rating != null) ...[
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _ratingField(rating),
+                          ),
+                        ],
+                        if (feedback != null && feedback.trim().isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Feedback', feedback.trim()),
+                          ),
+                        ],
                         const SizedBox(height: kIsWeb ? 14 : 20),
                       ],
                     ),
@@ -1371,6 +1436,14 @@ class TaskDetailsScreen extends ConsumerWidget {
                           ],
                         ),
                       ),
+                      if (rating != null) ...[
+                        const SizedBox(height: 10),
+                        _ratingField(rating),
+                      ],
+                      if (feedback != null && feedback.trim().isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        _mobileDetailRow('Feedback', feedback.trim()),
+                      ],
                       const SizedBox(height: 14),
                     ],
                   ),
@@ -1553,6 +1626,43 @@ class TaskDetailsScreen extends ConsumerWidget {
       ],
     );
     return kIsWeb ? Text.rich(span) : RichText(text: span);
+  }
+
+  Widget _ratingField(int rating) {
+    final safeRating = rating.clamp(0, 5);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Rating : ',
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.45,
+            color: Colors.black.withValues(alpha: 0.4),
+          ),
+        ),
+        for (var i = 1; i <= 5; i++)
+          Icon(
+            i <= safeRating ? Icons.star_rounded : Icons.star_outline_rounded,
+            size: 18,
+            color: i <= safeRating
+                ? const Color(0xFFF9A825)
+                : Colors.grey.shade400,
+          ),
+        const SizedBox(width: 6),
+        Text(
+          '$safeRating / 5',
+          style: const TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _webEditButton(
