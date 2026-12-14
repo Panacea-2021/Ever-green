@@ -97,6 +97,26 @@ void main() {
       expect(body['end_date'], '2026-12-31');
     });
 
+    test('website create omits empty optional fields', () {
+      final body = CompanyInput(
+        name: 'Acme',
+        branchName: '',
+        gstNumber: '36AAAAA0000A1Z5',
+        address: 'Hyderabad',
+        sendCredentials: false,
+      ).toBody(omitEmptyOptionals: true);
+      expect(body['company_name'], 'Acme');
+      expect(body['gst_number'], '36AAAAA0000A1Z5');
+      expect(body['company_location'], 'Hyderabad');
+      expect(body.containsKey('branch_name'), isFalse);
+      expect(body.containsKey('company_email'), isFalse);
+      expect(body.containsKey('service_type'), isFalse);
+      expect(body.containsKey('amc_type'), isFalse);
+      expect(body.containsKey('start_date'), isFalse);
+      expect(body.containsKey('name'), isFalse);
+      expect(body['send_credentials'], isFalse);
+    });
+
     test('Non-AMC body never carries type or dates', () {
       final body = CompanyInput(
         name: 'A',

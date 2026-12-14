@@ -13,6 +13,7 @@ import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import '../../../audit/data/audit_logger.dart';
 import '../../../audit/domain/models/audit_log_entry.dart';
 import '../../data/amc_provider.dart';
@@ -88,6 +89,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   void _setClassification(String value) {
     setState(() {
+      _serviceTypeSelected = true;
       switch (value) {
         case 'NC-AMC':
           _serviceType = CompanyServiceType.amc;
@@ -133,6 +135,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   void _setAmcCategory(String? value) {
     if (value != AmcType.ncAmc.label && value != AmcType.cAmc.label) return;
     setState(() {
+      _serviceTypeSelected = true;
       _serviceType = CompanyServiceType.amc;
       _amcType = value == AmcType.ncAmc.label ? AmcType.ncAmc : AmcType.cAmc;
     });
@@ -509,7 +512,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final gst = _gstController.text.trim().toUpperCase();
     final email = _companyEmailController.text.trim();
     if (name.isEmpty) return 'Please enter company name';
-    if (branch.isEmpty) return 'Please enter branch name';
+    // Website Create Company treats branch as optional. Mobile and Edit
+    // Company still require it.
+    if (!(kIsWeb && !widget.isEdit) && branch.isEmpty) {
+      return 'Please enter branch name';
+    }
     if (email.isNotEmpty &&
         !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
       return 'Please enter a valid company email';
@@ -517,7 +524,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
       return 'Please enter a valid GST number';
     }
-    if (_serviceType == null) return 'Please select AMC / Non-AMC / Regular';
+    if (!(kIsWeb && !widget.isEdit) && _serviceType == null) {
+      return 'Please select AMC / Non-AMC / Regular';
+    }
     if (_isAmc &&
         _startDate != null &&
         _endDate != null &&
@@ -568,34 +577,40 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final address = _addressController.text.trim();
 
     if (name.isEmpty) errors['companyName'] = 'Please fill Company Name';
-    if (branch.isEmpty) errors['branchName'] = 'Please fill Branch Name';
-    if (companyEmail.isEmpty) {
-      errors['companyEmail'] = 'Please enter Company Email';
-    } else if (!emailRegex.hasMatch(companyEmail)) {
-      errors['companyEmail'] = 'Please enter a valid Company Email';
-    }
-    if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
+    if (!widget.isEdit && gst.isEmpty) {
+      errors['gst'] = 'Please fill GST Number';
+    } else if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
       errors['gst'] = 'Please enter a valid GST Number';
     }
     if (address.isEmpty) errors['address'] = 'Please fill Company Address';
-    if (_serviceType == null) {
-      errors['serviceType'] = 'Please select AMC / Non-AMC / Regular';
+    if (companyEmail.isNotEmpty && !emailRegex.hasMatch(companyEmail)) {
+      errors['companyEmail'] = 'Please enter a valid Company Email';
     }
-    if (_isAmc) {
-      if (_amcType == null) {
-        errors['amcCategory'] = 'Please select AMC Category';
-      }
-      if (_startDate == null) {
-        errors['startDate'] = 'Please select Start Date';
-      }
-      if (_endDate == null) {
-        errors['endDate'] = 'Please select End Date';
-      } else if (_startDate != null && _endDate!.isBefore(_startDate!)) {
-        errors['endDate'] = 'End Date must be after Start Date';
-      }
+    if (_startDate != null &&
+        _endDate != null &&
+        _endDate!.isBefore(_startDate!)) {
+      errors['endDate'] = 'End Date must be after Start Date';
     }
-    if (!widget.isEdit && _selectedImage == null) {
-      errors['companyImage'] = 'Please upload Company Image';
+
+    if (widget.isEdit) {
+      if (branch.isEmpty) errors['branchName'] = 'Please fill Branch Name';
+      if (companyEmail.isEmpty) {
+        errors['companyEmail'] = 'Please enter Company Email';
+      }
+      if (_serviceType == null) {
+        errors['serviceType'] = 'Please select AMC / Non-AMC / Regular';
+      }
+      if (_isAmc) {
+        if (_amcType == null) {
+          errors['amcCategory'] = 'Please select AMC Category';
+        }
+        if (_startDate == null) {
+          errors['startDate'] = 'Please select Start Date';
+        }
+        if (_endDate == null && !errors.containsKey('endDate')) {
+          errors['endDate'] = 'Please select End Date';
+        }
+      }
     }
 
     if (!widget.isEdit) {
@@ -603,21 +618,28 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       final mgrMobile = _mobileController.text.trim();
       final mgrEmail = _emailController.text.trim();
       final mgrPassword = _passwordController.text.trim();
-      if (mgrName.isEmpty) errors['managerName'] = 'Please fill Name';
-      if (mgrMobile.isEmpty) {
-        errors['managerMobile'] = 'Please fill Mobile Number';
-      } else if (!_mobilePattern.hasMatch(mgrMobile)) {
+      // A generated password is filled in before the user types anything.
+      // It must not turn the optional manager section into a required one.
+      final anyManager = mgrName.isNotEmpty ||
+          mgrMobile.isNotEmpty ||
+          mgrEmail.isNotEmpty;
+      if (anyManager && mgrName.isEmpty) {
+        errors['managerName'] = 'Please fill Name';
+      }
+      if (mgrMobile.isNotEmpty && !_mobilePattern.hasMatch(mgrMobile)) {
         errors['managerMobile'] = 'Please enter a valid Mobile Number';
+      } else if (anyManager && mgrMobile.isEmpty) {
+        errors['managerMobile'] = 'Please fill Mobile Number';
       }
-      if (mgrEmail.isEmpty) {
-        errors['managerEmail'] = 'Please enter Email';
-      } else if (!emailRegex.hasMatch(mgrEmail)) {
+      if (mgrEmail.isNotEmpty && !emailRegex.hasMatch(mgrEmail)) {
         errors['managerEmail'] = 'Please enter a valid Email';
+      } else if (anyManager && mgrEmail.isEmpty) {
+        errors['managerEmail'] = 'Please enter Email';
       }
-      if (mgrPassword.isEmpty) {
-        errors['managerPassword'] = 'Please enter Password';
-      } else if (mgrPassword.length > 20) {
+      if (mgrPassword.isNotEmpty && mgrPassword.length > 20) {
         errors['managerPassword'] = 'Password must be at most 20 characters';
+      } else if (anyManager && mgrPassword.isEmpty) {
+        errors['managerPassword'] = 'Please enter Password';
       }
     }
 
@@ -705,28 +727,44 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         logo = await repo.uploadLogo(_selectedImage!);
       }
 
+      final webCreate = kIsWeb && original == null;
+      // The website create form shows AMC as a placeholder until the user
+      // picks a type. Don't send that placeholder as a real service type.
+      final CompanyServiceType? service = webCreate && !_serviceTypeSelected
+          ? null
+          : _serviceType;
+      final bothDates = _startDate != null && _endDate != null;
       final input = CompanyInput(
         name: company,
         branchName: branch,
         email: _companyEmailController.text,
         gstNumber: _gstController.text,
         address: _addressController.text,
-        serviceType: _serviceType!,
-        amcType: _isAmc ? _amcType : null,
-        startDate: _isAmc ? _startDate : null,
-        endDate: _isAmc ? _endDate : null,
+        serviceType: service,
+        amcType: (webCreate ? service == CompanyServiceType.amc : _isAmc)
+            ? _amcType
+            : null,
+        startDate: webCreate
+            ? (service == CompanyServiceType.amc && bothDates
+                ? _startDate
+                : null)
+            : (_isAmc ? _startDate : null),
+        endDate: webCreate
+            ? (service == CompanyServiceType.amc && bothDates ? _endDate : null)
+            : (_isAmc ? _endDate : null),
         logo: logo,
         adminName: changed(_nameController.text, original?.poc?.name),
         adminPhone: changed(_mobileController.text, original?.poc?.phone),
         adminEmail: changed(_emailController.text, original?.pocEmail),
         adminPassword:
             widget.isEdit || _hasAdminDetails ? _passwordController.text : '',
-        sendCredentials: _sendCredentials,
+        sendCredentials:
+            webCreate && !_hasAdminDetails ? false : _sendCredentials,
       );
 
       final saved = original != null
           ? await repo.updateCompany(original.id, input)
-          : await repo.createCompany(input);
+          : await repo.createCompany(input, omitEmptyOptionals: webCreate);
       final emailFailed = _offersCredentialsEmail &&
           _hasAdminDetails &&
           _sendCredentials &&
@@ -743,41 +781,53 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
       final successMsg = (original != null
               ? 'Company updated successfully!'
-              : 'Company created successfully!') +
+              : 'Company created successfully.') +
           (emailFailed
               ? ' The login email to the company manager could not be sent.'
               : '');
       if (!mounted) return;
+      if (kIsWeb && original == null) {
+        // Company's List shows the toast after this page is gone. A toast
+        // fired here is cleared with the route, which is why none appeared.
+        if (context.canPop()) {
+          context.pop('created');
+        } else {
+          showWebSuccessToast(context, 'Company created successfully.');
+          context.go(Routes.amcs);
+        }
+        return;
+      }
       await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            original != null ? 'Company updated' : 'Company created',
-            style: const TextStyle(
-              fontFamily: 'Montserrat',
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          content: Text(
-            successMsg,
-            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text(
-                'OK',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF106220),
-                ),
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text(
+              original != null ? 'Company updated' : 'Company created',
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
-        ),
-      );
+            content: Text(
+              successMsg,
+              style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text(
+                  'OK',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF106220),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
       if (mounted) {
         try {
           if (context.canPop()) {
@@ -1078,6 +1128,18 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final showBulkUpload = !widget.isEdit &&
         Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
     setHeaderActions([
+      if (!widget.isEdit)
+        WebHeaderAction(
+          label: 'Add',
+          icon: Icons.add,
+          isPrimary: true,
+          onPressed: () async {
+            final result = await context.push<String>(Routes.createAmc);
+            if (result == 'created' && mounted) {
+              showWebSuccessToast(context, 'Company created successfully.');
+            }
+          },
+        ),
       if (showBulkUpload)
         WebHeaderAction(
           label: 'Bulk Upload',
@@ -1334,7 +1396,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'branchName',
           _webField(
             controller: _branchNameController,
-            hint: 'Enter Branch Name *',
+            hint: widget.isEdit ? 'Enter Branch Name *' : 'Enter Branch Name',
             icon: Icons.account_tree_outlined,
           ),
         ),
@@ -1345,7 +1407,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'companyEmail',
           _webField(
             controller: _companyEmailController,
-            hint: 'Company Email *',
+            hint: widget.isEdit ? 'Company Email *' : 'Company Email',
             icon: Icons.mail_outline,
             keyboardType: TextInputType.emailAddress,
           ),
@@ -1354,7 +1416,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'gst',
           _webField(
             controller: _gstController,
-            hint: 'GST Number (optional)',
+            hint: widget.isEdit ? 'GST Number (optional)' : 'GST Number *',
             icon: Icons.receipt_long_outlined,
             capitalization: TextCapitalization.characters,
           ),
@@ -1384,7 +1446,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           _withWebError(
             'startDate',
             _webDate(
-              hint: 'Start Date *',
+              hint: widget.isEdit ? 'Start Date *' : 'Start Date',
               value: _formatDate(_startDate),
               onTap: () => _selectDate(context, true),
             ),
@@ -1392,7 +1454,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           _withWebError(
             'endDate',
             _webDate(
-              hint: 'End Date *',
+              hint: widget.isEdit ? 'End Date *' : 'End Date',
               value: _formatDate(_endDate),
               onTap: () => _selectDate(context, false),
             ),
@@ -1411,7 +1473,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerName',
           _webField(
             controller: _nameController,
-            hint: 'Name *',
+            hint: widget.isEdit ? 'Name *' : 'Name',
             icon: Icons.person_outline,
           ),
         ),
@@ -1419,7 +1481,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerMobile',
           _webField(
             controller: _mobileController,
-            hint: 'Mobile Number *',
+            hint: widget.isEdit ? 'Mobile Number *' : 'Mobile Number',
             icon: Icons.phone_outlined,
             keyboardType: TextInputType.phone,
           ),
@@ -1431,7 +1493,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerEmail',
           _webField(
             controller: _emailController,
-            hint: 'Email *',
+            hint: widget.isEdit ? 'Email *' : 'Email',
             icon: Icons.alternate_email,
             keyboardType: TextInputType.emailAddress,
           ),
@@ -1444,7 +1506,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               'managerPassword',
               _webField(
                 controller: _passwordController,
-                hint: 'Password *',
+                hint: widget.isEdit ? 'Password *' : 'Password',
                 icon: Icons.lock_outline,
                 isPassword: true,
               ),

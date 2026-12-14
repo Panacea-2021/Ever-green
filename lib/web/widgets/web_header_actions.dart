@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 /// Model for a single header action button.
 class WebHeaderAction {
@@ -74,6 +75,18 @@ mixin WebHeaderActionsMixin<T extends ConsumerStatefulWidget>
       if (!mounted) return;
       final route = ModalRoute.of(context);
       if (route != null && !route.isCurrent) return;
+      // A page kept alive under a pushed route (Company's List under Create
+      // Company) is still "current" on the shell navigator. It must not
+      // replace the visible page's header buttons.
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        final config = router.routerDelegate.currentConfiguration;
+        if (config.isNotEmpty) {
+          final top = config.last.matchedLocation;
+          final here = GoRouterState.of(context).matchedLocation;
+          if (here != top && !top.startsWith('$here/')) return;
+        }
+      }
       final notifier = ref.read(webHeaderActionsProvider);
       _cachedNotifier = notifier;
       notifier.setActions(actions, pageKey: _pageKey);

@@ -637,6 +637,43 @@ class _WebRestoringSession extends StatelessWidget {
   }
 }
 
+/// Company id for the open Create/Edit Company page.
+///
+/// The address bar is the source of truth. GoRouter's [RouteMatchList.uri]
+/// stays on the page underneath a `push`, so it has no `companyId` while the
+/// browser URL is `/#/create-amc?companyId=46`.
+String _companyIdOnCreatePage(GoRouter router) {
+  final fromBrowser = _companyIdInUri(Uri.base);
+  if (fromBrowser.isNotEmpty) return fromBrowser;
+  final fromRouter = _companyIdInUri(router.routeInformationProvider.value.uri);
+  if (fromRouter.isNotEmpty) return fromRouter;
+  return _companyIdInMatches(router.routerDelegate.currentConfiguration.matches);
+}
+
+String _companyIdInUri(Uri uri) {
+  final direct = uri.queryParameters['companyId'] ?? '';
+  if (direct.isNotEmpty) return direct;
+  final fragment = uri.fragment;
+  if (fragment.isEmpty) return '';
+  final parsed = Uri.parse(fragment.startsWith('/') ? fragment : '/$fragment');
+  return parsed.queryParameters['companyId'] ?? '';
+}
+
+String _companyIdInMatches(List<RouteMatchBase> matches) {
+  for (final match in matches) {
+    if (match is ImperativeRouteMatch) {
+      final id = match.matches.uri.queryParameters['companyId'] ?? '';
+      if (id.isNotEmpty) return id;
+      final nested = _companyIdInMatches(match.matches.matches);
+      if (nested.isNotEmpty) return nested;
+    } else if (match is ShellRouteMatch) {
+      final nested = _companyIdInMatches(match.matches);
+      if (nested.isNotEmpty) return nested;
+    }
+  }
+  return '';
+}
+
 /// Slim white title bar shown below the side nav on non-full-bleed pages.
 /// Shows page title, and on the Dashboard, also shows notification bell and
 /// user avatar. Also displays page-specific action buttons from the
@@ -670,10 +707,7 @@ class _WebTopBar extends ConsumerWidget {
         location.startsWith('${Routes.addUser}/');
     final isEditCompany = (location == Routes.createAmc ||
             location.startsWith('${Routes.createAmc}/')) &&
-        (router.routerDelegate.currentConfiguration.uri
-                    .queryParameters['companyId'] ??
-                '')
-            .isNotEmpty;
+        _companyIdOnCreatePage(router).isNotEmpty;
     final headerActions = (onAddUser || isEditCompany)
         ? const <WebHeaderAction>[]
         : ref.watch(webHeaderActionsProvider).actions;

@@ -43,7 +43,7 @@ class CompanyInput {
   final String email;
   final String gstNumber;
   final String address;
-  final CompanyServiceType serviceType;
+  final CompanyServiceType? serviceType;
   final AmcType? amcType;
   final DateTime? startDate;
   final DateTime? endDate;
@@ -62,7 +62,7 @@ class CompanyInput {
   const CompanyInput({
     required this.name,
     required this.branchName,
-    required this.serviceType,
+    this.serviceType,
     this.email = '',
     this.gstNumber = '',
     this.address = '',
@@ -79,15 +79,16 @@ class CompanyInput {
 
   bool get isAmc => serviceType == CompanyServiceType.amc;
 
-  Map<String, dynamic> toBody() {
+  Map<String, dynamic> toBody({bool omitEmptyOptionals = false}) {
     String? opt(String v) => v.trim().isEmpty ? null : v.trim();
+    final branch = branchName.trim();
     return {
       'company_name': name.trim(),
-      'branch_name': branchName.trim(),
+      if (!omitEmptyOptionals || branch.isNotEmpty) 'branch_name': branch,
       if (opt(email) != null) 'company_email': opt(email),
       if (opt(gstNumber) != null) 'gst_number': gstNumber.trim().toUpperCase(),
       if (opt(address) != null) 'company_location': opt(address),
-      'service_type': serviceType.key,
+      if (serviceType != null) 'service_type': serviceType!.key,
       if (isAmc && amcType != null) 'amc_type': amcType!.key,
       if (isAmc && startDate != null) 'start_date': apiDate(startDate!),
       if (isAmc && endDate != null) 'end_date': apiDate(endDate!),
@@ -156,10 +157,14 @@ class AmcRepository {
   /// `emailSent` is whether the backend emailed a new client admin their
   /// login details.
   Future<({Company? company, bool emailSent})> createCompany(
-    CompanyInput input,
-  ) async {
+    CompanyInput input, {
+    bool omitEmptyOptionals = false,
+  }) async {
     final body = unwrap(
-      await _repo.api.post<dynamic>('user/createCompany', data: input.toBody()),
+      await _repo.api.post<dynamic>(
+        'user/createCompany',
+        data: input.toBody(omitEmptyOptionals: omitEmptyOptionals),
+      ),
     );
     return (
       company: _company(body),
