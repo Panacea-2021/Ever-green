@@ -22,7 +22,10 @@ import '../../../../features/users/data/user_provider.dart';
 import '../../data/users_repository.dart';
 
 class AddUserScreen extends ConsumerStatefulWidget {
-  const AddUserScreen({super.key});
+  const AddUserScreen({super.key, @visibleForTesting this.isWebOverride});
+
+  /// Test-only override to exercise the Web layout and Web-only rules on VM.
+  final bool? isWebOverride;
 
   @override
   ConsumerState<AddUserScreen> createState() => _AddUserScreenState();
@@ -56,6 +59,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   final TextEditingController _accessTypeController = TextEditingController();
 
   static const Color _green = Color(0xFF106220);
+
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
 
   Timer? _pollTimer;
 
@@ -105,9 +110,55 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     });
   }
 
+  bool _isSingleManagerActor(UserRole actor) =>
+      actor == UserRole.superAdmin || actor == UserRole.manager;
+
+  String _companyManagerConflictMessage(String managerName) =>
+      'This company already has a Company Manager ($managerName). Only one Company Manager is allowed per company.';
+
+  String? _existingManagerForCompany(Company company) {
+    final usersAsync = ref.read(usersListProvider);
+    return existingCompanyManagerName(
+      company: company,
+      users: usersAsync.valueOrNull ?? const <User>[],
+      usersLoaded: usersAsync.hasValue,
+    );
+  }
+
+  String? _existingManagerForCompanyId(int companyId) {
+    final companies =
+        ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    Company? target;
+    for (final c in companies) {
+      if (c.id == companyId) {
+        target = c;
+        break;
+      }
+    }
+    return _existingManagerForCompany(
+      target ?? Company(id: companyId, name: _companyController.text.trim()),
+    );
+  }
+
   /// Keeps both the display name and the backend company id in the form state
   /// so the selection survives further edits and is sent on save.
   void _selectCompany(Company company) {
+    if (_isWeb &&
+        _selectedRole == UserRole.clientAdmin &&
+        _isSingleManagerActor(ref.read(currentUserRoleProvider))) {
+      final existingManager = _existingManagerForCompany(company);
+      if (existingManager != null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(_companyManagerConflictMessage(existingManager)),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        return;
+      }
+    }
     FocusScope.of(context).unfocus();
     setState(() {
       _selectedCompanyId = company.id;
@@ -141,6 +192,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   /// Selects an Access Type, preserving the existing role-change side effects.
   void _selectAccessType(UserRole value) {
     FocusScope.of(context).unfocus();
+    String? conflictManager;
     setState(() {
       _selectedRole = value;
       _accessTypeController.text = value.label;
@@ -151,8 +203,27 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       if (!value.isClientSide) {
         _selectedCompanyId = null;
         _companyController.clear();
+      } else if (_isWeb &&
+          value == UserRole.clientAdmin &&
+          _isSingleManagerActor(ref.read(currentUserRoleProvider)) &&
+          _selectedCompanyId != null) {
+        conflictManager = _existingManagerForCompanyId(_selectedCompanyId!);
+        if (conflictManager != null) {
+          _selectedCompanyId = null;
+          _companyController.clear();
+        }
       }
     });
+    if (conflictManager != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(_companyManagerConflictMessage(conflictManager!)),
+            backgroundColor: AppColors.error,
+          ),
+        );
+    }
   }
 
   Widget _buildAccessTypeField(UserRole actorRole) {
@@ -178,7 +249,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               GestureDetector(
-                onTap: kIsWeb ? _toggleAccessTypePicker : null,
+                onTap: _isWeb ? _toggleAccessTypePicker : null,
                 behavior: HitTestBehavior.opaque,
                 child: AbsorbPointer(
                   child: TextFormField(
@@ -219,39 +290,42 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                   ),
                 ),
               ),
-              if (kIsWeb && _accessTypePickerOpen) ...[
+              if (_isWeb && _accessTypePickerOpen) ...[
                 const Divider(height: 1, color: Color(0xFFE6EDE7)),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 240),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    itemCount: options.length,
-                    itemBuilder: (context, index) {
-                      final role = options[index];
-                      final isSelected = role == _selectedRole;
-                      return ListTile(
-                        dense: true,
-                        selected: isSelected,
-                        selectedTileColor: _green.withValues(alpha: 0.06),
-                        title: Text(
-                          role.label,
-                          style: const TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemCount: options.length,
+                      itemBuilder: (context, index) {
+                        final role = options[index];
+                        final isSelected = role == _selectedRole;
+                        return ListTile(
+                          dense: true,
+                          selected: isSelected,
+                          selectedTileColor: _green.withValues(alpha: 0.06),
+                          title: Text(
+                            role.label,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
-                        trailing: isSelected
-                            ? const Icon(
-                                Icons.check_circle,
-                                color: _green,
-                                size: 18,
-                              )
-                            : null,
-                        onTap: () => _selectAccessType(role),
-                      );
-                    },
+                          trailing: isSelected
+                              ? const Icon(
+                                  Icons.check_circle,
+                                  color: _green,
+                                  size: 18,
+                                )
+                              : null,
+                          onTap: () => _selectAccessType(role),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -391,6 +465,48 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         ),
       );
       return;
+    }
+
+    if (_isWeb &&
+        role == UserRole.clientAdmin &&
+        _isSingleManagerActor(actor) &&
+        _selectedCompanyId != null) {
+      final usersAsync = ref.read(usersListProvider);
+      var users = usersAsync.valueOrNull ?? const <User>[];
+      var usersLoaded = usersAsync.hasValue;
+      if (!usersLoaded) {
+        try {
+          users = await ref.read(usersListProvider.future);
+          usersLoaded = true;
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      final companies =
+          ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+      Company? selectedCompany;
+      for (final c in companies) {
+        if (c.id == _selectedCompanyId) {
+          selectedCompany = c;
+          break;
+        }
+      }
+      final existingManager = existingCompanyManagerName(
+        company: selectedCompany ??
+            Company(id: _selectedCompanyId!, name: _companyController.text.trim()),
+        users: users,
+        usersLoaded: usersLoaded,
+      );
+      if (existingManager != null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(_companyManagerConflictMessage(existingManager)),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        return;
+      }
     }
 
     final isClientAdminPocCreate =
@@ -549,7 +665,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) return _buildWebScaffold();
+    if (_isWeb) return _buildWebScaffold();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F6),
@@ -628,6 +744,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final user = ref.watch(currentUserProvider);
     final companies =
         ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    if (_isWeb && _isSingleManagerActor(actorRole)) {
+      ref.watch(usersListProvider);
+    }
     if (actorRole == UserRole.clientAdmin) {
       _applyClientAdminDefaults(user: user, companies: companies);
     }
@@ -1404,6 +1523,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final user = ref.watch(currentUserProvider);
     final companies =
         ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    if (_isWeb && _isSingleManagerActor(actorRole)) {
+      ref.watch(usersListProvider);
+    }
     if (actorRole == UserRole.clientAdmin) {
       _applyClientAdminDefaults(user: user, companies: companies);
     }
@@ -1601,7 +1723,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                           ],
                         ),
                         const SizedBox(height: 6),
-                        if (kIsWeb)
+                        if (_isWeb)
                           _buildTextField(
                             controller: _passwordController,
                             hintText: 'Password',
@@ -1707,6 +1829,14 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final companiesAsync = ref.watch(repo.companiesProvider);
     final companies = [...companiesAsync.valueOrNull ?? const <Company>[]]
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
+    final actorRole = ref.watch(currentUserRoleProvider);
+    final enforceSingleManager = _isWeb &&
+        _selectedRole == UserRole.clientAdmin &&
+        _isSingleManagerActor(actorRole);
+    final usersAsync =
+        enforceSingleManager ? ref.watch(usersListProvider) : null;
+    final users = usersAsync?.valueOrNull ?? const <User>[];
+    final usersLoaded = usersAsync?.hasValue ?? false;
     final isTech = _selectedRole?.isTechnicianLevel == true;
 
     return Column(
@@ -1727,10 +1857,10 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               GestureDetector(
-                onTap: (kIsWeb && !_amcPickerOpen) ? _toggleAmcPicker : null,
+                onTap: (_isWeb && !_amcPickerOpen) ? _toggleAmcPicker : null,
                 behavior: HitTestBehavior.opaque,
                 child: AbsorbPointer(
-                  absorbing: !kIsWeb || !_amcPickerOpen,
+                  absorbing: !_isWeb || !_amcPickerOpen,
                   child: TextFormField(
                     controller: _amcPickerOpen
                         ? _amcSearchController
@@ -1739,9 +1869,22 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     onChanged: _amcPickerOpen
                         ? (v) => setState(() => _amcQuery = v)
                         : null,
-                    validator: (v) => _needsCompany && _selectedCompanyId == null
-                        ? 'Please select a company.'
-                        : null,
+                    validator: (v) {
+                      if (_needsCompany && _selectedCompanyId == null) {
+                        return 'Please select a company.';
+                      }
+                      if (enforceSingleManager && _selectedCompanyId != null) {
+                        final existingManager = _existingManagerForCompanyId(
+                          _selectedCompanyId!,
+                        );
+                        if (existingManager != null) {
+                          return _companyManagerConflictMessage(
+                            existingManager,
+                          );
+                        }
+                      }
+                      return null;
+                    },
                     style: const TextStyle(
                       fontFamily: 'Montserrat',
                       fontSize: 14,
@@ -1763,7 +1906,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                       prefixIcon: _amcPickerOpen
                           ? const Icon(Icons.search, color: _green, size: 20)
                           : null,
-                      suffixIcon: kIsWeb
+                      suffixIcon: _isWeb
                           ? (_amcPickerOpen
                               ? IconButton(
                                   tooltip: 'Close search',
@@ -1793,7 +1936,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                   ),
                 ),
               ),
-              if (kIsWeb && _amcPickerOpen) ...[
+              if (_isWeb && _amcPickerOpen) ...[
                 const Divider(height: 1, color: Color(0xFFE6EDE7)),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 300),
@@ -1822,50 +1965,81 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                           ),
                         );
                       }
-                      return ListView.builder(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          final c = filtered[index];
-                          final location = c.location ?? '';
-                          final isSelected = c.id == _selectedCompanyId;
-                          return ListTile(
-                            dense: true,
-                            selected: isSelected,
-                            selectedTileColor:
-                                _green.withValues(alpha: 0.06),
-                            title: Text(
-                              c.displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: 'Montserrat',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
+                      return Material(
+                        type: MaterialType.transparency,
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final c = filtered[index];
+                            final location = c.location ?? '';
+                            final isSelected = c.id == _selectedCompanyId;
+                            final existingManager = enforceSingleManager
+                                ? existingCompanyManagerName(
+                                    company: c,
+                                    users: users,
+                                    usersLoaded: usersLoaded,
+                                  )
+                                : null;
+                            final hasConflict = existingManager != null;
+                            return ListTile(
+                              dense: true,
+                              enabled: !hasConflict,
+                              selected: isSelected && !hasConflict,
+                              selectedTileColor:
+                                  _green.withValues(alpha: 0.06),
+                              title: Text(
+                                c.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: hasConflict ? Colors.grey : null,
+                                ),
                               ),
-                            ),
-                            subtitle: location.isNotEmpty
-                                ? Text(
-                                    location,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontFamily: 'Montserrat',
-                                      fontSize: 12,
-                                    ),
-                                  )
-                                : null,
-                            trailing: isSelected
-                                ? const Icon(
-                                    Icons.check_circle,
-                                    color: _green,
-                                    size: 18,
-                                  )
-                                : null,
-                            onTap: () => _selectCompany(c),
-                          );
-                        },
+                              subtitle: hasConflict
+                                  ? Text(
+                                      'Already has Company Manager: $existingManager',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontFamily: 'Montserrat',
+                                        fontSize: 12,
+                                        color: Color(0xFFC62828),
+                                      ),
+                                    )
+                                  : (location.isNotEmpty
+                                      ? Text(
+                                          location,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontFamily: 'Montserrat',
+                                            fontSize: 12,
+                                          ),
+                                        )
+                                      : null),
+                              trailing: hasConflict
+                                  ? const Icon(
+                                      Icons.block,
+                                      color: Color(0xFFC62828),
+                                      size: 18,
+                                    )
+                                  : (isSelected
+                                      ? const Icon(
+                                          Icons.check_circle,
+                                          color: _green,
+                                          size: 18,
+                                        )
+                                      : null),
+                              onTap:
+                                  hasConflict ? null : () => _selectCompany(c),
+                            );
+                          },
+                        ),
                       );
                     },
                   ),

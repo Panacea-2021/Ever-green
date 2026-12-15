@@ -1559,6 +1559,17 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
       return;
     }
     if (!mounted) return;
+    final usersAsync = ref.read(usersListProvider);
+    final enforceSingleManager = kIsWeb &&
+        (actorRole == UserRole.superAdmin || actorRole == UserRole.manager);
+    final existingManagersByCompany = enforceSingleManager
+        ? existingCompanyManagersByCompany(
+            companies: companies,
+            users: usersAsync.valueOrNull ?? const <User>[],
+            usersLoaded: usersAsync.hasValue,
+            excludeUserId: user.id,
+          )
+        : const <int, String>{};
     final edit = await showDialog<EditUserDialogResult>(
       context: context,
       builder: (dialogContext) => EditUserDialog(
@@ -1570,6 +1581,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         companies: companies,
         initialCompanyIds: selectedCompanies,
         showPassword: viewerIsSuperAdmin,
+        existingManagersByCompany: existingManagersByCompany,
       ),
     );
     if (edit == null || !mounted) return;
