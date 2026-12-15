@@ -329,17 +329,21 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   static const _inactiveCompanyMessage =
       'This company is inactive. Task and Equipment creation is not allowed.';
 
-  /// Fresh company status from the existing companies API. Blocks only a
-  /// create when that record is inactive. Edit and the website keep their
-  /// current checks.
+  Future<List<Company>> _cachedOrFetchCompanies() async {
+    final cached = ref.read(companiesProvider).valueOrNull;
+    if (cached != null) return cached;
+    try {
+      return await ref.read(companiesProvider.future);
+    } catch (_) {
+      return const <Company>[];
+    }
+  }
+
+  /// Company status from [companiesProvider] (using cached data when loaded to
+  /// avoid an extra full-catalog round-trip before every create).
   Future<bool> _mobileCreateBlockedForInactiveCompany() async {
     if (kIsWeb || _isEdit || _companyId == null) return false;
-    List<Company> latest;
-    try {
-      latest = await ref.refresh(companiesProvider.future);
-    } catch (_) {
-      latest = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
-    }
+    final latest = await _cachedOrFetchCompanies();
     if (!mounted) return true;
     for (final company in latest) {
       if (company.id == _companyId) return !company.hasActiveStatus;
@@ -357,23 +361,21 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (_companyName == null) return _snack(l10n?.pleaseSelectCompany ?? 'Please select a company');
     if (_companyId == null) return _snack(l10n?.pleaseSelectBranch ?? 'Please select a branch');
     if (kIsWeb && !_isEdit) {
-      try {
-        final latestCompanies = await ref.refresh(companiesProvider.future);
-        if (!mounted) return;
-        Company? matched;
-        for (final c in latestCompanies) {
-          if (c.id == _companyId) {
-            matched = c;
-            break;
-          }
+      final latestCompanies = await _cachedOrFetchCompanies();
+      if (!mounted) return;
+      Company? matched;
+      for (final c in latestCompanies) {
+        if (c.id == _companyId) {
+          matched = c;
+          break;
         }
-        if (matched != null && !matched.isActive) {
-          _snack(
-            'Cannot create a task for an inactive company. Please select an active company.',
-          );
-          return;
-        }
-      } catch (_) {}
+      }
+      if (matched != null && !matched.isActive) {
+        _snack(
+          'Cannot create a task for an inactive company. Please select an active company.',
+        );
+        return;
+      }
     }
     if (await _mobileCreateBlockedForInactiveCompany()) {
       if (!mounted) return;
