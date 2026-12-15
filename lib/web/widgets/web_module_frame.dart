@@ -316,14 +316,15 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
     // Edit URLs share the create route, so resolve them before the side-nav
     // label lookup that would otherwise return the Create label.
     if (_location == Routes.createAmc &&
-        (widget.router.routerDelegate.currentConfiguration.uri
-                    .queryParameters['companyId'] ??
-                '')
-            .isNotEmpty) {
+        _queryParamOnPage(widget.router, 'companyId').isNotEmpty) {
       return 'Update Company';
     }
     if (_location == '${Routes.addTask}/edit') {
       return 'Update Task';
+    }
+    if (_location == Routes.createIndividualTask &&
+        _queryParamOnPage(widget.router, 'taskId').isNotEmpty) {
+      return 'Update Individual Task';
     }
     final l10n = AppLocalizations.of(context);
     for (final entry in WebSideNav.entriesFor(role, l10n: l10n)) {
@@ -645,37 +646,43 @@ class _WebRestoringSession extends StatelessWidget {
   }
 }
 
-/// Company id for the open Create/Edit Company page.
+/// Reads [key] from the open route's query parameters.
 ///
 /// The address bar is the source of truth. GoRouter's [RouteMatchList.uri]
-/// stays on the page underneath a `push`, so it has no `companyId` while the
-/// browser URL is `/#/create-amc?companyId=46`.
-String _companyIdOnCreatePage(GoRouter router) {
-  final fromBrowser = _companyIdInUri(Uri.base);
+/// stays on the page underneath a `push`, so it has no query parameters while
+/// the browser URL has e.g. `/#/create-amc?companyId=46`.
+String _queryParamOnPage(GoRouter router, String key) {
+  final fromBrowser = _queryParamInUri(Uri.base, key);
   if (fromBrowser.isNotEmpty) return fromBrowser;
-  final fromRouter = _companyIdInUri(router.routeInformationProvider.value.uri);
+  final fromRouter = _queryParamInUri(
+    router.routeInformationProvider.value.uri,
+    key,
+  );
   if (fromRouter.isNotEmpty) return fromRouter;
-  return _companyIdInMatches(router.routerDelegate.currentConfiguration.matches);
+  return _queryParamInMatches(
+    router.routerDelegate.currentConfiguration.matches,
+    key,
+  );
 }
 
-String _companyIdInUri(Uri uri) {
-  final direct = uri.queryParameters['companyId'] ?? '';
+String _queryParamInUri(Uri uri, String key) {
+  final direct = uri.queryParameters[key] ?? '';
   if (direct.isNotEmpty) return direct;
   final fragment = uri.fragment;
   if (fragment.isEmpty) return '';
   final parsed = Uri.parse(fragment.startsWith('/') ? fragment : '/$fragment');
-  return parsed.queryParameters['companyId'] ?? '';
+  return parsed.queryParameters[key] ?? '';
 }
 
-String _companyIdInMatches(List<RouteMatchBase> matches) {
+String _queryParamInMatches(List<RouteMatchBase> matches, String key) {
   for (final match in matches) {
     if (match is ImperativeRouteMatch) {
-      final id = match.matches.uri.queryParameters['companyId'] ?? '';
-      if (id.isNotEmpty) return id;
-      final nested = _companyIdInMatches(match.matches.matches);
+      final value = match.matches.uri.queryParameters[key] ?? '';
+      if (value.isNotEmpty) return value;
+      final nested = _queryParamInMatches(match.matches.matches, key);
       if (nested.isNotEmpty) return nested;
     } else if (match is ShellRouteMatch) {
-      final nested = _companyIdInMatches(match.matches);
+      final nested = _queryParamInMatches(match.matches, key);
       if (nested.isNotEmpty) return nested;
     }
   }
@@ -715,7 +722,7 @@ class _WebTopBar extends ConsumerWidget {
         location.startsWith('${Routes.addUser}/');
     final isEditCompany = (location == Routes.createAmc ||
             location.startsWith('${Routes.createAmc}/')) &&
-        _companyIdOnCreatePage(router).isNotEmpty;
+        _queryParamOnPage(router, 'companyId').isNotEmpty;
     final headerActions = (onAddUser || isEditCompany)
         ? const <WebHeaderAction>[]
         : ref.watch(webHeaderActionsProvider).actions;

@@ -324,34 +324,6 @@ class TaskDetailsScreen extends ConsumerWidget {
     // single "Task Details" heading (the frame's) with the Edit button on the
     // right, instead of a duplicate heading inside the page.
     if (kIsWeb && canEdit && task != null) {
-      void editTask() {
-        if (task.isIndividual) {
-          showEditTaskSheet(context, task);
-          return;
-        }
-        context.push(
-          '${Routes.addTask}/edit?taskId=$taskId',
-          extra: {
-            'isEdit': true,
-            'companyName': company,
-            'editTask': {
-              'taskId': taskId,
-              'taskTitle': title,
-              'location': loc,
-              'status': stat,
-              'companyName': company,
-              'clientName': client,
-              'mobile': mob,
-              'technician': tech,
-              'technicianMobile': techMob,
-              'createdOn': created,
-              'serialNumber': sNo,
-              'description': desc,
-            },
-          },
-        );
-      }
-
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
         if (ModalRoute.of(context)?.isCurrent != true) return;
@@ -360,7 +332,21 @@ class TaskDetailsScreen extends ConsumerWidget {
             label: 'Edit',
             icon: Icons.edit,
             isPrimary: true,
-            onPressed: editTask,
+            onPressed: () => _openEditTask(
+              context,
+              task,
+              title: title,
+              loc: loc,
+              stat: stat,
+              company: company,
+              client: client,
+              mob: mob,
+              tech: tech,
+              techMob: techMob,
+              created: created,
+              sNo: sNo,
+              desc: desc,
+            ),
           ),
         ]);
       });
@@ -1940,6 +1926,51 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
+  void _openEditTask(
+    BuildContext context,
+    TaskItem? task, {
+    required String title,
+    required String loc,
+    required String stat,
+    required String company,
+    required String client,
+    required String mob,
+    required String tech,
+    required String techMob,
+    required String created,
+    required String sNo,
+    required String desc,
+  }) {
+    if (task != null && task.isIndividual) {
+      context.push(
+        '${Routes.createIndividualTask}?taskId=${task.id}',
+        extra: {'isEdit': true, 'task': task},
+      );
+      return;
+    }
+    context.push(
+      '${Routes.addTask}/edit?taskId=$taskId',
+      extra: {
+        'isEdit': true,
+        'companyName': company,
+        'editTask': {
+          'taskId': taskId,
+          'taskTitle': title,
+          'location': loc,
+          'status': stat,
+          'companyName': company,
+          'clientName': client,
+          'mobile': mob,
+          'technician': tech,
+          'technicianMobile': techMob,
+          'createdOn': created,
+          'serialNumber': sNo,
+          'description': desc,
+        },
+      },
+    );
+  }
+
   Widget _webEditButton(
     BuildContext context,
     WidgetRef ref,
@@ -1956,41 +1987,27 @@ class TaskDetailsScreen extends ConsumerWidget {
     String sNo,
     String desc,
   ) {
-    void editTask() {
-      if (task != null && task.isIndividual) {
-        showEditTaskSheet(context, task);
-        return;
-      }
-      context.push(
-        '${Routes.addTask}/edit?taskId=$taskId',
-        extra: {
-          'isEdit': true,
-          'companyName': company,
-          'editTask': {
-            'taskId': taskId,
-            'taskTitle': title,
-            'location': loc,
-            'status': stat,
-            'companyName': company,
-            'clientName': client,
-            'mobile': mob,
-            'technician': tech,
-            'technicianMobile': techMob,
-            'createdOn': created,
-            'serialNumber': sNo,
-            'description': desc,
-          },
-        },
-      );
-    }
-
     return Material(
       color: _green,
       borderRadius: BorderRadius.circular(12),
       elevation: 2,
       shadowColor: _green.withValues(alpha: 0.4),
       child: InkWell(
-        onTap: editTask,
+        onTap: () => _openEditTask(
+          context,
+          task,
+          title: title,
+          loc: loc,
+          stat: stat,
+          company: company,
+          client: client,
+          mob: mob,
+          tech: tech,
+          techMob: techMob,
+          created: created,
+          sNo: sNo,
+          desc: desc,
+        ),
         borderRadius: BorderRadius.circular(12),
         hoverColor: Colors.white.withValues(alpha: 0.12),
         splashColor: Colors.white.withValues(alpha: 0.2),
@@ -2035,41 +2052,28 @@ class TaskDetailsScreen extends ConsumerWidget {
     String sNo,
     String desc,
   ) {
-    void editTask() {
-      if (task != null && task.isIndividual) {
-        showEditTaskSheet(context, task);
-        return;
-      }
-      context.push(
-        '${Routes.addTask}/edit?taskId=$taskId',
-        extra: {
-          'isEdit': true,
-          'companyName': company,
-          'editTask': {
-            'taskId': taskId,
-            'taskTitle': title,
-            'location': loc,
-            'status': stat,
-            'companyName': company,
-            'clientName': client,
-            'mobile': mob,
-            'technician': tech,
-            'technicianMobile': techMob,
-            'createdOn': created,
-            'serialNumber': sNo,
-            'description': desc,
-          },
-        },
-      );
-    }
-
     final button = Material(
       color: _green,
       borderRadius: BorderRadius.circular(12),
       elevation: 2,
       shadowColor: _green.withValues(alpha: 0.4),
       child: InkWell(
-        onTap: editTask,
+        key: const ValueKey('task-details-edit-button'),
+        onTap: () => _openEditTask(
+          context,
+          task,
+          title: title,
+          loc: loc,
+          stat: stat,
+          company: company,
+          client: client,
+          mob: mob,
+          tech: tech,
+          techMob: techMob,
+          created: created,
+          sNo: sNo,
+          desc: desc,
+        ),
         borderRadius: BorderRadius.circular(12),
         hoverColor: Colors.white.withValues(alpha: 0.12),
         splashColor: Colors.white.withValues(alpha: 0.2),
