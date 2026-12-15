@@ -867,7 +867,9 @@ class _TaskCell extends StatelessWidget {
                 bold: true,
                 subtitle: task.ticketNo.isEmpty ? null : 'S.No ${task.ticketNo}',
               ),
-              if (attached.isNotEmpty || screenshots.isNotEmpty) ...[
+              if (attached.isNotEmpty ||
+                  screenshots.isNotEmpty ||
+                  (task.rating != null && task.rating! > 0)) ...[
                 const SizedBox(height: 4),
                 Wrap(
                   spacing: 6,
@@ -894,6 +896,38 @@ class _TaskCell extends StatelessWidget {
                         images: screenshots,
                         background: const Color(0xFFEAF3FB),
                         foreground: const Color(0xFF1565C0),
+                      ),
+                    if (task.rating != null && task.rating! > 0)
+                      Container(
+                        key: ValueKey('task-rating-pill-${task.id}'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF8E1),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 13,
+                              color: Color(0xFFF9A825),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${task.rating} / 5',
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFB26A00),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                   ],
                 ),
@@ -1759,15 +1793,12 @@ class _TaskActionsMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final actions = taskButtonsFor(task, user);
     final role = user?.role ?? UserRole.client;
-    final hideConfirmAndRate = role.isClientSide && isCompletedTab;
     // Filter out serviceReport (shown as button) and unassign.
-    // For POC and Company Manager on the Completed tab, also omit Confirm & Rate.
     final menuActions = actions
         .where(
           (b) =>
               b.action != TaskAction.serviceReport &&
-              b.action != TaskAction.unassign &&
-              !(hideConfirmAndRate && b.action == TaskAction.rate),
+              b.action != TaskAction.unassign,
         )
         .toList();
 

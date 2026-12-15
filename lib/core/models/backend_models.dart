@@ -82,6 +82,112 @@ List<String> _extractImageUrls(List<dynamic> candidates) {
   return result;
 }
 
+int? _extractRating(Map<String, dynamic> task, Map<String, dynamic> json) {
+  int? parseOne(dynamic v) {
+    if (v == null) return null;
+    if (v is num) {
+      final r = v.round();
+      return r > 0 ? r.clamp(1, 5) : null;
+    }
+    if (v is Map) {
+      return parseOne(
+        v['rating'] ?? v['client_rating'] ?? v['stars'] ?? v['score'],
+      );
+    }
+    final s = '$v'.trim();
+    if (s.isEmpty || s.toLowerCase() == 'null') return null;
+    final n = num.tryParse(s);
+    if (n == null) return null;
+    final r = n.round();
+    return r > 0 ? r.clamp(1, 5) : null;
+  }
+
+  final candidates = <dynamic>[
+    task['rating'],
+    task['client_rating'],
+    task['task_rating'],
+    task['stars'],
+    task['rate'],
+    _map(task['task_feedback'])?['rating'],
+    _map(task['client_signature'])?['rating'],
+    _map(task['service_report'])?['rating'],
+    _map(task['report'])?['rating'],
+    if (task['feedback'] is Map) task['feedback'],
+    if (task['feedbacks'] is List)
+      for (final f in (task['feedbacks'] as List).reversed)
+        if (f is Map) f,
+    json['rating'],
+    json['client_rating'],
+    json['task_rating'],
+    json['stars'],
+    json['rate'],
+    _map(json['task_feedback'])?['rating'],
+    _map(json['client_signature'])?['rating'],
+    _map(json['service_report'])?['rating'],
+    _map(json['report'])?['rating'],
+    _map(json['task_user'])?['rating'],
+    if (json['feedbacks'] is List)
+      for (final f in (json['feedbacks'] as List).reversed)
+        if (f is Map) f,
+  ];
+  for (final c in candidates) {
+    final parsed = parseOne(c);
+    if (parsed != null) return parsed;
+  }
+  return null;
+}
+
+String? _extractFeedback(Map<String, dynamic> task, Map<String, dynamic> json) {
+  String? parseOne(dynamic v) {
+    if (v == null) return null;
+    if (v is Map) {
+      return _firstNonEmpty([
+        v['feedback'],
+        v['client_feedback'],
+        v['comment'],
+        v['comments'],
+        v['notes'],
+      ])
+          .trim()
+          .letOrNull();
+    }
+    return _strOrNull(v);
+  }
+
+  final candidates = <dynamic>[
+    task['feedback'],
+    task['client_feedback'],
+    _map(task['task_feedback'])?['feedback'] ??
+        _map(task['task_feedback'])?['comment'],
+    _map(task['client_signature'])?['feedback'] ??
+        _map(task['client_signature'])?['comment'],
+    _map(task['service_report'])?['feedback'],
+    _map(task['report'])?['feedback'],
+    if (task['feedbacks'] is List)
+      for (final f in (task['feedbacks'] as List).reversed)
+        if (f is Map) f,
+    json['feedback'],
+    json['client_feedback'],
+    _map(json['task_feedback'])?['feedback'] ??
+        _map(json['task_feedback'])?['comment'],
+    _map(json['client_signature'])?['feedback'] ??
+        _map(json['client_signature'])?['comment'],
+    _map(json['task_user'])?['feedback'],
+    if (json['feedbacks'] is List)
+      for (final f in (json['feedbacks'] as List).reversed)
+        if (f is Map) f,
+  ];
+  for (final c in candidates) {
+    final parsed = parseOne(c);
+    if (parsed != null) return parsed;
+  }
+  return null;
+}
+
+extension _NonEmptyStringExt on String {
+  String? letOrNull() => trim().isEmpty ? null : trim();
+}
+
 /// Returns the first non-empty string among [values].
 String _firstNonEmpty(List<dynamic> values) {
   for (final v in values) {
@@ -818,7 +924,7 @@ class ServiceTask {
       callType: CallType.fromKey(task['call_type']),
       status: TaskStatus.fromKey(json['status'] ?? task['status']),
       otp: _strOrNull(task['otp']),
-      feedback: _strOrNull(task['feedback']),
+      feedback: _extractFeedback(task, json),
       actionTaken: _strOrNull(task['action_taken']),
       reqDetails: _strOrNull(task['req_details']),
       followUp: _boolOrNull(task['follow_up']),
@@ -826,7 +932,7 @@ class ServiceTask {
       serviceSatisfactory: _boolOrNull(task['service_satisfactory']),
       isRunningSmoothly: _boolOrNull(task['is_running_smoothly']),
       notes: _strOrNull(task['notes']),
-      rating: _intOrNull(task['rating']),
+      rating: _extractRating(task, json),
       statusReason: nested != null ? _strOrNull(json['reason']) : null,
       images: _extractImageUrls([
         task['image'],
