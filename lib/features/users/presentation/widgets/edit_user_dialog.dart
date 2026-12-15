@@ -38,6 +38,7 @@ class EditUserDialog extends StatefulWidget {
     required this.companies,
     required this.initialCompanyIds,
     this.showPassword = false,
+    this.existingManagersByCompany = const {},
   });
 
   final String userName;
@@ -50,6 +51,10 @@ class EditUserDialog extends StatefulWidget {
 
   /// Super Admin only: show the "set a new password" field.
   final bool showPassword;
+
+  /// Web-only (Super Admin / EG Manager): maps `companyId -> managerName` for
+  /// companies that already have another Company Manager assigned.
+  final Map<int, String> existingManagersByCompany;
 
   @override
   State<EditUserDialog> createState() => _EditUserDialogState();
@@ -69,6 +74,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
   bool _passwordVisible = true;
   String? _phoneError;
   String? _passwordError;
+  String? _companyError;
 
   @override
   void dispose() {
@@ -82,14 +88,36 @@ class _EditUserDialogState extends State<EditUserDialog> {
   void _submit() {
     final phone = _phone.text.trim();
     final password = widget.showPassword ? _password.text.trim() : '';
+    String? companyError;
+    if (_role == UserRole.clientAdmin &&
+        widget.existingManagersByCompany.isNotEmpty) {
+      for (final cid in _selectedCompanies) {
+        final existingManager = widget.existingManagersByCompany[cid];
+        if (existingManager != null) {
+          var companyLabel = 'This company';
+          for (final c in widget.companies) {
+            if (c.id == cid) {
+              companyLabel = c.displayName;
+              break;
+            }
+          }
+          companyError =
+              '$companyLabel already has a Company Manager ($existingManager). Only one Company Manager is allowed per company.';
+          break;
+        }
+      }
+    }
     setState(() {
       _phoneError = phone.isEmpty ? 'Mobile number is required' : null;
       _passwordError =
           password.isNotEmpty && (password.length < 6 || password.length > 20)
               ? 'Password must be 6 to 20 characters'
               : null;
+      _companyError = companyError;
     });
-    if (_phoneError != null || _passwordError != null) return;
+    if (_phoneError != null || _passwordError != null || _companyError != null) {
+      return;
+    }
 
     Navigator.pop(
       context,
@@ -278,7 +306,12 @@ class _EditUserDialogState extends State<EditUserDialog> {
                       ),
                   ],
                   onChanged: (role) {
-                    if (role != null) setState(() => _role = role);
+                    if (role != null) {
+                      setState(() {
+                        _role = role;
+                        _companyError = null;
+                      });
+                    }
                   },
                 ),
               ],
@@ -286,6 +319,17 @@ class _EditUserDialogState extends State<EditUserDialog> {
               _fieldLabel('Assign to company / AMC'),
               const SizedBox(height: 8),
               _companyPicker(),
+              if (_companyError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _companyError!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -403,6 +447,11 @@ class _EditUserDialogState extends State<EditUserDialog> {
                       ),
                       itemBuilder: (context, index) {
                         final company = filtered[index];
+                        final checked = _selectedCompanies.contains(company.id);
+                        final existingManager = _role == UserRole.clientAdmin
+                            ? widget.existingManagersByCompany[company.id]
+                            : null;
+                        final blocked = existingManager != null && !checked;
                         return CheckboxListTile(
                           dense: true,
                           visualDensity: VisualDensity.compact,
@@ -413,16 +462,33 @@ class _EditUserDialogState extends State<EditUserDialog> {
                             company.displayName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 13.5),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: blocked ? Colors.grey : null,
+                            ),
                           ),
-                          value: _selectedCompanies.contains(company.id),
-                          onChanged: (value) => setState(() {
-                            if (value == true) {
-                              _selectedCompanies.add(company.id);
-                            } else {
-                              _selectedCompanies.remove(company.id);
-                            }
-                          }),
+                          subtitle: existingManager != null
+                              ? Text(
+                                  'Already has Company Manager: $existingManager',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.error,
+                                  ),
+                                )
+                              : null,
+                          value: checked,
+                          onChanged: blocked
+                              ? null
+                              : (value) => setState(() {
+                                    _companyError = null;
+                                    if (value == true) {
+                                      _selectedCompanies.add(company.id);
+                                    } else {
+                                      _selectedCompanies.remove(company.id);
+                                    }
+                                  }),
                         );
                       },
                     ),

@@ -19,10 +19,18 @@ class CreateIndividualTaskScreen extends ConsumerStatefulWidget {
   const CreateIndividualTaskScreen({
     super.key,
     this.isEdit = false,
+    this.editTask,
+    this.editTaskId,
     this.initialData,
   });
 
   final bool isEdit;
+
+  /// Existing individual task when editing from Task Details.
+  final TaskItem? editTask;
+
+  /// Task id from query parameters (`?taskId=...`) used when reloading edit mode.
+  final String? editTaskId;
 
   /// Optional prefill values (e.g. when launched from an Enquiry row).
   final Map<String, dynamic>? initialData;
@@ -44,12 +52,38 @@ class _CreateIndividualTaskScreenState
   final _addressController = TextEditingController();
   int? _issueTypeId;
   TaskPriority? _priority;
+  bool _didPrefillEditTask = false;
+
+  TaskItem? get _resolvedEditTask {
+    if (widget.editTask != null) return widget.editTask;
+    final id = widget.editTaskId?.trim() ?? '';
+    if (id.isEmpty) return null;
+    final tasks = ref.read(taskItemsProvider).valueOrNull ?? const <TaskItem>[];
+    for (final t in tasks) {
+      if (t.id == id || '${t.taskId}' == id) return t;
+    }
+    return null;
+  }
+
+  void _applyEditTask(TaskItem t) {
+    _nameController.text = t.contactName;
+    _phoneController.text = t.contactPhone;
+    _addressController.text = t.address;
+    _titleController.text = t.title;
+    _descriptionController.text = t.description;
+    _issueTypeId = t.source?.issueTypeId;
+    _priority = t.priority;
+    _didPrefillEditTask = true;
+  }
 
   @override
   void initState() {
     super.initState();
+    if (widget.editTask != null) {
+      _applyEditTask(widget.editTask!);
+    }
     final data = widget.initialData;
-    if (data != null) {
+    if (data != null && !_didPrefillEditTask) {
       final name = '${data['contactName'] ?? ''}'.trim();
       final phone = '${data['contactPhone'] ?? ''}'.trim();
       final address = '${data['address'] ?? ''}'.trim();
@@ -93,6 +127,12 @@ class _CreateIndividualTaskScreenState
 
   void _resetForm() {
     setState(() {
+      final target = widget.isEdit ? _resolvedEditTask : null;
+      if (target != null) {
+        _applyEditTask(target);
+        _selectedImages.clear();
+        return;
+      }
       _titleController.clear();
       _descriptionController.clear();
       _nameController.clear();
@@ -120,6 +160,36 @@ class _CreateIndividualTaskScreenState
       if (it.id == _issueTypeId) issueType = it;
     }
 
+    if (widget.isEdit) {
+      final target = _resolvedEditTask;
+      if (target == null) {
+        return _snack('Task could not be loaded for editing');
+      }
+      final ok = await runTaskAction(
+        context,
+        () => ref.read(taskActionsProvider).update(
+              target,
+              name: title,
+              description: _descriptionController.text.trim(),
+              issueType: issueType,
+              priority: _priority,
+              contactName: name,
+              contactPhone: normalizeContactPhone(phone),
+              address: address,
+              imageFiles: List.of(_selectedImages),
+            ),
+        success: 'Task updated successfully',
+      );
+      if (ok && mounted) {
+        if (GoRouter.maybeOf(context) != null) {
+          context.pop();
+        } else {
+          await Navigator.of(context).maybePop();
+        }
+      }
+      return;
+    }
+
     final ok = await runTaskAction(
       context,
       () => ref.read(taskActionsProvider).createIndividual(
@@ -134,7 +204,13 @@ class _CreateIndividualTaskScreenState
           ),
       success: 'Task created successfully',
     );
-    if (ok && mounted) context.pop();
+    if (ok && mounted) {
+      if (GoRouter.maybeOf(context) != null) {
+        context.pop();
+      } else {
+        await Navigator.of(context).maybePop();
+      }
+    }
   }
 
   Future<void> _addImage(ImageSource source) async {
@@ -427,8 +503,9 @@ class _CreateIndividualTaskScreenState
         textCapitalization: TextCapitalization.sentences,
       );
 
-  /// Web layout: centred task form with header actions.
+  /// Web layout: centred task form with header actions and bottom Save/Create.
   Widget _webBuild() {
+    setPageTitle(widget.isEdit ? 'Update Individual Task' : null);
     // Register header actions for the page header bar
     setHeaderActions([
       WebHeaderAction(
@@ -437,13 +514,6 @@ class _CreateIndividualTaskScreenState
         onPressed: _resetForm,
         isPrimary: false,
       ),
-      if (widget.isEdit)
-        WebHeaderAction(
-          label: 'Save',
-          icon: Icons.check_rounded,
-          onPressed: _save,
-          isPrimary: true,
-        ),
     ]);
 
     return Scaffold(
@@ -523,7 +593,7 @@ class _CreateIndividualTaskScreenState
                   leftFlex: 2,
                   rightFlex: 3,
                 ),
-                if (!widget.isEdit) Align(
+                Align(
                   alignment: Alignment.centerRight,
                   child: SizedBox(
                     height: 40,
@@ -542,18 +612,25 @@ class _CreateIndividualTaskScreenState
                       child: Material(
                         color: Colors.transparent,
                         child: InkWell(
+                          key: const ValueKey('individual-task-save-button'),
                           borderRadius: BorderRadius.circular(12),
                           onTap: _save,
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 18),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 18),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.add_task, color: Colors.white, size: 18),
-                                SizedBox(width: 8),
+                                Icon(
+                                  widget.isEdit
+                                      ? Icons.check_rounded
+                                      : Icons.add_task,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
                                 Text(
-                                  'Create',
-                                  style: TextStyle(
+                                  widget.isEdit ? 'Save' : 'Create',
+                                  style: const TextStyle(
                                     fontFamily: 'Montserrat',
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -667,6 +744,11 @@ class _CreateIndividualTaskScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isEdit && !_didPrefillEditTask) {
+      ref.watch(taskItemsProvider);
+      final target = _resolvedEditTask;
+      if (target != null) _applyEditTask(target);
+    }
     if (kIsWeb) return _webBuild();
     return Scaffold(
       backgroundColor: const Color(0xFFF7F9F7),
@@ -732,9 +814,9 @@ class _CreateIndividualTaskScreenState
             onPressed: () => context.pop(),
             icon: const Icon(Icons.arrow_back, color: Colors.black87, size: 24),
           ),
-          const Text(
-            'Create Individual Task',
-            style: TextStyle(
+          Text(
+            widget.isEdit ? 'Update Individual Task' : 'Create Individual Task',
+            style: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 20,
               fontWeight: FontWeight.w600,
@@ -1353,6 +1435,7 @@ class _CreateIndividualTaskScreenState
         const SizedBox(width: kIsWeb ? 10 : 16),
         Expanded(
           child: GestureDetector(
+            key: const ValueKey('individual-task-save-button'),
             onTap: _save,
             child: Container(
               height: kIsWeb ? 40 : 46,
