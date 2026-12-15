@@ -319,6 +319,9 @@ void main() {
     await tester.enterText(fields.at(2), 'ops@polar.com');
     await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
     await tester.enterText(fields.at(4), 'Guindy Industrial Estate');
+    await tester.enterText(fields.at(5), 'Karthik');
+    await tester.enterText(fields.at(6), '9876543210');
+    await tester.enterText(fields.at(7), 'karthik@polar.com');
     await tester.pump();
 
     await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -280));

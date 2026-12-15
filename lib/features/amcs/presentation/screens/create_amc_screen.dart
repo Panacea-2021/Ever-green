@@ -14,6 +14,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
@@ -29,7 +30,14 @@ class CreateAmcScreen extends ConsumerStatefulWidget {
   /// Keys: `company` ([Company]) and/or `companyId` (int or String).
   final Map<String, dynamic>? editCompany;
 
-  const CreateAmcScreen({super.key, this.editCompany});
+  /// Test-only override to exercise the Web layout and validation on VM.
+  final bool? isWebOverride;
+
+  const CreateAmcScreen({
+    super.key,
+    this.editCompany,
+    @visibleForTesting this.isWebOverride,
+  });
 
   bool get isEdit => editCompany != null;
 
@@ -57,7 +65,10 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   // Web keeps the integrated selector's AMC default; mobile requires an
   // explicit service classification.
-  CompanyServiceType? _serviceType = kIsWeb ? CompanyServiceType.amc : null;
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
+
+  late CompanyServiceType? _serviceType =
+      _isWeb ? CompanyServiceType.amc : null;
   AmcType? _amcType;
 
   // Branch selection for web dropdown
@@ -209,8 +220,10 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             void pick(String value) {
               entry.remove();
               if (categoryOnly) {
-                // AMC category pick: NC-AMC / C-AMC only, keeps the AMC type.
+                // AMC category pick: NC-AMC / C-AMC only, keeps the AMC type
+                // and marks the service type as explicitly chosen.
                 setState(() {
+                  _serviceTypeSelected = true;
                   _serviceType = CompanyServiceType.amc;
                   _amcType = value == 'NC-AMC' ? AmcType.ncAmc : AmcType.cAmc;
                 });
@@ -424,7 +437,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         c.managerPhone.isNotEmpty ? c.managerPhone : (c.poc?.phone ?? '');
     _emailController.text = c.pocEmail ?? '';
     _passwordController.clear();
-    _serviceType = c.serviceType ?? CompanyServiceType.amc;
+    _serviceType = c.serviceType ?? (_isWeb ? CompanyServiceType.amc : null);
+    _serviceTypeSelected = c.serviceType != null;
     _amcType = c.isAmc ? c.amcType : null;
     _startDate = c.isAmc ? c.amcStartDay : null;
     _endDate = c.isAmc ? c.amcEndDay : null;
@@ -507,6 +521,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     overlay.insert(entry);
   }
 
+  bool get _hasLinkedAdmin =>
+      _company?.poc != null ||
+      (_company?.managerName.trim().isNotEmpty ?? false) ||
+      (_company?.pocEmail?.trim().isNotEmpty ?? false) ||
+      (_company?.managerCount ?? 0) > 0;
+
   /// Mirrors the backend's createCompany / updateCompany validation so the
   /// user gets the message before a round trip.
   String? _validate() {
@@ -514,47 +534,57 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final branch = _branchNameController.text.trim();
     final gst = _gstController.text.trim().toUpperCase();
     final email = _companyEmailController.text.trim();
+    final address = _addressController.text.trim();
     if (name.isEmpty) return 'Please enter company name';
-    // Website Create Company treats branch as optional. Mobile and Edit
-    // Company still require it.
-    if (!(kIsWeb && !widget.isEdit) && branch.isEmpty) {
-      return 'Please enter branch name';
-    }
-    if (email.isNotEmpty &&
-        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+    if (branch.isEmpty) return 'Please enter branch name';
+    if (email.isNotEmpty && Validators.email(email) != null) {
       return 'Please enter a valid company email';
     }
-    if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
+    if (gst.isEmpty) return 'Please enter GST number';
+    if (!_gstPattern.hasMatch(gst)) {
       return 'Please enter a valid GST number';
     }
-    if (!(kIsWeb && !widget.isEdit) && _serviceType == null) {
-      return 'Please select AMC / Non-AMC / Regular';
-    }
-    if (_isAmc &&
+    if (address.isEmpty) return 'Please enter company address';
+
+    final shouldValidateAmcFields = (_serviceTypeSelected ||
+            _amcType != null ||
+            _startDate != null ||
+            _endDate != null) &&
+        _isAmc;
+    if (shouldValidateAmcFields) {
+      if (_amcType == null) return 'Please select AMC category';
+      if (_startDate == null) return 'Please select start date';
+      if (_endDate == null) return 'Please select end date';
+      if (!_endDate!.isAfter(_startDate!)) {
+        return 'End date must be after the start date';
+      }
+    } else if (_isAmc &&
         _startDate != null &&
         _endDate != null &&
-        _endDate!.isBefore(_startDate!)) {
+        !_endDate!.isAfter(_startDate!)) {
       return 'End date must be after the start date';
     }
 
-    final admin = [
-      _nameController.text.trim(),
-      _mobileController.text.trim(),
-      _emailController.text.trim(),
-      _passwordController.text.trim(),
-    ];
-    // A pre-filled password alone doesn't mean a client admin is wanted.
-    final anyAdmin = admin.take(3).any((v) => v.isNotEmpty) ||
-        (widget.isEdit && admin[3].isNotEmpty);
-    final hasLinkedAdmin = _company?.poc != null;
-    if (anyAdmin && !hasLinkedAdmin && admin.any((v) => v.isEmpty)) {
-      return 'Company Manager details are optional, but if provided, all fields (Name, Mobile, Email, Password) must be filled';
-    }
-    if (admin[1].isNotEmpty && !_mobilePattern.hasMatch(admin[1])) {
+    final mgrName = _nameController.text.trim();
+    final mgrMobile = _mobileController.text.trim();
+    final mgrEmail = _emailController.text.trim();
+    final mgrPassword = _passwordController.text.trim();
+    if (mgrName.isEmpty) return 'Please enter company manager name';
+    if (mgrMobile.isEmpty) return 'Please enter mobile number';
+    if (!_mobilePattern.hasMatch(mgrMobile)) {
       return 'Please enter valid mobile number';
     }
-    if (admin[3].length > 20) {
-      return 'Password must be at most 20 characters';
+    if (mgrEmail.isEmpty) return 'Please enter manager email';
+    if (Validators.email(mgrEmail) != null) {
+      return 'Please enter a valid manager email';
+    }
+    final passwordRequired = !widget.isEdit || !_hasLinkedAdmin;
+    if (passwordRequired && mgrPassword.isEmpty) {
+      return 'Please enter password';
+    }
+    if (mgrPassword.isNotEmpty &&
+        (mgrPassword.length < 6 || mgrPassword.length > 20)) {
+      return 'Password must be 6 to 20 characters';
     }
     return null;
   }
@@ -571,7 +601,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   bool _validateWebFields() {
     final errors = <String, String>{};
-    final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
     final name = _companyController.text.trim();
     final branch = _branchNameController.text.trim();
@@ -580,69 +609,62 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final address = _addressController.text.trim();
 
     if (name.isEmpty) errors['companyName'] = 'Please fill Company Name';
-    if (!widget.isEdit && gst.isEmpty) {
+    if (branch.isEmpty) errors['branchName'] = 'Please fill Branch Name';
+    if (gst.isEmpty) {
       errors['gst'] = 'Please fill GST Number';
-    } else if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
+    } else if (!_gstPattern.hasMatch(gst)) {
       errors['gst'] = 'Please enter a valid GST Number';
     }
     if (address.isEmpty) errors['address'] = 'Please fill Company Address';
-    if (companyEmail.isNotEmpty && !emailRegex.hasMatch(companyEmail)) {
+    if (companyEmail.isNotEmpty && Validators.email(companyEmail) != null) {
       errors['companyEmail'] = 'Please enter a valid Company Email';
     }
     if (_startDate != null &&
         _endDate != null &&
-        _endDate!.isBefore(_startDate!)) {
+        !_endDate!.isAfter(_startDate!)) {
       errors['endDate'] = 'End Date must be after Start Date';
     }
 
-    if (widget.isEdit) {
-      if (branch.isEmpty) errors['branchName'] = 'Please fill Branch Name';
-      if (companyEmail.isEmpty) {
-        errors['companyEmail'] = 'Please enter Company Email';
+    final shouldValidateAmcFields = _isAmc &&
+        (_serviceTypeSelected ||
+            _amcType != null ||
+            _startDate != null ||
+            _endDate != null);
+    if (shouldValidateAmcFields) {
+      if (_amcType == null) {
+        errors['amcCategory'] = 'Please select AMC Category';
       }
-      if (_serviceType == null) {
-        errors['serviceType'] = 'Please select AMC / Non-AMC / Regular';
+      if (_startDate == null) {
+        errors['startDate'] = 'Please select Start Date';
       }
-      if (_isAmc) {
-        if (_amcType == null) {
-          errors['amcCategory'] = 'Please select AMC Category';
-        }
-        if (_startDate == null) {
-          errors['startDate'] = 'Please select Start Date';
-        }
-        if (_endDate == null && !errors.containsKey('endDate')) {
-          errors['endDate'] = 'Please select End Date';
-        }
+      if (_endDate == null && !errors.containsKey('endDate')) {
+        errors['endDate'] = 'Please select End Date';
       }
     }
 
-    if (!widget.isEdit) {
-      final mgrName = _nameController.text.trim();
-      final mgrMobile = _mobileController.text.trim();
-      final mgrEmail = _emailController.text.trim();
-      final mgrPassword = _passwordController.text.trim();
-      // A generated password is filled in before the user types anything.
-      // It must not turn the optional manager section into a required one.
-      final anyManager =
-          mgrName.isNotEmpty || mgrMobile.isNotEmpty || mgrEmail.isNotEmpty;
-      if (anyManager && mgrName.isEmpty) {
-        errors['managerName'] = 'Please fill Name';
-      }
-      if (mgrMobile.isNotEmpty && !_mobilePattern.hasMatch(mgrMobile)) {
-        errors['managerMobile'] = 'Please enter a valid Mobile Number';
-      } else if (anyManager && mgrMobile.isEmpty) {
-        errors['managerMobile'] = 'Please fill Mobile Number';
-      }
-      if (mgrEmail.isNotEmpty && !emailRegex.hasMatch(mgrEmail)) {
-        errors['managerEmail'] = 'Please enter a valid Email';
-      } else if (anyManager && mgrEmail.isEmpty) {
-        errors['managerEmail'] = 'Please enter Email';
-      }
-      if (mgrPassword.isNotEmpty && mgrPassword.length > 20) {
-        errors['managerPassword'] = 'Password must be at most 20 characters';
-      } else if (anyManager && mgrPassword.isEmpty) {
-        errors['managerPassword'] = 'Please enter Password';
-      }
+    final mgrName = _nameController.text.trim();
+    final mgrMobile = _mobileController.text.trim();
+    final mgrEmail = _emailController.text.trim();
+    final mgrPassword = _passwordController.text.trim();
+    if (mgrName.isEmpty) {
+      errors['managerName'] = 'Please fill Name';
+    }
+    if (mgrMobile.isEmpty) {
+      errors['managerMobile'] = 'Please fill Mobile Number';
+    } else if (!_mobilePattern.hasMatch(mgrMobile)) {
+      errors['managerMobile'] = 'Please enter a valid Mobile Number';
+    }
+    if (mgrEmail.isEmpty) {
+      errors['managerEmail'] = 'Please enter Email';
+    } else if (Validators.email(mgrEmail) != null) {
+      errors['managerEmail'] = 'Please enter a valid Email';
+    }
+    final passwordRequired = !widget.isEdit || !_hasLinkedAdmin;
+    if (passwordRequired && mgrPassword.isEmpty) {
+      errors['managerPassword'] = 'Please enter Password';
+    } else if (mgrPassword.isNotEmpty &&
+        (mgrPassword.length < 6 || mgrPassword.length > 20)) {
+      errors['managerPassword'] = 'Password must be 6 to 20 characters';
     }
 
     setState(() {
@@ -703,7 +725,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       _showError('Company not found. Go back and try again.');
       return;
     }
-    if (kIsWeb && !_validateWebFields()) {
+    if (_isWeb && !_validateWebFields()) {
       return;
     }
     final error = _validate();
@@ -729,12 +751,19 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         logo = await repo.uploadLogo(_selectedImage!);
       }
 
-      final webCreate = kIsWeb && original == null;
-      // The website create form shows AMC as a placeholder until the user
-      // picks a type. Don't send that placeholder as a real service type.
+      final webCreate = _isWeb && original == null;
+      // The website create form (and edits for legacy companies with no
+      // service type) shows AMC as a placeholder until the user picks a type.
+      // Don't send that placeholder as a real service type.
+      final isPlaceholderAmc = _isAmc &&
+          !_serviceTypeSelected &&
+          _amcType == null &&
+          _startDate == null &&
+          _endDate == null;
       final CompanyServiceType? service =
-          webCreate && !_serviceTypeSelected ? null : _serviceType;
+          (_isWeb && isPlaceholderAmc) ? null : _serviceType;
       final bothDates = _startDate != null && _endDate != null;
+      final includeAmcFields = service == CompanyServiceType.amc;
       final input = CompanyInput(
         name: company,
         branchName: branch,
@@ -742,17 +771,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         gstNumber: _gstController.text,
         address: _addressController.text,
         serviceType: service,
-        amcType: (webCreate ? service == CompanyServiceType.amc : _isAmc)
-            ? _amcType
-            : null,
-        startDate: webCreate
-            ? (service == CompanyServiceType.amc && bothDates
-                ? _startDate
-                : null)
-            : (_isAmc ? _startDate : null),
-        endDate: webCreate
-            ? (service == CompanyServiceType.amc && bothDates ? _endDate : null)
-            : (_isAmc ? _endDate : null),
+        amcType: includeAmcFields ? _amcType : null,
+        startDate: includeAmcFields && bothDates ? _startDate : null,
+        endDate: includeAmcFields && bothDates ? _endDate : null,
         logo: logo,
         adminName: changed(_nameController.text, original?.poc?.name),
         adminPhone: changed(_mobileController.text, original?.poc?.phone),
@@ -782,12 +803,14 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
         final cached = ref.read(companiesProvider).valueOrNull;
         final baselineIds = cached?.map((c) => c.id).toSet();
-        final alreadyExisted =
-            cached != null && cached.any(matchesCompany);
+        // Only run background confirmation polling when we have a baseline ID
+        // snapshot; otherwise a slow validation failure could match an older row.
+        final skipPoll =
+            baselineIds == null || cached!.any(matchesCompany);
 
         saved = await runWithCreateConfirmationPoll<
             ({Company? company, bool emailSent})>(
-          alreadyExisted: alreadyExisted,
+          alreadyExisted: skipPoll,
           canContinue: () => mounted,
           onTimerChanged: (t) => _pollTimer = t,
           submit: () => repo.createCompany(input, omitEmptyOptionals: webCreate),
@@ -825,7 +848,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ? ' The login email to the company manager could not be sent.'
               : '');
       if (!mounted) return;
-      if (kIsWeb && original == null) {
+      if (_isWeb && original == null) {
         showWebSuccessToast(context, successMsg);
         ref.invalidate(companiesProvider);
         if (context.canPop()) {
@@ -1082,7 +1105,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) return _webBuild();
+    if (!widget.isEdit) {
+      // Keep companiesProvider alive while Create is open so confirmation
+      // polling always has an accurate baseline ID snapshot.
+      ref.watch(companiesProvider);
+    }
+    if (_isWeb) return _webBuild();
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
@@ -1187,6 +1215,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               Form(
                 key: _formKey,
                 child: SingleChildScrollView(
+                  controller: _webScrollController,
                   padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
                   child: Center(
                     child: ConstrainedBox(
@@ -1396,7 +1425,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'branchName',
           _webField(
             controller: _branchNameController,
-            hint: widget.isEdit ? 'Enter Branch Name *' : 'Enter Branch Name',
+            hint: 'Enter Branch Name *',
             icon: Icons.account_tree_outlined,
           ),
         ),
@@ -1407,7 +1436,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'companyEmail',
           _webField(
             controller: _companyEmailController,
-            hint: widget.isEdit ? 'Company Email *' : 'Company Email',
+            hint: 'Company Email',
             icon: Icons.mail_outline,
             keyboardType: TextInputType.emailAddress,
           ),
@@ -1416,7 +1445,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'gst',
           _webField(
             controller: _gstController,
-            hint: widget.isEdit ? 'GST Number' : 'GST Number *',
+            hint: 'GST Number *',
             icon: Icons.receipt_long_outlined,
             capitalization: TextCapitalization.characters,
           ),
@@ -1446,7 +1475,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           _withWebError(
             'startDate',
             _webDate(
-              hint: widget.isEdit ? 'Start Date *' : 'Start Date',
+              hint: 'Start Date',
               value: _formatDate(_startDate),
               onTap: () => _selectDate(context, true),
             ),
@@ -1454,7 +1483,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           _withWebError(
             'endDate',
             _webDate(
-              hint: widget.isEdit ? 'End Date *' : 'End Date',
+              hint: 'End Date',
               value: _formatDate(_endDate),
               onTap: () => _selectDate(context, false),
             ),
@@ -1473,7 +1502,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerName',
           _webField(
             controller: _nameController,
-            hint: widget.isEdit ? 'Name *' : 'Name',
+            hint: 'Name *',
             icon: Icons.person_outline,
           ),
         ),
@@ -1481,7 +1510,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerMobile',
           _webField(
             controller: _mobileController,
-            hint: widget.isEdit ? 'Mobile Number *' : 'Mobile Number',
+            hint: 'Mobile Number *',
             icon: Icons.phone_outlined,
             keyboardType: TextInputType.phone,
           ),
@@ -1493,7 +1522,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerEmail',
           _webField(
             controller: _emailController,
-            hint: widget.isEdit ? 'Email *' : 'Email',
+            hint: 'Email *',
             icon: Icons.alternate_email,
             keyboardType: TextInputType.emailAddress,
           ),
@@ -1506,7 +1535,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               'managerPassword',
               _webField(
                 controller: _passwordController,
-                hint: widget.isEdit ? 'Password *' : 'Password',
+                hint: 'Password *',
                 icon: Icons.lock_outline,
                 isPassword: true,
               ),
@@ -2193,7 +2222,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             const SizedBox(height: 19),
             _pillField(
               controller: _branchNameController,
-              hint: widget.isEdit ? 'Enter Branch Name *' : 'Enter Branch Name',
+              hint: 'Enter Branch Name *',
             ),
             const SizedBox(height: 19),
             _pillField(
@@ -2204,13 +2233,13 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             const SizedBox(height: 19),
             _pillField(
               controller: _gstController,
-              hint: widget.isEdit ? 'GST Number' : 'GST Number *',
+              hint: 'GST Number *',
               capitalization: TextCapitalization.characters,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _addressController,
-              hint: widget.isEdit ? 'Company Address' : 'Company Address *',
+              hint: 'Company Address *',
               keyboardType: TextInputType.streetAddress,
             ),
             const SizedBox(height: 19),
@@ -2308,23 +2337,23 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 22),
 
-            _pillField(controller: _nameController, hint: 'Name'),
+            _pillField(controller: _nameController, hint: 'Name *'),
             const SizedBox(height: 19),
             _pillField(
               controller: _mobileController,
-              hint: 'Mobile Number',
+              hint: 'Mobile Number *',
               keyboardType: TextInputType.phone,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _emailController,
-              hint: 'Email',
+              hint: 'Email *',
               keyboardType: TextInputType.emailAddress,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _passwordController,
-              hint: 'Password',
+              hint: 'Password *',
               isPassword: true,
             ),
             if (!widget.isEdit)
