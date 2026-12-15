@@ -53,6 +53,31 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         search: _appliedQuery,
       );
 
+  void _onSearchChanged(String value) {
+    setState(() => _query = value);
+    _searchTimer?.cancel();
+    _searchTimer = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      final next = value.trim();
+      if (_appliedQuery != next) {
+        setState(() => _appliedQuery = next);
+      }
+    });
+  }
+
+  void _submitSearch([String? value]) {
+    _searchTimer?.cancel();
+    final next = (value ?? _searchController.text).trim();
+    final unchanged = _appliedQuery == next && _query == (value ?? _searchController.text);
+    setState(() {
+      _query = value ?? _searchController.text;
+      _appliedQuery = next;
+    });
+    if (unchanged) {
+      ref.invalidate(auditLogProvider(_auditFilter));
+    }
+  }
+
   static const _entityFilters = <(String, AuditEntity?, IconData)>[
     ('All', null, Icons.grid_view_rounded),
     ('Users', AuditEntity.user, Icons.people_outline_rounded),
@@ -441,9 +466,12 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         ],
       ),
       child: TextField(
+        key: const ValueKey('audit-web-search-field'),
         controller: _searchController,
         cursorColor: _green,
-        onChanged: (v) => setState(() => _query = v),
+        textInputAction: TextInputAction.search,
+        onChanged: _onSearchChanged,
+        onSubmitted: _submitSearch,
         style: const TextStyle(
           fontFamily: 'Montserrat',
           fontSize: 14,
@@ -461,32 +489,70 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
             fontWeight: FontWeight.w500,
             color: Colors.black.withValues(alpha: 0.35),
           ),
-          prefixIcon: Padding(
-            padding: const EdgeInsets.only(left: 16, right: 12),
-            child: Icon(
+          prefixIcon: IconButton(
+            key: const ValueKey('audit-web-search-icon'),
+            tooltip: 'Search',
+            padding: const EdgeInsets.only(left: 12, right: 8),
+            constraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+            icon: Icon(
               Icons.search_rounded,
               size: 20,
-              color: Colors.black.withValues(alpha: 0.4),
+              color: Colors.black.withValues(alpha: 0.45),
             ),
+            onPressed: _submitSearch,
           ),
           prefixIconConstraints:
               const BoxConstraints(minWidth: 0, minHeight: 0),
-          suffixIcon: _query.isNotEmpty
-              ? IconButton(
+          suffixIcon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_query.isNotEmpty)
+                IconButton(
+                  key: const ValueKey('audit-web-search-clear'),
+                  tooltip: 'Clear search',
                   icon: Icon(
                     Icons.close_rounded,
                     size: 18,
                     color: Colors.black.withValues(alpha: 0.4),
                   ),
                   onPressed: () {
+                    _searchTimer?.cancel();
                     _searchController.clear();
                     setState(() {
                       _query = '';
                       _appliedQuery = '';
                     });
                   },
-                )
-              : null,
+                ),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: TextButton(
+                  key: const ValueKey('audit-search-button'),
+                  onPressed: _submitSearch,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: _green,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 34),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: const Text(
+                    'Search',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
           contentPadding:
               const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
           enabledBorder: OutlineInputBorder(
@@ -924,17 +990,13 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         shadowColor: Colors.black.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(32),
         child: TextField(
+          key: const ValueKey('audit-mobile-search-field'),
           controller: _searchController,
           cursorColor: _green,
           textAlignVertical: TextAlignVertical.center,
-          onChanged: (v) {
-            setState(() => _query = v);
-            _searchTimer?.cancel();
-            _searchTimer = Timer(const Duration(milliseconds: 350), () {
-              if (!mounted) return;
-              setState(() => _appliedQuery = v.trim());
-            });
-          },
+          textInputAction: TextInputAction.search,
+          onChanged: _onSearchChanged,
+          onSubmitted: _submitSearch,
           style: const TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 16,
@@ -952,11 +1014,35 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
               fontWeight: FontWeight.w500,
               color: Colors.black.withValues(alpha: 0.2),
             ),
-            prefixIcon: Icon(
-              Icons.search,
-              size: 24,
-              color: Colors.black.withValues(alpha: 0.4),
+            prefixIcon: IconButton(
+              key: const ValueKey('audit-mobile-search-button'),
+              tooltip: 'Search',
+              icon: Icon(
+                Icons.search,
+                size: 24,
+                color: Colors.black.withValues(alpha: 0.45),
+              ),
+              onPressed: _submitSearch,
             ),
+            suffixIcon: _query.isNotEmpty
+                ? IconButton(
+                    key: const ValueKey('audit-mobile-search-clear'),
+                    tooltip: 'Clear search',
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: Colors.black.withValues(alpha: 0.45),
+                    ),
+                    onPressed: () {
+                      _searchTimer?.cancel();
+                      _searchController.clear();
+                      setState(() {
+                        _query = '';
+                        _appliedQuery = '';
+                      });
+                    },
+                  )
+                : null,
             contentPadding: const EdgeInsets.symmetric(vertical: 14),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(32),

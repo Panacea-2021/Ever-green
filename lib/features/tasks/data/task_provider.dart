@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart' hide TaskStatus;
+import '../../auth/domain/models/user_model.dart';
 import '../domain/models/task_event.dart';
 import '../domain/models/task_item.dart';
 
@@ -18,6 +20,62 @@ final taskItemsProvider =
       .watch(tasksProvider)
       .whenData((tasks) => tasks.map(TaskItem.fromService).toList());
 });
+
+/// Scopes [all] tasks to match the exact task list shown on the signed-in
+/// role's primary Tasks / My Tasks / My Service Tasks board.
+List<TaskItem> scopeTasksForRoleBoard(
+  Iterable<TaskItem> all, {
+  required UserRole role,
+  required int userId,
+  bool isWeb = kIsWeb,
+}) {
+  if (isWeb) {
+    if (role.isTechnicianLevel) {
+      return all.where((t) => t.visibleToTechnician(userId)).toList();
+    }
+    if (role == UserRole.client) {
+      return all
+          .where((t) => t.clientId != null && t.clientId == userId)
+          .toList();
+    }
+    return all.toList();
+  }
+
+  Iterable<TaskItem> scoped = all;
+  if (role == UserRole.seniorTechnician) {
+    final seen = <String>{};
+    scoped = all.where((t) {
+      if (!t.visibleToTechnician(userId)) return false;
+      final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
+      return seen.add(key);
+    });
+  } else if (role == UserRole.client) {
+    scoped = all.where(
+      (t) => t.clientId != null && t.clientId == userId && !t.isDeleted,
+    );
+  } else if (role == UserRole.coldRoomTechnician ||
+      role == UserRole.clientAdmin ||
+      role == UserRole.technician) {
+    scoped = all.where((t) => !t.isDeleted);
+  }
+  return scoped.toList();
+}
+
+/// Counts [tasks] across every backend [ServiceStatus] bucket so Dashboard and
+/// My Tasks status cards stay identical.
+Map<ServiceStatus, int> countByServiceStatus(Iterable<TaskItem> tasks) {
+  final counts = <ServiceStatus, int>{
+    ServiceStatus.open: 0,
+    ServiceStatus.hold: 0,
+    ServiceStatus.inProgress: 0,
+    ServiceStatus.completed: 0,
+    ServiceStatus.closed: 0,
+  };
+  for (final task in tasks) {
+    counts[task.serviceStatus] = (counts[task.serviceStatus] ?? 0) + 1;
+  }
+  return counts;
+}
 
 /// Single source of truth for tasks across the app's feature set (SLA,
 /// escalation, approvals, ratings, performance, search): the current ticket
@@ -454,12 +512,18 @@ class TaskActions {
     required bool asTechnician,
   }) async {
     final images = await _upload(imageFiles, 'out_images');
+    // Preserve any existing out_images already saved on the task alongside newly
+    // uploaded technician screenshots.
+    final mergedOutImages = <String>{
+      ...?t.source?.outImages.where((u) => u.trim().isNotEmpty),
+      ...images,
+    }.toList();
     await _post('user/updateTaskFeedback', {
       'task_link': t.taskId,
       'action_taken': actionTaken,
       'req_details': requirementDetails,
       'follow_up': followUp,
-      'out_images': images,
+      'out_images': mergedOutImages,
     });
     if (!asTechnician) {
       await _post('user/updateTaskStatus', {

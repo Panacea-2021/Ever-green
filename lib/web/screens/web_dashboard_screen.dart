@@ -98,7 +98,10 @@ class WebDashboardScreen extends ConsumerWidget {
                     if (taskCountsAsync.hasError) ...[
                       _DashboardDataError(
                         message: l10n?.taskTotalsCouldNotBeLoaded ?? 'Task totals could not be loaded.',
-                        onRetry: () => ref.invalidate(taskCountsProvider),
+                        onRetry: () {
+                          ref.invalidate(tasksProvider);
+                          ref.invalidate(taskCountsProvider);
+                        },
                       ),
                       const SizedBox(height: 20),
                     ],

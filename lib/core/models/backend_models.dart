@@ -2,6 +2,8 @@
 // tolerant: unknown or missing fields fall back to empty values so one bad row
 // never breaks a list.
 
+import 'dart:convert' show jsonDecode;
+
 int _int(dynamic v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 int? _intOrNull(dynamic v) =>
     v == null ? null : (v is num ? v.toInt() : int.tryParse('$v'));
@@ -27,6 +29,57 @@ Map<String, dynamic>? _firstMap(Map<String, dynamic> json, List<String> keys) {
     if (v is Map) return v.map((kk, vv) => MapEntry('$kk', vv));
   }
   return null;
+}
+
+/// Extracts a deduplicated list of image URLs/paths from [candidates],
+/// supporting lists, JSON-encoded arrays, maps with URL keys, and strings.
+List<String> _extractImageUrls(List<dynamic> candidates) {
+  final result = <String>[];
+  final seen = <String>{};
+
+  void addValue(String value) {
+    final v = value.trim();
+    if (v.isEmpty || v.toLowerCase() == 'null') return;
+    if (seen.add(v)) result.add(v);
+  }
+
+  void collect(dynamic raw) {
+    if (raw == null) return;
+    if (raw is List) {
+      for (final e in raw) {
+        collect(e);
+      }
+      return;
+    }
+    if (raw is Map) {
+      final url = raw['url'] ??
+          raw['image_url'] ??
+          raw['imageUrl'] ??
+          raw['path'] ??
+          raw['file'];
+      collect(url);
+      return;
+    }
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty || trimmed.toLowerCase() == 'null') return;
+      if (trimmed.startsWith('[')) {
+        try {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is List) {
+            collect(decoded);
+            return;
+          }
+        } catch (_) {}
+      }
+      addValue(trimmed);
+    }
+  }
+
+  for (final candidate in candidates) {
+    collect(candidate);
+  }
+  return result;
 }
 
 /// Returns the first non-empty string among [values].
@@ -775,42 +828,39 @@ class ServiceTask {
       notes: _strOrNull(task['notes']),
       rating: _intOrNull(task['rating']),
       statusReason: nested != null ? _strOrNull(json['reason']) : null,
-      images: (() {
-        final raw = task['image'] ??
-            task['images'] ??
-            task['image_url'] ??
-            task['imageUrl'] ??
-            task['photo'] ??
-            task['photos'] ??
-            task['attachment'] ??
-            task['attachments'];
-        if (raw is List) {
-          return raw
-              .map((e) => e is Map ? _str(e['url'] ?? e['image_url'] ?? e['imageUrl'] ?? e['path'] ?? e['file']) : _str(e))
-              .where((e) => e.isNotEmpty)
-              .toList();
-        }
-        if (raw is String && raw.trim().isNotEmpty) return [raw.trim()];
-        return const <String>[];
-      })(),
-      outImages: (() {
-        final raw = task['out_images'] ??
-            task['outImages'] ??
-            task['work_images'] ??
-            task['workImages'] ??
-            task['screenshot_images'] ??
-            task['screenshots'] ??
-            json['out_images'] ??
-            json['screenshots'];
-        if (raw is List) {
-          return raw
-              .map((e) => e is Map ? _str(e['url'] ?? e['image_url'] ?? e['imageUrl'] ?? e['path'] ?? e['file']) : _str(e))
-              .where((e) => e.isNotEmpty)
-              .toList();
-        }
-        if (raw is String && raw.trim().isNotEmpty) return [raw.trim()];
-        return const <String>[];
-      })(),
+      images: _extractImageUrls([
+        task['image'],
+        task['images'],
+        task['image_url'],
+        task['imageUrl'],
+        task['photo'],
+        task['photos'],
+        task['attachment'],
+        task['attachments'],
+        json['image'],
+        json['images'],
+        json['image_url'],
+        json['imageUrl'],
+      ]),
+      outImages: _extractImageUrls([
+        task['out_images'],
+        task['outImages'],
+        task['out_image'],
+        task['outImage'],
+        task['work_images'],
+        task['workImages'],
+        task['screenshot_images'],
+        task['screenshots'],
+        task['feedback_images'],
+        task['completion_images'],
+        _map(task['task_feedback'])?['out_images'],
+        _map(task['feedback'])?['out_images'],
+        json['out_images'],
+        json['outImages'],
+        json['out_image'],
+        json['screenshots'],
+        _map(json['task_feedback'])?['out_images'],
+      ]),
       holdReasons: (task['hold_reason'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(HoldReason.fromJson)

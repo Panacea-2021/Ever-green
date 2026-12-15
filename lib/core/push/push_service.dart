@@ -5,12 +5,45 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/auth/domain/models/user_model.dart';
 import '../config/firebase_config.dart';
 import '../network/api_client.dart';
 import '../storage/token_storage.dart';
-import 'notification_permission_stub.dart'
-    if (dart.library.js_interop) 'notification_permission_web.dart';
+import 'notification_permission.dart';
+
+/// Shared preference key for whether push notifications are enabled.
+/// On web, scoped per signed-in user so different accounts on one browser keep
+/// their own opt-in choice.
+String? pushPrefKeyForUser(User? user) {
+  if (!kIsWeb) return 'push_notifications_enabled';
+  final id = user?.id.trim();
+  if (id != null && id.isNotEmpty) {
+    return 'push_notifications_enabled_web_$id';
+  }
+  final email = user?.email.trim().toLowerCase();
+  if (email != null && email.isNotEmpty) {
+    return 'push_notifications_enabled_web_$email';
+  }
+  return null;
+}
+
+/// Reactive state mirroring whether push notifications are currently enabled
+/// for the signed-in user.
+final pushNotificationsEnabledProvider = StateProvider<bool>((ref) => false);
+
+class ForegroundPushPayload {
+  final String title;
+  final String body;
+  final int? taskId;
+
+  const ForegroundPushPayload({
+    required this.title,
+    required this.body,
+    this.taskId,
+  });
+}
 
 final pushServiceProvider = Provider<PushService>((ref) {
   return PushService(
@@ -30,10 +63,16 @@ class PushService {
   static StreamSubscription<String>? _refreshSub;
   static final _local = FlutterLocalNotificationsPlugin();
   static final _taskTaps = StreamController<int>.broadcast();
+  static final _foregroundMessages =
+      StreamController<ForegroundPushPayload>.broadcast();
   static int? _pendingTaskId;
 
   /// Task ids from notifications the user tapped while the app was running.
   static Stream<int> get taskTaps => _taskTaps.stream;
+
+  /// Foreground push payloads received while the app is open.
+  static Stream<ForegroundPushPayload> get foregroundMessages =>
+      _foregroundMessages.stream;
 
   /// Task id from the notification that launched the app, consumed once.
   static int? takePendingTaskId() {
@@ -78,14 +117,9 @@ class PushService {
           await Firebase.initializeApp(options: firebaseOptions);
         }
         FirebaseMessaging.onMessage.listen((message) {
-          final title =
-              message.notification?.title ?? message.data['title']?.toString();
-          final body =
-              message.notification?.body ?? message.data['body']?.toString();
-          if (title != null || body != null) {
-            // The web service worker or browser notification API may already
-            // display the payload. Foreground taps are handled via data action.
-            debugPrint('PushService: Foreground notification $title - $body');
+          final payload = _extractForegroundPayload(message);
+          if (payload != null) {
+            _foregroundMessages.add(payload);
           }
         });
         FirebaseMessaging.onMessageOpenedApp.listen(
@@ -232,16 +266,42 @@ class PushService {
     );
   }
 
-  static Future<void> _showForeground(RemoteMessage message) async {
+  static ForegroundPushPayload? _extractForegroundPayload(
+    RemoteMessage message,
+  ) {
     final notification = message.notification;
-    final title = notification?.title ?? message.data['title']?.toString();
-    final body = notification?.body ?? message.data['body']?.toString();
-    if (title == null && body == null) return;
+    final data = message.data;
+    final rawTitle = notification?.title ??
+        data['title'] ??
+        data['subject'] ??
+        data['name'];
+    final rawBody = notification?.body ??
+        data['body'] ??
+        data['description'] ??
+        data['message'] ??
+        data['content'] ??
+        data['text'];
+    final title = rawTitle?.toString().trim() ?? '';
+    final body = rawBody?.toString().trim() ?? '';
+    if (title.isEmpty && body.isEmpty && data.isEmpty) return null;
+    return ForegroundPushPayload(
+      title: title.isEmpty ? 'EverGreen Notification' : title,
+      body: body,
+      taskId: _taskIdOf(data),
+    );
+  }
+
+  static Future<void> _showForeground(RemoteMessage message) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('push_notifications_enabled') != true) return;
+    final payload = _extractForegroundPayload(message);
+    if (payload == null) return;
+    _foregroundMessages.add(payload);
     await _local.show(
       id: message.hashCode,
-      title: title,
-      body: body,
-      payload: _taskIdOf(message.data)?.toString(),
+      title: payload.title,
+      body: payload.body,
+      payload: payload.taskId?.toString(),
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channel.id,

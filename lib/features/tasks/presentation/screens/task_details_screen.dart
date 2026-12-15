@@ -213,7 +213,15 @@ class TaskDetailsScreen extends ConsumerWidget {
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildHeroHeader(context, img),
+        _buildHeroHeader(
+          context,
+          img,
+          viewerImages: task != null && task.allMediaImages.isNotEmpty
+              ? task.allMediaImages
+              : (img.startsWith('http://') || img.startsWith('https://')
+                  ? [img]
+                  : const []),
+        ),
         if (task != null) _buildImagesRow(context, task),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -280,6 +288,7 @@ class TaskDetailsScreen extends ConsumerWidget {
           task?.source?.equipment?.serviceType?.name,
           equipmentImageUrl: task?.source?.equipment?.imageUrl,
           priority: task?.priority.label,
+          workDone: task?.resolutionNotes,
           rating: task?.rating,
           feedback: task?.feedback,
         ),
@@ -367,14 +376,18 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildHeroHeader(BuildContext context, String img) {
+  Widget _buildHeroHeader(
+    BuildContext context,
+    String img, {
+    List<String> viewerImages = const [],
+  }) {
     final fallback = Container(
       color: const Color(0xFF87CEEB),
       child: const Center(
         child: Icon(Icons.build, size: 80, color: Colors.white54),
       ),
     );
-    return SizedBox(
+    final hero = SizedBox(
       height: kIsWeb ? 200 : 220,
       child: Stack(
         children: [
@@ -403,6 +416,41 @@ class TaskDetailsScreen extends ConsumerWidget {
               ),
             ),
           ),
+
+          if (viewerImages.isNotEmpty)
+            Positioned(
+              right: 12,
+              bottom: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.photo_library_outlined,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      viewerImages.length == 1
+                          ? 'View Image'
+                          : 'View ${viewerImages.length} Images',
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           if (!kIsWeb)
             SafeArea(
@@ -446,31 +494,25 @@ class TaskDetailsScreen extends ConsumerWidget {
         ],
       ),
     );
+    if (viewerImages.isEmpty) return hero;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showTaskImageViewer(context, viewerImages),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: hero,
+      ),
+    );
   }
 
   Widget _buildImagesRow(BuildContext context, TaskItem task) {
-    final mainImage = task.imageUrl;
-    final hasMainImage = mainImage.isNotEmpty &&
-        (mainImage.startsWith('http://') ||
-            mainImage.startsWith('https://') ||
-            mainImage.startsWith('uploads/'));
-    final all = task.attachments.where((u) => u.isNotEmpty).toList();
-    // Original task image(s) uploaded when task was created.
-    final originalImages = hasMainImage ? <String>[mainImage] : <String>[];
-    // Prefer explicit screenshot/out_images from backend; fallback to attachments
-    // excluding the original main image (merged upload path).
-    final explicitScreens = task.screenshotUrls.where((url) {
-      final value = url.trim();
-      return value.isNotEmpty &&
-          (value.startsWith('http://') ||
-              value.startsWith('https://') ||
-              value.startsWith('uploads/') ||
-              value.startsWith('/uploads/') ||
-              value.contains('/'));
-    }).toList();
-    final screenshots = explicitScreens.isNotEmpty
-        ? explicitScreens
-        : all.where((u) => u != mainImage).toList();
+    // Normalized screenshot/out_images + hold photos uploaded by the technician.
+    final screenshots = task.technicianScreenshots;
+    final screenSet = screenshots.toSet();
+    // Original task image(s) uploaded when the task was created.
+    final originalImages = task.attachedImages
+        .where((u) => !screenSet.contains(mediaUrl(u)))
+        .toList();
 
     if (originalImages.isEmpty && screenshots.isEmpty) {
       return const SizedBox.shrink();
@@ -478,27 +520,30 @@ class TaskDetailsScreen extends ConsumerWidget {
 
     Widget thumb(String url, List<String> all, int index) {
       return GestureDetector(
-        onTap: () => _openTaskImages(context, all, initial: index),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            color: const Color(0xFFE4ECE5),
-            height: 100,
-            width: 100,
-            alignment: Alignment.centerLeft,
-            child: Image.network(
-              mediaUrl(url),
+        onTap: () => showTaskImageViewer(context, all, initial: index),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              color: const Color(0xFFE4ECE5),
               height: 100,
               width: 100,
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => Container(
-                width: 100,
+              alignment: Alignment.centerLeft,
+              child: Image.network(
+                mediaUrl(url),
                 height: 100,
-                color: const Color(0xFFE4ECE5),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.broken_image_outlined,
-                  color: Color(0xFF9A9A9A),
+                width: 100,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => Container(
+                  width: 100,
+                  height: 100,
+                  color: const Color(0xFFE4ECE5),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.broken_image_outlined,
+                    color: Color(0xFF9A9A9A),
+                  ),
                 ),
               ),
             ),
@@ -537,21 +582,20 @@ class TaskDetailsScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (originalImages.isNotEmpty) section('Image', originalImages),
+          if (originalImages.isNotEmpty)
+            section(
+              originalImages.length == 1 ? 'Image' : 'Images',
+              originalImages,
+            ),
           if (originalImages.isNotEmpty && screenshots.isNotEmpty)
             const SizedBox(height: 12),
-          if (screenshots.isNotEmpty) section('Screenshot', screenshots),
+          if (screenshots.isNotEmpty)
+            section(
+              screenshots.length == 1 ? 'Screenshot' : 'Screenshots',
+              screenshots,
+            ),
         ],
       ),
-    );
-  }
-
-  void _openTaskImages(BuildContext context, List<String> images,
-      {int initial = 0}) {
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black87,
-      builder: (context) => _TaskImageViewer(images: images, initial: initial),
     );
   }
 
@@ -1154,6 +1198,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     String? serviceType, {
     String? equipmentImageUrl,
     String? priority,
+    String? workDone,
     int? rating,
     String? feedback,
   }) {
@@ -1280,6 +1325,13 @@ class TaskDetailsScreen extends ConsumerWidget {
                             description.isEmpty ? '-' : description,
                           ),
                         ),
+                        if (workDone != null && workDone.trim().isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Work Done', workDone.trim()),
+                          ),
+                        ],
                         if (rating != null) ...[
                           const SizedBox(height: 12),
                           Align(
@@ -1436,6 +1488,10 @@ class TaskDetailsScreen extends ConsumerWidget {
                           ],
                         ),
                       ),
+                      if (workDone != null && workDone.trim().isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        _mobileDetailRow('Work Done', workDone.trim()),
+                      ],
                       if (rating != null) ...[
                         const SizedBox(height: 10),
                         _ratingField(rating),
@@ -1868,94 +1924,6 @@ class TaskDetailsScreen extends ConsumerWidget {
         child: Row(
           children: [
             Expanded(child: button),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Full-size viewer for the photos attached when a task was created.
-class _TaskImageViewer extends StatefulWidget {
-  final List<String> images;
-  final int initial;
-
-  const _TaskImageViewer({required this.images, this.initial = 0});
-
-  @override
-  State<_TaskImageViewer> createState() => _TaskImageViewerState();
-}
-
-class _TaskImageViewerState extends State<_TaskImageViewer> {
-  late final PageController _page;
-  late int _index;
-
-  @override
-  void initState() {
-    super.initState();
-    _index = widget.initial.clamp(0, widget.images.length - 1);
-    _page = PageController(initialPage: _index);
-  }
-
-  @override
-  void dispose() {
-    _page.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: kIsWeb ? 48 : 12,
-        vertical: kIsWeb ? 32 : 16,
-      ),
-      child: SizedBox(
-        width: kIsWeb ? 860 : size.width,
-        height: kIsWeb ? size.height * 0.82 : size.height * 0.88,
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Text(
-                  '${_index + 1} of ${widget.images.length}',
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, color: Colors.white),
-                  tooltip: 'Close',
-                ),
-              ],
-            ),
-            Expanded(
-              child: PageView.builder(
-                controller: _page,
-                itemCount: widget.images.length,
-                onPageChanged: (i) => setState(() => _index = i),
-                itemBuilder: (context, index) => InteractiveViewer(
-                  child: Center(
-                    child: Image.network(
-                      mediaUrl(widget.images[index]),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.broken_image_outlined,
-                        color: Colors.white70,
-                        size: 48,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
           ],
         ),
       ),
