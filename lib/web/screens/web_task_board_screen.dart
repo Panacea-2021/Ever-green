@@ -1802,11 +1802,9 @@ class _TaskActionsMenu extends StatelessWidget {
         )
         .toList();
 
-    // Delete is only allowed for Super Admin / Manager AND only for Open tasks
+    // Delete is only allowed for Super Admin AND only for Open tasks
     // Tasks in Hold, In Progress, Completed, or Closed cannot be deleted
-    final isManagerial =
-        role == UserRole.superAdmin || role == UserRole.manager;
-    final canDelete = isManagerial && canDeleteTask(task);
+    final canDelete = canRoleDeleteTask(task, role);
 
     return PopupMenuButton<TaskAction>(
       icon: const Icon(

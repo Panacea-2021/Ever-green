@@ -310,7 +310,7 @@ List<TaskMenuItem> taskMenuFor(UserRole role) {
     if (isManagerial) TaskMenuItem.assign,
     if (isManagerial) TaskMenuItem.status,
     if (isManagerial) TaskMenuItem.edit,
-    if (isManagerial) TaskMenuItem.delete,
+    if (role == UserRole.superAdmin) TaskMenuItem.delete,
   ];
 }
 
@@ -330,6 +330,10 @@ List<TaskButton> taskDetailButtonsFor(TaskItem t, User? user) {
 /// The backend only deletes tickets that are still open (raised or
 /// assigned, work not started).
 bool canDeleteTask(TaskItem t) => t.serviceStatus == ServiceStatus.open;
+
+/// Only Super Admin may delete open tasks (EG Manager cannot delete anything).
+bool canRoleDeleteTask(TaskItem t, UserRole role) =>
+    role == UserRole.superAdmin && canDeleteTask(t);
 
 /// Just the actions of [taskDetailButtonsFor].
 List<TaskAction> taskDetailActionsFor(TaskItem t, User? user) =>

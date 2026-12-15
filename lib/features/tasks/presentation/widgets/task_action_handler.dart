@@ -116,6 +116,10 @@ class TaskActionHandler {
               : '${t.title} moved to completed',
         );
       case TaskAction.delete:
+        if (ref.read(currentUserRoleProvider) != UserRole.superAdmin) {
+          _snack('Only Super Admin can delete tasks');
+          return;
+        }
         final reason = await askTaskDeleteReason(context, t);
         if (reason == null || !context.mounted) return;
         final deleted = await runTaskAction(

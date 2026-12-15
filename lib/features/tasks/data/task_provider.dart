@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart' hide TaskStatus;
+import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
 import '../domain/models/task_event.dart';
 import '../domain/models/task_item.dart';
@@ -387,6 +388,9 @@ class TaskActions {
 
   /// Soft-deletes an open ticket; [reason] is required by the backend.
   Future<void> delete(TaskItem t, String reason) async {
+    if (_ref.read(currentUserRoleProvider) != UserRole.superAdmin) {
+      throw const RepositoryException('Only Super Admin can delete tasks');
+    }
     await _post('user/deleteTask', {'task_link': t.taskId, 'reason': reason});
     _ref.invalidate(deletedTasksProvider);
   }
