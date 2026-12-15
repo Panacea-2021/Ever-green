@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/auth/permissions.dart';
 import '../../core/router/routes.dart';
 import '../../core/utils/file_download.dart';
+import '../../features/auth/domain/models/user_model.dart';
 import '../../features/enquiries/data/enquiries_repository.dart';
 import '../../features/enquiries/domain/enquiry.dart';
 import '../../shared/providers/auth_state_provider.dart';
@@ -1314,6 +1315,7 @@ class _EnquiryDetailsDialogState extends ConsumerState<_EnquiryDetailsDialog> {
   Enquiry get _e => _loaded ?? widget.enquiry;
 
   Future<void> _delete() async {
+    if (ref.read(currentUserRoleProvider) != UserRole.superAdmin) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -2063,19 +2065,25 @@ class _EnquiryDetailsDialogState extends ConsumerState<_EnquiryDetailsDialog> {
               ),
               child: Row(
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: _delete,
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    label: const Text('Delete'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _danger,
-                      side: const BorderSide(color: _danger),
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  if (ref.watch(currentUserRoleProvider) ==
+                      UserRole.superAdmin) ...[
+                    OutlinedButton.icon(
+                      key: const ValueKey('enquiry-delete-button'),
+                      onPressed: _delete,
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      label: const Text('Delete'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _danger,
+                        side: const BorderSide(color: _danger),
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
+                    const SizedBox(width: 12),
+                  ],
                   // Create Task Button
                   ElevatedButton.icon(
                     onPressed: e.isConverted || _convertingToTask ? null : _convertToTask,

@@ -1544,19 +1544,12 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     // Super Admin may set a new password for any user. Stored passwords are
     // bcrypt hashes and cannot be shown, so the field starts empty: leaving it
     // empty keeps the current password, typing or generating one replaces it.
-    final viewerIsSuperAdmin =
-        ref.read(currentUserRoleProvider) == UserRole.superAdmin;
-    final roleChoices = viewerIsSuperAdmin
-        ? UserRole.values
-            .where((role) => kIsWeb || role != UserRole.superAdmin)
-            .toList()
-        : const [
-            UserRole.technician,
-            UserRole.seniorTechnician,
-            UserRole.coldRoomTechnician,
-            UserRole.clientAdmin,
-            UserRole.client,
-          ];
+    final actorRole = ref.read(currentUserRoleProvider);
+    final viewerIsSuperAdmin = actorRole == UserRole.superAdmin;
+    final roleChoices = creatableUserRolesFor(
+      actorRole,
+      allowSuperAdmin: kIsWeb && viewerIsSuperAdmin,
+    );
     final selectedCompanies = user.companies.map((c) => c.id).toSet();
     List<backend.Company> companies;
     try {

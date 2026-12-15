@@ -176,32 +176,31 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       setHeaderActions([]);
     }
 
-    Iterable<TaskItem> scoped = all;
+    final List<TaskItem> scopedList;
     if (widget.scope == TaskBoardScope.assignedToMe) {
       if (role.isTechnicianLevel) {
-        scoped = all.where((t) => t.visibleToTechnician(user?.backendId ?? 0));
+        scopedList =
+            all.where((t) => t.visibleToTechnician(user?.backendId ?? 0)).toList();
       } else if (role == UserRole.manager) {
-        scoped = all.where(
-          (t) => t.clientId != null && t.clientId == user?.backendId,
-        );
+        scopedList = all
+            .where((t) => t.clientId != null && t.clientId == user?.backendId)
+            .toList();
       } else {
-        scoped = all.where(
-          (t) => t.ownerId != null && t.ownerId == user?.backendId,
-        );
+        scopedList = all
+            .where((t) => t.ownerId != null && t.ownerId == user?.backendId)
+            .toList();
       }
     } else if (widget.scope == TaskBoardScope.raisedByMe) {
-      scoped = all.where(
-        (t) => t.clientId != null && t.clientId == user?.backendId,
-      );
-    } else if (role.isTechnicianLevel) {
-      scoped = all.where((t) => t.visibleToTechnician(user?.backendId ?? 0));
-    } else if (role == UserRole.client) {
-      scoped = all.where(
-        (t) => t.clientId != null && t.clientId == user?.backendId,
+      scopedList = all
+          .where((t) => t.clientId != null && t.clientId == user?.backendId)
+          .toList();
+    } else {
+      scopedList = scopeTasksForRoleBoard(
+        all,
+        role: role,
+        userId: user?.backendId ?? 0,
       );
     }
-
-    final scopedList = scoped.toList();
     List<TaskItem> visible = _filter == _BoardFilter.deleted
         ? deletedItems
         : _filterTasks(scopedList);
@@ -823,27 +822,159 @@ class _TaskCell extends StatelessWidget {
         child: Icon(Icons.build, size: 18, color: Colors.grey.shade400),
       ),
     );
+    final attached = task.attachedImages;
+    final screenshots = task.technicianScreenshots;
+    final allMedia = task.allMediaImages;
     final url = task.imageUrl;
     final isPhoto = url.startsWith('http://') || url.startsWith('https://');
+    final displayUrl = isPhoto
+        ? url
+        : (allMedia.isNotEmpty ? allMedia.first : url);
+    final showPhoto =
+        displayUrl.startsWith('http://') || displayUrl.startsWith('https://');
+    Widget thumb = ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
+        width: 40,
+        height: 40,
+        child: showPhoto ? taskImage(displayUrl, fallback: fallback) : fallback,
+      ),
+    );
+    if (allMedia.isNotEmpty) {
+      thumb = Tooltip(
+        message: allMedia.length == 1
+            ? 'View task image'
+            : 'View ${allMedia.length} task images',
+        child: InkWell(
+          key: ValueKey('task-image-thumb-${task.id}'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => showTaskImageViewer(context, allMedia),
+          child: thumb,
+        ),
+      );
+    }
     return Row(
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: SizedBox(
-            width: 40,
-            height: 40,
-            child: isPhoto ? taskImage(url, fallback: fallback) : fallback,
-          ),
-        ),
+        thumb,
         const SizedBox(width: 12),
         Expanded(
-          child: WebCellText(
-            task.title,
-            bold: true,
-            subtitle: task.ticketNo.isEmpty ? null : 'S.No ${task.ticketNo}',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              WebCellText(
+                task.title,
+                bold: true,
+                subtitle: task.ticketNo.isEmpty ? null : 'S.No ${task.ticketNo}',
+              ),
+              if (attached.isNotEmpty ||
+                  screenshots.isNotEmpty ||
+                  (task.rating != null && task.rating! > 0)) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    if (attached.isNotEmpty)
+                      _mediaPill(
+                        context,
+                        pillKey: ValueKey('task-image-pill-${task.id}'),
+                        icon: Icons.photo_library_outlined,
+                        label: attached.length == 1
+                            ? 'View Image'
+                            : 'View Images (${attached.length})',
+                        images: attached,
+                      ),
+                    if (screenshots.isNotEmpty)
+                      _mediaPill(
+                        context,
+                        pillKey: ValueKey('task-screenshot-pill-${task.id}'),
+                        icon: Icons.screenshot_monitor_outlined,
+                        label: screenshots.length == 1
+                            ? 'Screenshot'
+                            : 'Screenshots (${screenshots.length})',
+                        images: screenshots,
+                        background: const Color(0xFFEAF3FB),
+                        foreground: const Color(0xFF1565C0),
+                      ),
+                    if (task.rating != null && task.rating! > 0)
+                      Container(
+                        key: ValueKey('task-rating-pill-${task.id}'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF8E1),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 13,
+                              color: Color(0xFFF9A825),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${task.rating} / 5',
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFB26A00),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
           ),
         ),
       ],
+    );
+  }
+
+  Widget _mediaPill(
+    BuildContext context, {
+    required Key pillKey,
+    required IconData icon,
+    required String label,
+    required List<String> images,
+    Color background = const Color(0xFFE8F5E9),
+    Color foreground = const Color(0xFF106220),
+  }) {
+    return InkWell(
+      key: pillKey,
+      borderRadius: BorderRadius.circular(20),
+      onTap: () => showTaskImageViewer(context, images),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: foreground),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: WebTokens.fontFamily,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: foreground,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1260,6 +1391,49 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                           children: [
                             if (t.isIndividual) _pill('Individual', dot: false),
                             _pill(t.lifecycleLabel),
+                            if (t.hasTechnicianScreenshots)
+                              InkWell(
+                                key: ValueKey(
+                                  'task-card-screenshot-pill-${t.id}',
+                                ),
+                                borderRadius: BorderRadius.circular(48),
+                                onTap: () => showTaskImageViewer(
+                                  context,
+                                  t.technicianScreenshots,
+                                ),
+                                child: Container(
+                                  height: 24,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEAF3FB),
+                                    borderRadius: BorderRadius.circular(48),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.screenshot_monitor_outlined,
+                                        size: 12,
+                                        color: Color(0xFF1565C0),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        t.technicianScreenshots.length == 1
+                                            ? 'Screenshot'
+                                            : 'Screenshots (${t.technicianScreenshots.length})',
+                                        style: const TextStyle(
+                                          fontFamily: WebTokens.fontFamily,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF1565C0),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ],
@@ -1377,14 +1551,70 @@ class _WebTaskCardState extends State<_WebTaskCard> {
         child: Icon(Icons.build, size: 34, color: Colors.grey.shade400),
       ),
     );
+    final allMedia = t.allMediaImages;
     final url = t.imageUrl;
     final isPhoto = url.startsWith('http://') || url.startsWith('https://');
-    return ClipRRect(
+    final displayUrl =
+        isPhoto ? url : (allMedia.isNotEmpty ? allMedia.first : url);
+    final showPhoto =
+        displayUrl.startsWith('http://') || displayUrl.startsWith('https://');
+    final thumb = ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: SizedBox(
         width: 92,
         height: 92,
-        child: isPhoto ? taskImage(url, fallback: fallback) : fallback,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            showPhoto ? taskImage(displayUrl, fallback: fallback) : fallback,
+            if (allMedia.isNotEmpty)
+              Positioned(
+                right: 6,
+                bottom: 6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.photo_library_outlined,
+                        size: 11,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '${allMedia.length}',
+                        style: const TextStyle(
+                          fontFamily: WebTokens.fontFamily,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (allMedia.isEmpty) return thumb;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showTaskImageViewer(context, allMedia),
+      child: Tooltip(
+        message: allMedia.length == 1
+            ? 'View task image'
+            : 'View ${allMedia.length} task images',
+        child: thumb,
       ),
     );
   }
@@ -1563,23 +1793,18 @@ class _TaskActionsMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final actions = taskButtonsFor(task, user);
     final role = user?.role ?? UserRole.client;
-    final hideConfirmAndRate = role.isClientSide && isCompletedTab;
     // Filter out serviceReport (shown as button) and unassign.
-    // For POC and Company Manager on the Completed tab, also omit Confirm & Rate.
     final menuActions = actions
         .where(
           (b) =>
               b.action != TaskAction.serviceReport &&
-              b.action != TaskAction.unassign &&
-              !(hideConfirmAndRate && b.action == TaskAction.rate),
+              b.action != TaskAction.unassign,
         )
         .toList();
 
-    // Delete is only allowed for Super Admin / Manager AND only for Open tasks
+    // Delete is only allowed for Super Admin AND only for Open tasks
     // Tasks in Hold, In Progress, Completed, or Closed cannot be deleted
-    final isManagerial =
-        role == UserRole.superAdmin || role == UserRole.manager;
-    final canDelete = isManagerial && canDeleteTask(task);
+    final canDelete = canRoleDeleteTask(task, role);
 
     return PopupMenuButton<TaskAction>(
       icon: const Icon(

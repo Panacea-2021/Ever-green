@@ -4,8 +4,18 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../../../core/data/evergreen_repository.dart' show mediaUrl;
 import '../domain/models/task_event.dart';
 import '../domain/models/task_item.dart';
+
+typedef ReportImageLoader = Future<pw.ImageProvider?> Function(String url);
+
+class _ResolvedPhoto {
+  final String label;
+  final pw.ImageProvider? image;
+
+  const _ResolvedPhoto({required this.label, this.image});
+}
 
 /// Generates a printable / shareable "Service Report" PDF for a task, matching
 /// the Evergreen report layout: a navy company header, service + ticket info,
@@ -26,54 +36,112 @@ class ServiceReportService {
   static Future<Uint8List> build(
     TaskItem task, {
     List<TaskEvent> events = const [],
+    List<({String name, Uint8List bytes})> localScreenshots = const [],
+    ReportImageLoader? imageLoader,
   }) async {
+    final loader = imageLoader ?? _defaultImageLoader;
+
+    final techUrls = <String>{
+      for (final u in task.screenshotUrls)
+        if (mediaUrl(u).isNotEmpty) mediaUrl(u),
+      for (final h in task.source?.holdReasons ?? const [])
+        if (mediaUrl(h.image).isNotEmpty) mediaUrl(h.image),
+    }.toList();
+
+    final techSet = techUrls.toSet();
+    final attachmentUrls = <String>{
+      for (final u in task.attachedImages)
+        if (mediaUrl(u).isNotEmpty && !techSet.contains(mediaUrl(u)))
+          mediaUrl(u),
+    }.toList();
+
+    final resolvedAttachments = await Future.wait([
+      for (final url in attachmentUrls) _loadPhoto(url, loader),
+    ]);
+    final resolvedTechPhotos = <_ResolvedPhoto>[
+      ...await Future.wait([
+        for (final url in techUrls) _loadPhoto(url, loader),
+      ]),
+      for (final local in localScreenshots)
+        if (local.bytes.isNotEmpty)
+          _ResolvedPhoto(
+            label: local.name,
+            image: pw.MemoryImage(local.bytes),
+          ),
+    ];
+
     final doc = pw.Document();
 
     doc.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(24),
-        build: (context) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              _header(task),
-              _infoStrip(task),
-              pw.SizedBox(height: 10),
-              _threeColumn(task),
-              pw.SizedBox(height: 12),
-              _sectionBar(task.isIndividual ? 'TASK' : 'EQUIPMENT'),
-              _equipmentTable(task),
-              pw.SizedBox(height: 12),
-              _sectionBar('ISSUE'),
-              _issue(task),
-              pw.SizedBox(height: 12),
-              _sectionBar('TIMELINE OF EVENTS'),
-              _timeline(task, events),
-              pw.SizedBox(height: 12),
-              _sectionBar('TASK PHOTOS / ATTACHMENTS'),
-              _attachments(task),
-              pw.SizedBox(height: 12),
-              _sectionBar('CUSTOMER CONFIRMATION'),
-              _confirmation(task),
-              pw.SizedBox(height: 12),
-              _sectionBar('SERVICE COST'),
-              pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(vertical: 6),
-                child: pw.Text('-', style: const pw.TextStyle(fontSize: 10)),
-              ),
-              pw.Spacer(),
-              pw.Text(
-                'Evergreen Enterprises Sainathnagar, Hyderabad service.9@example.com',
-                style: const pw.TextStyle(fontSize: 7, color: _grey),
-              ),
-            ],
-          );
-        },
+        footer: (_) => pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 8),
+          child: pw.Text(
+            'Evergreen Enterprises Sainathnagar, Hyderabad service.9@example.com',
+            style: const pw.TextStyle(fontSize: 7, color: _grey),
+          ),
+        ),
+        build: (context) => [
+          _header(task),
+          _infoStrip(task),
+          pw.SizedBox(height: 10),
+          _threeColumn(task),
+          pw.SizedBox(height: 12),
+          _sectionBar(task.isIndividual ? 'TASK' : 'EQUIPMENT'),
+          _equipmentTable(task),
+          pw.SizedBox(height: 12),
+          _sectionBar('ISSUE'),
+          _issue(task),
+          pw.SizedBox(height: 12),
+          _sectionBar('TIMELINE OF EVENTS'),
+          _timeline(task, events),
+          pw.SizedBox(height: 12),
+          _sectionBar('TASK PHOTOS / ATTACHMENTS'),
+          _attachments(
+            attachments: resolvedAttachments,
+            technicianPhotos: resolvedTechPhotos,
+          ),
+          pw.SizedBox(height: 12),
+          _sectionBar('CUSTOMER CONFIRMATION'),
+          _confirmation(task),
+          pw.SizedBox(height: 12),
+          _sectionBar('SERVICE COST'),
+          pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(vertical: 6),
+            child: pw.Text('-', style: const pw.TextStyle(fontSize: 10)),
+          ),
+        ],
       ),
     );
 
     return doc.save();
+  }
+
+  static Future<pw.ImageProvider?> _defaultImageLoader(String url) async {
+    try {
+      return await networkImage(url).timeout(const Duration(seconds: 8));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<_ResolvedPhoto> _loadPhoto(
+    String url,
+    ReportImageLoader loader,
+  ) async {
+    final label = url.split('?').first.split('/').last;
+    pw.ImageProvider? image;
+    try {
+      image = await loader(url);
+    } catch (_) {
+      image = null;
+    }
+    return _ResolvedPhoto(
+      label: label.isEmpty ? 'image' : label,
+      image: image,
+    );
   }
 
   /// Generate and open the native share sheet for [task]. [bytes] is a
@@ -82,8 +150,14 @@ class ServiceReportService {
     TaskItem task, {
     Uint8List? bytes,
     List<TaskEvent> events = const [],
+    List<({String name, Uint8List bytes})> localScreenshots = const [],
   }) async {
-    final pdf = bytes ?? await build(task, events: events);
+    final pdf = bytes ??
+        await build(
+          task,
+          events: events,
+          localScreenshots: localScreenshots,
+        );
     await Printing.sharePdf(
       bytes: pdf,
       filename: 'Ticket_${_fileTicket(task)}.pdf',
@@ -95,10 +169,17 @@ class ServiceReportService {
     TaskItem task, {
     Uint8List? bytes,
     List<TaskEvent> events = const [],
+    List<({String name, Uint8List bytes})> localScreenshots = const [],
   }) async {
     await Printing.layoutPdf(
       name: 'Ticket_${_fileTicket(task)}',
-      onLayout: (format) async => bytes ?? await build(task, events: events),
+      onLayout: (format) async =>
+          bytes ??
+          await build(
+            task,
+            events: events,
+            localScreenshots: localScreenshots,
+          ),
     );
   }
 
@@ -456,8 +537,11 @@ class ServiceReportService {
     );
   }
 
-  static pw.Widget _attachments(TaskItem t) {
-    if (t.attachments.isEmpty) {
+  static pw.Widget _attachments({
+    required List<_ResolvedPhoto> attachments,
+    required List<_ResolvedPhoto> technicianPhotos,
+  }) {
+    if (attachments.isEmpty && technicianPhotos.isEmpty) {
       return pw.Padding(
         padding: const pw.EdgeInsets.symmetric(vertical: 6),
         child: pw.Text(
@@ -466,16 +550,83 @@ class ServiceReportService {
         ),
       );
     }
+
+    pw.Widget photoTile(_ResolvedPhoto photo) {
+      if (photo.image == null) {
+        return pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: pw.BoxDecoration(
+            color: _light,
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+            border: pw.Border.all(color: PdfColors.grey300),
+          ),
+          child: pw.Text(
+            '- ${photo.label}',
+            style: const pw.TextStyle(fontSize: 8.5, color: _blue),
+          ),
+        );
+      }
+      return pw.Container(
+        width: 148,
+        padding: const pw.EdgeInsets.all(4),
+        decoration: pw.BoxDecoration(
+          color: _light,
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+          border: pw.Border.all(color: PdfColors.grey300),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Container(
+              height: 96,
+              width: double.infinity,
+              alignment: pw.Alignment.center,
+              color: PdfColors.white,
+              child: pw.Image(photo.image!, fit: pw.BoxFit.contain),
+            ),
+            pw.SizedBox(height: 3),
+            pw.Text(
+              photo.label,
+              maxLines: 1,
+              style: const pw.TextStyle(fontSize: 7, color: _grey),
+            ),
+          ],
+        ),
+      );
+    }
+
+    pw.Widget group(String title, List<_ResolvedPhoto> items) {
+      return pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(
+            title,
+            style: const pw.TextStyle(
+              fontSize: 8.5,
+              color: _navy,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+          pw.SizedBox(height: 6),
+          pw.Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [for (final p in items) photoTile(p)],
+          ),
+        ],
+      );
+    }
+
     return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 6),
+      padding: const pw.EdgeInsets.symmetric(vertical: 8),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          for (final a in t.attachments)
-            pw.Text(
-              '• ${a.split('/').last}',
-              style: const pw.TextStyle(fontSize: 8.5, color: _blue),
-            ),
+          if (attachments.isNotEmpty) group('Task Attachments', attachments),
+          if (attachments.isNotEmpty && technicianPhotos.isNotEmpty)
+            pw.SizedBox(height: 10),
+          if (technicianPhotos.isNotEmpty)
+            group('Technician Photos / Screenshots', technicianPhotos),
         ],
       ),
     );

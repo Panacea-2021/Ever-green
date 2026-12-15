@@ -18,6 +18,26 @@ bool _canQueryUsers(UserRole role) =>
 
 bool canDeleteUsers(UserRole role) => role == UserRole.superAdmin;
 
+/// Roles an actor is allowed to assign when creating or editing a user.
+/// - Only Super Admin may create another Super Admin (on Web).
+/// - EG Manager cannot create or promote users to EG Manager or Super Admin.
+/// - Company Manager (client admin) may only create Company POCs.
+List<UserRole> creatableUserRolesFor(
+  UserRole actor, {
+  bool allowSuperAdmin = false,
+}) =>
+    UserRole.values.where((r) {
+      if (r == UserRole.superAdmin && !(allowSuperAdmin && actor == UserRole.superAdmin)) {
+        return false;
+      }
+      if (actor == UserRole.manager &&
+          (r == UserRole.manager || r == UserRole.superAdmin)) {
+        return false;
+      }
+      if (actor == UserRole.clientAdmin) return r == UserRole.client;
+      return true;
+    }).toList();
+
 /// Users visible to the signed-in admin (backend-scoped for client admins).
 /// Empty for roles the backend refuses.
 final usersListProvider = FutureProvider.autoDispose<List<User>>((ref) {

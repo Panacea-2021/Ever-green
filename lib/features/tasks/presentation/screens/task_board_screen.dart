@@ -184,42 +184,25 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
     if (widget.scope != null) {
       scoped = all.where(taskInScope);
-    } else if (!kIsWeb && role == UserRole.seniorTechnician) {
-      final uid = user?.backendId ?? 0;
-      scoped = all.where((t) => t.visibleToTechnician(uid));
-    } else if (role.isTechnicianLevel) {
-      // The backend already returns exactly what this technician may see
-      // (own tickets plus the open unassigned pool, or the full team for
-      // senior technicians). Re-filtering by owner here hid completed and
-      // confirmed tickets, so trust the server list as the website does.
-      scoped = all;
-    } else if (role == UserRole.client) {
-      final uid = user?.backendId ?? 0;
-      scoped = all.where((t) {
-        final own = t.clientId != null && t.clientId == uid;
-        // Mobile My Service Tasks keeps soft-deleted rows on the Deleted
-        // chip. Website keeps its existing list.
-        if (kIsWeb) return own;
-        return own && !t.isDeleted;
-      });
-    }
-
-    if (!kIsWeb && role == UserRole.seniorTechnician) {
-      final seen = <String>{};
-      scoped = scoped.where((t) {
-        final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
-        return seen.add(key);
-      });
-    }
-
-    // Cold Room, Company Manager, and Technician deleted requests can echo
-    // the active list. Keep those records on All Tasks only; Deleted uses
-    // deletedAt.
-    if (!kIsWeb &&
-        (role == UserRole.coldRoomTechnician ||
-            role == UserRole.clientAdmin ||
-            role == UserRole.technician)) {
-      scoped = scoped.where((t) => !t.isDeleted);
+      if (!kIsWeb && role == UserRole.seniorTechnician) {
+        final seen = <String>{};
+        scoped = scoped.where((t) {
+          final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
+          return seen.add(key);
+        });
+      }
+      if (!kIsWeb &&
+          (role == UserRole.coldRoomTechnician ||
+              role == UserRole.clientAdmin ||
+              role == UserRole.technician)) {
+        scoped = scoped.where((t) => !t.isDeleted);
+      }
+    } else {
+      scoped = scopeTasksForRoleBoard(
+        all,
+        role: role,
+        userId: user?.backendId ?? 0,
+      );
     }
 
     final searched = scoped.where((t) => t.matchesQuery(_query)).toList();
@@ -1483,6 +1466,23 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                           _pill(t.lifecycleLabel, statusColor, dot: true),
                           if (t.isIndividual)
                             _pill('Individual', const Color(0xFF125420)),
+                          if (t.hasTechnicianScreenshots)
+                            GestureDetector(
+                              key: ValueKey(
+                                'mobile-web-card-screenshot-pill-${t.id}',
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => showTaskImageViewer(
+                                context,
+                                t.technicianScreenshots,
+                              ),
+                              child: _pill(
+                                t.technicianScreenshots.length == 1
+                                    ? 'Screenshot'
+                                    : 'Screenshots (${t.technicianScreenshots.length})',
+                                const Color(0xFF1565C0),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -1654,9 +1654,56 @@ class _WebTaskCardState extends State<_WebTaskCard> {
         child: Icon(Icons.build, size: 40, color: Colors.grey.shade400),
       ),
     );
+    final allMedia = t.allMediaImages;
     final url = t.imageUrl;
     final isPhoto = url.startsWith('http://') || url.startsWith('https://');
-    return isPhoto ? taskImage(url, fallback: fallback) : fallback;
+    final displayUrl =
+        isPhoto ? url : (allMedia.isNotEmpty ? allMedia.first : url);
+    final showPhoto =
+        displayUrl.startsWith('http://') || displayUrl.startsWith('https://');
+    final img = showPhoto ? taskImage(displayUrl, fallback: fallback) : fallback;
+    if (allMedia.isEmpty) return img;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showTaskImageViewer(context, allMedia),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          img,
+          Positioned(
+            right: 10,
+            bottom: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.photo_library_outlined,
+                    size: 12,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${allMedia.length}',
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _star(bool filled) {
