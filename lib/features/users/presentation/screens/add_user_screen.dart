@@ -443,14 +443,17 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
     await result.fold(
       (failure) async {
-        if (isClientAdminPocCreate && failure is TimeoutFailure) {
+        // A slow response can time out after the server already created the
+        // user; check the list so that still ends in a success message.
+        if (failure is TimeoutFailure) {
           try {
             ref.invalidate(usersListProvider);
             final users = await ref.read(usersListProvider.future);
             final createdEmail = _emailController.text.trim().toLowerCase();
             final found = users.any((u) => u.email.trim().toLowerCase() == createdEmail);
             if (found && context.mounted) {
-              context.pop('poc_created');
+              if (role.isTechnicianLevel) ref.invalidate(repo.techniciansProvider);
+              context.pop(isClientAdminPocCreate ? 'poc_created' : 'created');
               return;
             }
           } catch (_) {

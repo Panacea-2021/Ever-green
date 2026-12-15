@@ -15,6 +15,7 @@ import 'shared/providers/auth_state_provider.dart';
 import 'shared/widgets/global_scroll_to_top.dart';
 import 'features/settings/data/settings_preferences.dart';
 import 'features/notifications/data/notifications_provider.dart';
+import 'features/notifications/data/web_notification_watcher.dart';
 import 'features/dashboard/data/analytics_provider.dart';
 import 'features/dashboard/data/analytics_history_provider.dart';
 import 'l10n/app_localizations.dart';
@@ -54,6 +55,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   GoRouter? _router;
   int? _pendingTaskId;
   bool _notificationsWarmed = false;
+  WebNotificationWatcher? _notificationWatcher;
 
   @override
   void initState() {
@@ -87,6 +89,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   @override
   void dispose() {
     _tapSub?.cancel();
+    _notificationWatcher?.stop();
     _router?.routerDelegate.removeListener(_openPendingTask);
     super.dispose();
   }
@@ -117,6 +120,20 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
       _notificationsWarmed = false;
     }
 
+    // Website only: keep the notification list live while the site is open.
+    if (kIsWeb) {
+      if (isAuth) {
+        _notificationWatcher ??= WebNotificationWatcher(ref);
+        if (!_notificationWatcher!.isRunning) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _notificationWatcher?.start();
+          });
+        }
+      } else {
+        _notificationWatcher?.stop();
+      }
+    }
+
     final lang = prefs.language;
     final locale = switch (lang) {
       'Hindi' => const Locale('hi'),
@@ -137,21 +154,21 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         routerConfig: router,
-        builder: (context, child) => kIsWeb
-            ? WebSuccessToastHost(
-                child: GlobalScrollToTop(
+        builder: (context, child) => WebSuccessToastHost(
+          child: kIsWeb
+              ? GlobalScrollToTop(
                   child: WebModuleFrame(
                     router: router,
                     child: child ?? const SizedBox.shrink(),
                   ),
+                )
+              // Android back on AMCs/Tasks/Profile returns to Home instead of
+              // letting the OS close the app.
+              : RootTabBackHandling(
+                  router: router,
+                  child: child ?? const SizedBox.shrink(),
                 ),
-              )
-            // Android back on AMCs/Tasks/Profile returns to Home instead of
-            // letting the OS close the app.
-            : RootTabBackHandling(
-                router: router,
-                child: child ?? const SizedBox.shrink(),
-              ),
+        ),
       ),
     );
   }

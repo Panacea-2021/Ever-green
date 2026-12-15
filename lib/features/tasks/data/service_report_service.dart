@@ -1,9 +1,11 @@
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../../../core/data/evergreen_repository.dart' show mediaUrl;
 import '../domain/models/task_event.dart';
 import '../domain/models/task_item.dart';
 
@@ -21,60 +23,115 @@ class ServiceReportService {
   static const PdfColor _light = PdfColor.fromInt(0xFFF1F4F8);
   static const PdfColor _red = PdfColor.fromInt(0xFFD32F2F);
 
+  static String _optimizeImageUrl(String url) {
+    if (url.contains('res.cloudinary.com/') &&
+        url.contains('/image/upload/') &&
+        !url.contains('/image/upload/w_')) {
+      return url.replaceFirst(
+        '/image/upload/',
+        '/image/upload/w_600,q_auto:good,f_jpg/',
+      );
+    }
+    return url;
+  }
+
+  static Future<List<(String, pw.MemoryImage?)>> _loadAttachmentImages(
+    TaskItem task,
+  ) async {
+    final seen = <String>{};
+    final sources = <String>[];
+    for (final raw in [...task.attachments, ...task.screenshotUrls]) {
+      final resolved = mediaUrl(raw).trim();
+      if (resolved.isNotEmpty && seen.add(resolved)) {
+        sources.add(resolved);
+      }
+    }
+    if (sources.isEmpty) return const [];
+
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 3),
+        receiveTimeout: const Duration(seconds: 4),
+        responseType: ResponseType.bytes,
+      ),
+    );
+
+    const maxEmbedded = 10;
+    return Future.wait(
+      List.generate(sources.length, (i) async {
+        final src = sources[i];
+        final label = src.split(RegExp(r'[?#]')).first.split('/').last;
+        final safeLabel = label.isEmpty ? 'Attachment ${i + 1}' : label;
+        if (i >= maxEmbedded || !src.startsWith('http')) {
+          return (safeLabel, null);
+        }
+        try {
+          final resp = await dio.get<List<int>>(_optimizeImageUrl(src));
+          final data = resp.data;
+          if (data != null && data.length >= 4) {
+            return (safeLabel, pw.MemoryImage(Uint8List.fromList(data)));
+          }
+        } catch (_) {}
+        return (safeLabel, null);
+      }),
+    );
+  }
+
   /// Build the PDF bytes for [task]. [events] (the ticket's timeline)
   /// supply who raised, assigned, accepted, started, completed and closed it.
   static Future<Uint8List> build(
     TaskItem task, {
     List<TaskEvent> events = const [],
   }) async {
+    final loadedAttachments = await _loadAttachmentImages(task);
     final doc = pw.Document();
 
     doc.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(24),
-        build: (context) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              _header(task),
-              _infoStrip(task),
-              pw.SizedBox(height: 10),
-              _threeColumn(task),
-              pw.SizedBox(height: 12),
-              _sectionBar(task.isIndividual ? 'TASK' : 'EQUIPMENT'),
-              _equipmentTable(task),
-              pw.SizedBox(height: 12),
-              _sectionBar('ISSUE'),
-              _issue(task),
-              pw.SizedBox(height: 12),
-              _sectionBar('TIMELINE OF EVENTS'),
-              _timeline(task, events),
-              pw.SizedBox(height: 12),
-              _sectionBar('TASK PHOTOS / ATTACHMENTS'),
-              _attachments(task),
-              pw.SizedBox(height: 12),
-              _sectionBar('CUSTOMER CONFIRMATION'),
-              _confirmation(task),
-              pw.SizedBox(height: 12),
-              _sectionBar('SERVICE COST'),
-              pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(vertical: 6),
-                child: pw.Text('-', style: const pw.TextStyle(fontSize: 10)),
-              ),
-              pw.Spacer(),
-              pw.Text(
-                'Evergreen Enterprises Sainathnagar, Hyderabad service.9@example.com',
-                style: const pw.TextStyle(fontSize: 7, color: _grey),
-              ),
-            ],
-          );
-        },
+        footer: (_) => pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 8),
+          child: pw.Text(
+            'Evergreen Enterprises Sainathnagar, Hyderabad service.9@example.com',
+            style: const pw.TextStyle(fontSize: 7, color: _grey),
+          ),
+        ),
+        build: (context) => [
+          _header(task),
+          _infoStrip(task),
+          pw.SizedBox(height: 10),
+          _threeColumn(task),
+          pw.SizedBox(height: 12),
+          _sectionBar(task.isIndividual ? 'TASK' : 'EQUIPMENT'),
+          _equipmentTable(task),
+          pw.SizedBox(height: 12),
+          _sectionBar('ISSUE'),
+          _issue(task),
+          pw.SizedBox(height: 12),
+          _sectionBar('TIMELINE OF EVENTS'),
+          _timeline(task, events),
+          pw.SizedBox(height: 12),
+          _sectionBar('TASK PHOTOS / ATTACHMENTS'),
+          _attachments(loadedAttachments),
+          pw.SizedBox(height: 12),
+          _sectionBar('CUSTOMER CONFIRMATION'),
+          _confirmation(task),
+          pw.SizedBox(height: 12),
+          _sectionBar('SERVICE COST'),
+          pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(vertical: 6),
+            child: pw.Text('-', style: const pw.TextStyle(fontSize: 10)),
+          ),
+        ],
       ),
     );
 
     return doc.save();
   }
+
+  /// Suggested PDF file name for [task].
+  static String fileName(TaskItem task) => 'Ticket_${_fileTicket(task)}.pdf';
 
   /// Generate and open the native share sheet for [task]. [bytes] is a
   /// ready-made report (e.g. the backend's PDF); otherwise one is built.
@@ -86,7 +143,7 @@ class ServiceReportService {
     final pdf = bytes ?? await build(task, events: events);
     await Printing.sharePdf(
       bytes: pdf,
-      filename: 'Ticket_${_fileTicket(task)}.pdf',
+      filename: fileName(task),
     );
   }
 
@@ -397,6 +454,14 @@ class ServiceReportService {
         ),
       if (t.startedAt != null)
         ('Work started', t.startedAt, 'Service Engineer started work on-site.'),
+      if (t.escalated)
+        (
+          'Escalated',
+          t.source?.updatedAt,
+          t.escalationReason != null && t.escalationReason!.trim().isNotEmpty
+              ? 'Reason: ${t.escalationReason!.trim()}'
+              : 'Ticket escalated.'
+        ),
       if (t.resolvedAt != null)
         (
           'Work completed',
@@ -456,8 +521,8 @@ class ServiceReportService {
     );
   }
 
-  static pw.Widget _attachments(TaskItem t) {
-    if (t.attachments.isEmpty) {
+  static pw.Widget _attachments(List<(String, pw.MemoryImage?)> items) {
+    if (items.isEmpty) {
       return pw.Padding(
         padding: const pw.EdgeInsets.symmetric(vertical: 6),
         child: pw.Text(
@@ -466,16 +531,57 @@ class ServiceReportService {
         ),
       );
     }
+    final photos = items.where((item) => item.$2 != null).toList();
+    final textOnly = items.where((item) => item.$2 == null).toList();
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 6),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          for (final a in t.attachments)
-            pw.Text(
-              '• ${a.split('/').last}',
-              style: const pw.TextStyle(fontSize: 8.5, color: _blue),
+          if (photos.isNotEmpty)
+            pw.Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final item in photos)
+                  pw.Container(
+                    width: 258,
+                    padding: const pw.EdgeInsets.all(4),
+                    decoration: pw.BoxDecoration(
+                      border: pw.Border.all(color: _light, width: 1),
+                      color: PdfColors.grey50,
+                    ),
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Container(
+                          width: 250,
+                          height: 135,
+                          alignment: pw.Alignment.center,
+                          child: pw.Image(
+                            item.$2!,
+                            fit: pw.BoxFit.contain,
+                          ),
+                        ),
+                        pw.SizedBox(height: 3),
+                        pw.Text(
+                          item.$1,
+                          maxLines: 1,
+                          style: const pw.TextStyle(fontSize: 7.5, color: _grey),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
+          if (textOnly.isNotEmpty) ...[
+            if (photos.isNotEmpty) pw.SizedBox(height: 6),
+            for (final item in textOnly)
+              pw.Text(
+                '• ${item.$1}',
+                style: const pw.TextStyle(fontSize: 8.5, color: _blue),
+              ),
+          ],
         ],
       ),
     );

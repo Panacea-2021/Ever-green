@@ -1,7 +1,6 @@
 import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/models/backend_models.dart' hide TaskStatus;
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
-import 'package:evergreen/features/issue_types/presentation/screens/issue_types_screen.dart';
 import 'package:evergreen/features/pickers/presentation/screens/location_picker_screen.dart';
 import 'package:evergreen/features/pickers/presentation/widgets/picker_scaffold.dart';
 import 'package:evergreen/features/tasks/data/task_provider.dart';
@@ -187,28 +186,4 @@ void main() {
     );
   });
 
-  testWidgets('Service Types screen lists types', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          allServiceTypesProvider.overrideWith(
-            (ref) async => const [
-              ServiceType(id: 1, name: 'Chiller AMC'),
-              ServiceType(id: 2, name: 'Lift AMC', isActive: false),
-            ],
-          ),
-        ],
-        child: const MaterialApp(home: ServiceTypesScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Service Types'), findsOneWidget);
-    expect(find.text('New Service Type'), findsOneWidget);
-    expect(find.byKey(const Key('serviceType-1')), findsOneWidget);
-    expect(find.text('Inactive'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('addServiceType')));
-    await tester.pumpAndSettle();
-    expect(find.text('New service type'), findsOneWidget);
-    expect(find.byKey(const Key('serviceTypeNameField')), findsOneWidget);
-  });
 }

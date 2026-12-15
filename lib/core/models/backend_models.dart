@@ -365,10 +365,15 @@ class Company {
     return serviceType!.label;
   }
 
-  bool get isAmcExpired =>
-      serviceType == CompanyServiceType.amc &&
-      endDate != null &&
-      endDate!.isBefore(DateTime.now());
+  /// Expired only once the end day is before today, so the last day itself is
+  /// still valid and the company expires the next day. Compares dates only.
+  bool get isAmcExpired {
+    if (serviceType != CompanyServiceType.amc || endDate == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final end = DateTime(endDate!.year, endDate!.month, endDate!.day);
+    return end.isBefore(today);
+  }
 
   factory Company.fromJson(Map<String, dynamic> json) {
     // Accept several possible backend shapes for the linked company manager /

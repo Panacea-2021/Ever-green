@@ -201,8 +201,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         if (!mounted || epoch != _pushPrefEpoch) return;
         if (permission == 'granted') {
           // Permission granted. Save preference only after actual grant.
-          // (FCM server-push subscription is not configured for web in this build.)
           await _savePushPref(prefs, true);
+          // Also subscribe this browser for pushes while the tab is in the
+          // background. Popups while the site is open work without it.
+          unawaited(push.registerForUser());
           if (!mounted || epoch != _pushPrefEpoch) return;
           setState(() => _pushNotifications = true);
           _toast('Push notifications turned on');

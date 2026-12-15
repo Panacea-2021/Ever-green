@@ -48,9 +48,6 @@ class IssueTypesScreen extends ConsumerStatefulWidget {
 
 /// Same screen for service types, which are set on equipment and shown when
 /// raising a ticket for it.
-class ServiceTypesScreen extends IssueTypesScreen {
-  const ServiceTypesScreen({super.key}) : super(kind: ManagedTypeKind.service);
-}
 
 class _IssueTypesScreenState extends ConsumerState<IssueTypesScreen> {
   final Set<int> _busy = {};

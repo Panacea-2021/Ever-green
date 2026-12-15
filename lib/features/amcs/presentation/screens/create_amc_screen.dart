@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -508,21 +510,28 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final name = _companyController.text.trim();
     final branch = _branchNameController.text.trim();
     final gst = _gstController.text.trim().toUpperCase();
+    final address = _addressController.text.trim();
     final email = _companyEmailController.text.trim();
     if (name.isEmpty) return 'Please enter company name';
-    // Website Create Company treats branch as optional. Mobile and Edit
-    // Company still require it.
-    if (!(kIsWeb && !widget.isEdit) && branch.isEmpty) {
+    if (!widget.isEdit && gst.isEmpty) {
+      return 'Please enter GST number';
+    }
+    if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
+      return 'Please enter a valid GST number';
+    }
+    if (address.isEmpty) {
+      return 'Please enter company address';
+    }
+    // Create Company (both web and mobile) only requires Company Name, GST,
+    // and Address; Edit Company still requires branch and service type.
+    if (widget.isEdit && branch.isEmpty) {
       return 'Please enter branch name';
     }
     if (email.isNotEmpty &&
         !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
       return 'Please enter a valid company email';
     }
-    if (gst.isNotEmpty && !_gstPattern.hasMatch(gst)) {
-      return 'Please enter a valid GST number';
-    }
-    if (!(kIsWeb && !widget.isEdit) && _serviceType == null) {
+    if (widget.isEdit && _serviceType == null) {
       return 'Please select AMC / Non-AMC / Regular';
     }
     if (_isAmc &&
@@ -760,7 +769,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
       final saved = original != null
           ? await repo.updateCompany(original.id, input)
-          : await repo.createCompany(input, omitEmptyOptionals: webCreate);
+          : await repo.createCompany(input, omitEmptyOptionals: true);
       final emailFailed = _offersCredentialsEmail &&
           _hasAdminDetails &&
           _sendCredentials &&
@@ -782,9 +791,10 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ? ' The login email to the company manager could not be sent.'
               : '');
       if (!mounted) return;
+      FocusManager.instance.primaryFocus?.unfocus();
+      showSuccessToast(context, successMsg, isWarning: emailFailed);
+      ref.invalidate(companiesProvider);
       if (kIsWeb && original == null) {
-        showWebSuccessToast(context, successMsg);
-        ref.invalidate(companiesProvider);
         if (context.canPop()) {
           context.pop('created');
         } else {
@@ -792,11 +802,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         }
         return;
       }
-      _showTopNotification(
-        context,
-        message: successMsg,
-        type: emailFailed ? _NotifType.warning : _NotifType.success,
-      );
       if (mounted) {
         try {
           if (context.canPop()) {
@@ -2307,16 +2312,20 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 ),
               ),
             if (_offersCredentialsEmail)
-              CheckboxListTile(
-                key: const Key('sendCredentialsCheckbox'),
-                value: _sendCredentials,
-                onChanged: (v) => setState(() => _sendCredentials = v ?? false),
-                activeColor: AppColors.primary,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
-                  'Send the company manager these login details by email',
-                  style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  key: const Key('sendCredentialsCheckbox'),
+                  value: _sendCredentials,
+                  onChanged: (v) =>
+                      setState(() => _sendCredentials = v ?? false),
+                  activeColor: AppColors.primary,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'Send the company manager these login details by email',
+                    style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                  ),
                 ),
               ),
           ],
@@ -2508,10 +2517,12 @@ class _TopNotificationState extends State<_TopNotification>
     duration: const Duration(milliseconds: 250),
   )..forward();
 
+  Timer? _dismissTimer;
+
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(seconds: 4), () {
+    _dismissTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) {
         _ctrl.reverse().then((_) {
           if (mounted) widget.onDismiss();
@@ -2522,6 +2533,7 @@ class _TopNotificationState extends State<_TopNotification>
 
   @override
   void dispose() {
+    _dismissTimer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }
@@ -2545,8 +2557,10 @@ class _TopNotificationState extends State<_TopNotification>
           Icons.error_outline
         ),
     };
+    final topInset = MediaQuery.paddingOf(context).top;
     return Positioned(
-      top: 16,
+      top: topInset + 16,
+      left: kIsWeb ? null : 16,
       right: 16,
       child: FadeTransition(
         opacity: _ctrl,

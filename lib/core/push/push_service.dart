@@ -49,6 +49,15 @@ class PushService {
     return id != null && id > 0 ? id : null;
   }
 
+  /// Fires on the web when a push arrives while the site is open, so the list
+  /// and badge can refresh right away instead of waiting for the next poll.
+  static final _webForegroundMessages = StreamController<void>.broadcast();
+  static Stream<void> get webForegroundMessages =>
+      _webForegroundMessages.stream;
+
+  /// Opens a task from a tapped browser popup.
+  static void openTask(int? id) => _openTask(id);
+
   static void _openTask(int? id) {
     if (id == null) return;
     if (_taskTaps.hasListener) {
@@ -83,10 +92,11 @@ class PushService {
           final body =
               message.notification?.body ?? message.data['body']?.toString();
           if (title != null || body != null) {
-            // The web service worker or browser notification API may already
-            // display the payload. Foreground taps are handled via data action.
             debugPrint('PushService: Foreground notification $title - $body');
           }
+          // The popup itself comes from the notification watcher, which also
+          // honours the Push Notifications setting.
+          _webForegroundMessages.add(null);
         });
         FirebaseMessaging.onMessageOpenedApp.listen(
           (message) => _openTask(_taskIdOf(message.data)),

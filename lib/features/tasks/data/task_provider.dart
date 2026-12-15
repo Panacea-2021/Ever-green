@@ -366,10 +366,12 @@ class TaskActions {
 
   Future<void> escalate(TaskItem t, {required String reason}) async {
     await _post('user/escalateTask', {'task_link': t.taskId, 'reason': reason});
+    _ref.invalidate(taskTimelineProvider(t.taskId));
   }
 
   Future<void> deescalate(TaskItem t) async {
     await _post('user/deescalateTask', {'task_link': t.taskId});
+    _ref.invalidate(taskTimelineProvider(t.taskId));
   }
 
   /// Moves the ticket to [status] (`updateTaskStatus`). Use [startWork] and
