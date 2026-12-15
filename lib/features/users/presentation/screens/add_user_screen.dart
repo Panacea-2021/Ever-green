@@ -251,17 +251,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     );
   }
 
-  /// Only a super admin may create another super admin; client admins only
-  /// manage their own company's client users.
-  List<UserRole> _creatableRoles(UserRole actor) => UserRole.values.where((r) {
-        if (r == UserRole.superAdmin) return false;
-        // EG Manager must not be able to assign/create another EG Manager.
-        if (actor == UserRole.manager && r == UserRole.manager) {
-          return false;
-        }
-        if (actor == UserRole.clientAdmin) return r == UserRole.client;
-        return true;
-      }).toList();
+  /// Only a super admin may create another super admin; EG Manager cannot
+  /// create another EG Manager; client admins only manage their company's POCs.
+  List<UserRole> _creatableRoles(UserRole actor) => creatableUserRolesFor(actor);
 
   /// Company Manager (client admin) may only create POCs for their own company.
   bool get _isClientAdminActor =>
@@ -364,11 +356,16 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   Future<void> _handleSave() async {
     if (_isSaving || !(_formKey.currentState?.validate() ?? false)) return;
+    final actor = ref.read(currentUserRoleProvider);
     final role = _selectedRole ?? UserRole.client;
-    if (role == UserRole.superAdmin) {
+    if (role == UserRole.superAdmin || !_creatableRoles(actor).contains(role)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Super Admin cannot be created from this form.'),
+        SnackBar(
+          content: Text(
+            role == UserRole.superAdmin
+                ? 'Super Admin cannot be created from this form.'
+                : 'You are not allowed to create a ${role.label} user.',
+          ),
           backgroundColor: AppColors.error,
         ),
       );
@@ -385,7 +382,6 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       return;
     }
 
-    final actor = ref.read(currentUserRoleProvider);
     final isClientAdminPocCreate =
         actor == UserRole.clientAdmin && role == UserRole.client;
 
@@ -748,23 +744,26 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     },
                   ),
                   const SizedBox(height: 10),
-                  CheckboxListTile(
-                    key: const Key('sendCredentialsCheckbox'),
-                    value: _sendCredentials,
-                    onChanged: (v) =>
-                        setState(() => _sendCredentials = v ?? false),
-                    activeColor: _green,
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: const Text(
-                      'Send the user these login details by email',
-                      style: TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.black87,
+                  Material(
+                    type: MaterialType.transparency,
+                    child: CheckboxListTile(
+                      key: const Key('sendCredentialsCheckbox'),
+                      value: _sendCredentials,
+                      onChanged: (v) =>
+                          setState(() => _sendCredentials = v ?? false),
+                      activeColor: _green,
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text(
+                        'Send the user these login details by email',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.black87,
+                        ),
                       ),
                     ),
                   ),
@@ -1551,16 +1550,19 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                 ],
               ),
               const SizedBox(height: 8),
-              CheckboxListTile(
-                key: const Key('sendCredentialsCheckbox'),
-                value: _sendCredentials,
-                onChanged: (v) => setState(() => _sendCredentials = v ?? false),
-                activeColor: _green,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
-                  'Send the user these login details by email',
-                  style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  key: const Key('sendCredentialsCheckbox'),
+                  value: _sendCredentials,
+                  onChanged: (v) => setState(() => _sendCredentials = v ?? false),
+                  activeColor: _green,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'Send the user these login details by email',
+                    style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
