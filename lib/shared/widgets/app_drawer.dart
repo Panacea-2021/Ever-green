@@ -47,7 +47,9 @@ class AppDrawer extends ConsumerWidget {
     final size = MediaQuery.of(context).size;
     final location =
         GoRouter.of(context).routerDelegate.currentConfiguration.uri.path;
-    final companiesCount = ref.watch(drawerCompaniesCountProvider);
+    final companiesCount = Permissions.canAccessRoute(role, Routes.amcs)
+        ? ref.watch(drawerCompaniesCountProvider)
+        : null;
     final usersCount = Permissions.canManageUsers(role)
         ? ref.watch(drawerUsersCountProvider).valueOrNull
         : null;

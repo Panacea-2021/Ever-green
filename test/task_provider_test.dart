@@ -162,11 +162,16 @@ void main() {
       }
     });
 
-    test('client-side roles confirm & rate completed, unrated work', () {
+    test('client admin, POC, manager, and super admin can rate completed work', () {
       final done = item(row(status: 'completed', approval: 'completed', technician: tech));
       expect(taskActionsFor(done, user(UserRole.clientAdmin, 8)), contains(TaskAction.rate));
+      expect(taskActionsFor(done, user(UserRole.client, 5)), contains(TaskAction.rate));
+      expect(taskActionsFor(done, user(UserRole.superAdmin, 1)), contains(TaskAction.rate));
+      expect(taskActionsFor(done, user(UserRole.manager, 1)), contains(TaskAction.rate));
+      expect(taskActionsFor(done, user(UserRole.client, 8)), isNot(contains(TaskAction.rate)));
       final rated = item(row(status: 'completed', approval: 'completed', technician: tech, rating: 4));
       expect(taskActionsFor(rated, user(UserRole.clientAdmin, 8)), isNot(contains(TaskAction.rate)));
+      expect(taskActionsFor(rated, user(UserRole.superAdmin, 1)), isNot(contains(TaskAction.rate)));
     });
 
     test('closed tickets show only Service Report for all roles', () {

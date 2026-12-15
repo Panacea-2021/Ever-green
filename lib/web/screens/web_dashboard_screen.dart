@@ -46,9 +46,11 @@ class WebDashboardScreen extends ConsumerWidget {
 
     bool pending(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
     final taskCountsLoading = pending(taskCountsAsync);
-    final companiesAsync = ref.watch(companiesProvider);
-    final companiesLoading = pending(companiesAsync);
-    final amcCount = companiesAsync.valueOrNull?.length;
+    final needsCompanies = Permissions.canViewRenewals(role) ||
+        Permissions.canViewOrgOverview(role);
+    final companiesAsync = needsCompanies ? ref.watch(companiesProvider) : null;
+    final companiesLoading = companiesAsync != null && pending(companiesAsync);
+    final amcCount = companiesAsync?.valueOrNull?.length;
 
     // Pre-cache technicians for roles that can access Search, so the Search
     // module's Service Engineers card resolves instantly instead of fetching

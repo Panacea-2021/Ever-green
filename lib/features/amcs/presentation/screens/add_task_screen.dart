@@ -329,24 +329,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   static const _inactiveCompanyMessage =
       'This company is inactive. Task and Equipment creation is not allowed.';
 
-  /// Fresh company status from the existing companies API. Blocks only a
-  /// create when that record is inactive. Edit and the website keep their
-  /// current checks.
-  Future<bool> _mobileCreateBlockedForInactiveCompany() async {
-    if (kIsWeb || _isEdit || _companyId == null) return false;
-    List<Company> latest;
-    try {
-      latest = await ref.refresh(companiesProvider.future);
-    } catch (_) {
-      latest = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
-    }
-    if (!mounted) return true;
-    for (final company in latest) {
-      if (company.id == _companyId) return !company.hasActiveStatus;
-    }
-    return false;
-  }
-
+  /// Company status is already on the selected company. Creating a task does
+  /// not download the company list again.
   Future<void> _saveTask(
     TaskItem? editing,
     List<IssueType> issueTypes,
@@ -356,28 +340,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final l10n = AppLocalizations.of(context);
     if (_companyName == null) return _snack(l10n?.pleaseSelectCompany ?? 'Please select a company');
     if (_companyId == null) return _snack(l10n?.pleaseSelectBranch ?? 'Please select a branch');
-    if (kIsWeb && !_isEdit) {
-      try {
-        final latestCompanies = await ref.refresh(companiesProvider.future);
-        if (!mounted) return;
-        Company? matched;
-        for (final c in latestCompanies) {
-          if (c.id == _companyId) {
-            matched = c;
-            break;
-          }
-        }
-        if (matched != null && !matched.isActive) {
-          _snack(
-            'Cannot create a task for an inactive company. Please select an active company.',
-          );
-          return;
-        }
-      } catch (_) {}
-    }
-    if (await _mobileCreateBlockedForInactiveCompany()) {
-      if (!mounted) return;
-      _snack(_inactiveCompanyMessage);
+    if (!_isEdit && _selectedCompany != null && !_selectedCompany!.hasActiveStatus) {
+      _snack(
+        kIsWeb
+            ? 'Cannot create a task for an inactive company. Please select an active company.'
+            : _inactiveCompanyMessage,
+      );
       return;
     }
     if (_equipmentId == null) return _snack(l10n?.pleaseSelectEquipment ?? 'Please select equipment');
@@ -485,7 +453,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final l10n = AppLocalizations.of(context);
     final user = ref.watch(currentUserProvider);
     final role = ref.watch(currentUserRoleProvider);
-    final tasksAsync = ref.watch(taskItemsProvider);
+    final tasksAsync = _isEdit
+        ? ref.watch(taskItemsProvider)
+        : const AsyncValue<List<TaskItem>>.data(<TaskItem>[]);
     final editing = _editingTask(tasksAsync.valueOrNull ?? const []);
     if (editing != null && !_prefilledEdit) _prefillFrom(editing);
 
@@ -1163,14 +1133,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   Future<void> _pickEquipment() async {
     final companyId = _companyId;
     if (companyId == null) return;
-    // Refresh equipment list to ensure newly created equipment is visible.
-    // On mobile, open the picker immediately instead of blocking the tap on
-    // the network round-trip; PickerScaffold renders the loading/list state.
+    // Open the picker immediately. It shows its own loading state while the
+    // equipment list refreshes.
     ref.invalidate(equipmentsProvider(companyId));
-    if (kIsWeb) {
-      await ref.read(equipmentsProvider(companyId).future);
-      if (!mounted) return;
-    }
     final picked = await EquipmentPickerScreen.open(
       context,
       companyId: companyId,

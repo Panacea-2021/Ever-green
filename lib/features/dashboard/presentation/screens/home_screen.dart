@@ -204,10 +204,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ref.read(taskCountsProvider.future),
         if (!kIsWeb &&
             (ref.read(currentUserRoleProvider) == UserRole.seniorTechnician ||
-                ref.read(currentUserRoleProvider) == UserRole.technician ||
-                ref.read(currentUserRoleProvider) == UserRole.client))
+                ref.read(currentUserRoleProvider) == UserRole.technician))
           ref.read(tasksProvider.future),
-        ref.read(analyticsHistoryProvider.future),
+        if (ref.read(currentUserRoleProvider) == UserRole.superAdmin ||
+            ref.read(currentUserRoleProvider) == UserRole.manager ||
+            ref.read(currentUserRoleProvider) == UserRole.seniorTechnician)
+          ref.read(analyticsHistoryProvider.future),
       ]);
     } catch (_) {
       // Shown by the load-error row.
@@ -255,44 +257,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
       return TaskCounts(byStatus);
     }
-    // POC Home was using getAllTasksCount, which counts every ticket in the
-    // company and can include deleted rows. My Service Tasks counts only
-    // tickets this POC created, with deleted rows kept off All.
+    // POC counts come from getAllTasksCount (only the tickets this POC
+    // created). Do not wait for the full task list.
     if (!kIsWeb && role == UserRole.client) {
-      return _pocTaskCounts();
+      return ref.watch(taskCountsProvider).valueOrNull;
     }
     return ref.watch(taskCountsProvider).valueOrNull;
-  }
-
-  /// Same records as mobile My Service Tasks for [UserRole.client]:
-  /// `clientId` is the user who created the ticket, and `deletedAt` stays
-  /// out of Open, Hold, In Progress, Completed, Confirmed and the total.
-  TaskCounts? _pocTaskCounts() {
-    final user = ref.watch(currentUserProvider);
-    final items = ref.watch(taskItemsProvider).valueOrNull;
-    if (items == null) return null;
-    final uid = user?.backendId ?? 0;
-    final byStatus = <TaskStatus, int>{
-      TaskStatus.open: 0,
-      TaskStatus.hold: 0,
-      TaskStatus.inProgress: 0,
-      TaskStatus.completed: 0,
-      TaskStatus.closed: 0,
-    };
-    for (final task in items) {
-      if (task.clientId == null || task.clientId != uid || task.isDeleted) {
-        continue;
-      }
-      final status = switch (task.serviceStatus) {
-        ti.ServiceStatus.open => TaskStatus.open,
-        ti.ServiceStatus.hold => TaskStatus.hold,
-        ti.ServiceStatus.inProgress => TaskStatus.inProgress,
-        ti.ServiceStatus.completed => TaskStatus.completed,
-        ti.ServiceStatus.closed => TaskStatus.closed,
-      };
-      byStatus[status] = (byStatus[status] ?? 0) + 1;
-    }
-    return TaskCounts(byStatus);
   }
 
   /// Open rows on Technician My Tasks. [ti.TaskStatus.open] is only a task
