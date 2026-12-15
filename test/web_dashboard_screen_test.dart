@@ -446,4 +446,33 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  for (final role in const [UserRole.superAdmin, UserRole.manager]) {
+    testWidgets(
+        '$role Business Summary shows live Tasks and AMCs counts matching providers',
+        (tester) async {
+      await tester.pumpWidget(
+        _dashboard(
+          role,
+          onAnalyticsRequested: (_) {},
+          companies: const [
+            model.Company(id: 1, name: 'Co 1', serviceType: model.CompanyServiceType.amc),
+            model.Company(id: 2, name: 'Co 2', serviceType: model.CompanyServiceType.regular),
+            model.Company(id: 3, name: 'Co 3', serviceType: model.CompanyServiceType.nonAmc),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 3 companies total in Business Summary AMCs card (overrides stale analytics totalAmcs=5).
+      final amcCard =
+          find.ancestor(of: find.text('AMCs').first, matching: find.byType(InkWell)).first;
+      expect(find.descendant(of: amcCard, matching: find.text('3')), findsOneWidget);
+
+      // 12 tasks total (2+1+3+4+2) from live taskCountsProvider.
+      final tasksCard =
+          find.ancestor(of: find.text('Tasks').first, matching: find.byType(InkWell)).first;
+      expect(find.descendant(of: tasksCard, matching: find.text('12')), findsOneWidget);
+    });
+  }
 }

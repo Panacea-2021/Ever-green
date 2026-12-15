@@ -1008,7 +1008,7 @@ class ServiceTask {
       deletedAt: _date(task['deleted_at']),
       deletedByName: _strOrNull(_map(task['deleter'])?['name']),
       deleteReason: _strOrNull(task['delete_reason']),
-      createdAt: _date(task['created_at']),
+      createdAt: _date(task['created_at'] ?? json['created_at'] ?? task['createdAt']),
       updatedAt: _date(json['updated_at'] ?? task['updated_at']),
       raw: json,
     );
