@@ -1164,7 +1164,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   static const Color _webInk = Color(0xFF14201A);
 
   Widget _webBuild() {
-    // Register header actions for web
+    // Register header title and actions for web
+    setPageTitle(widget.isEdit ? 'Update Company' : null);
     final showBulkUpload = !widget.isEdit &&
         Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
     setHeaderActions([

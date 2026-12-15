@@ -1,10 +1,14 @@
 import 'dart:async';
 
+import 'package:evergreen/core/data/evergreen_repository.dart';
+import 'package:evergreen/core/models/backend_models.dart' as model;
 import 'package:evergreen/core/router/routes.dart';
+import 'package:evergreen/features/amcs/presentation/screens/create_amc_screen.dart';
 import 'package:evergreen/features/auth/data/repositories/auth_repository_impl.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
 import 'package:evergreen/features/auth/domain/repositories/auth_repository.dart';
 import 'package:evergreen/features/notifications/data/notifications_provider.dart';
+import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:evergreen/web/widgets/web_header_actions.dart';
 import 'package:evergreen/web/widgets/web_module_frame.dart';
@@ -22,17 +26,19 @@ class _PendingAuthRepository implements AuthRepository {
 }
 
 class _AuthenticatedStateNotifier extends AuthStateNotifier {
-  _AuthenticatedStateNotifier(super.ref) {
+  _AuthenticatedStateNotifier(super.ref, [this._role = UserRole.superAdmin]) {
     state = AuthState(
       status: AuthStatus.authenticated,
       user: User(
         id: '1',
         email: 'admin@example.com',
         name: 'Admin User',
-        role: UserRole.superAdmin,
+        role: _role,
       ),
     );
   }
+
+  final UserRole _role;
 }
 
 Finder _topHeading(String text) => find.byWidgetPredicate(
@@ -46,6 +52,9 @@ Future<ProviderContainer> _mount(
   WidgetTester tester,
   String initialLocation, {
   List<GoRoute>? extraRoutes,
+  Widget Function(BuildContext, GoRouterState)? createAmcBuilder,
+  UserRole role = UserRole.superAdmin,
+  List<Override> extraOverrides = const [],
 }) async {
   tester.view.physicalSize = const Size(1280, 900);
   tester.view.devicePixelRatio = 1;
@@ -60,7 +69,8 @@ Future<ProviderContainer> _mount(
       ),
       GoRoute(
         path: Routes.createAmc,
-        builder: (_, __) => const Scaffold(body: Text('company form')),
+        builder: createAmcBuilder ??
+            (_, __) => const Scaffold(body: Text('company form')),
       ),
       GoRoute(
         path: '${Routes.addEquipment}/:companyId',
@@ -75,9 +85,10 @@ Future<ProviderContainer> _mount(
     overrides: [
       authRepositoryProvider.overrideWithValue(_PendingAuthRepository()),
       authStateProvider.overrideWith(
-        (ref) => _AuthenticatedStateNotifier(ref),
+        (ref) => _AuthenticatedStateNotifier(ref, role),
       ),
       unreadNotificationsCountProvider.overrideWith((ref) async => 0),
+      ...extraOverrides,
     ],
   );
   addTearDown(container.dispose);
@@ -86,6 +97,8 @@ Future<ProviderContainer> _mount(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp.router(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         routerConfig: router,
         builder: (context, child) => WebModuleFrame(
           router: router,
@@ -135,4 +148,31 @@ void main() {
     expect(_topHeading('Update Equipment'), findsOneWidget);
     expect(_topHeading('Add Equipment'), findsNothing);
   });
+
+  for (final role in const [UserRole.superAdmin, UserRole.manager]) {
+    testWidgets(
+        '$role Update Company form shows Update Company heading instead of Create Company',
+        (tester) async {
+      const company = model.Company(
+        id: 47,
+        name: 'Frostline Foods',
+        branchName: 'Hyderabad',
+      );
+      await _mount(
+        tester,
+        Routes.createAmc,
+        role: role,
+        extraOverrides: [
+          companiesProvider.overrideWith((ref) async => const [company]),
+        ],
+        createAmcBuilder: (_, __) => const CreateAmcScreen(
+          isWebOverride: true,
+          editCompany: {'companyId': 47, 'company': company},
+        ),
+      );
+
+      expect(_topHeading('Update Company'), findsOneWidget);
+      expect(_topHeading('Create Company'), findsNothing);
+    });
+  }
 }
