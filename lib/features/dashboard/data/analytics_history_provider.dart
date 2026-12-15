@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
+import '../../amcs/domain/models/amc_contract.dart';
 import '../../auth/domain/models/user_model.dart';
 import 'dashboard_repository.dart';
 
@@ -109,7 +110,14 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
   List<Equipment>? equipment,
 }) {
   final out = <AnalyticsSnapshot>[];
-  final allCompanies = companies ?? const <Company>[];
+  final activeAmcs = activeAmcCompanies(companies ?? const <Company>[]);
+  final seenTaskIds = <int>{};
+  final distinctTasks = tasks == null
+      ? null
+      : <ServiceTask>[
+          for (final t in tasks)
+            if (t.deletedAt == null && (t.id <= 0 || seenTaskIds.add(t.id))) t,
+        ];
 
   for (var m = DateTime(now.year - analyticsYearsBack);
       !m.isAfter(DateTime(now.year, now.month));
@@ -125,13 +133,13 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
     var opened = 0;
     var closed = 0;
     final stats = monthlyStats?.of(m);
-    if (tasks != null) {
-      // Derive throughput from distinct task records so each task is counted
-      // once: Open = tasks created in this month (regardless of later status
-      // transitions); Closed = tasks currently closed whose closing timestamp
-      // falls in this month.
-      for (final t in tasks) {
-        if (_sameMonth(t.createdAt, m)) {
+    if (distinctTasks != null) {
+      // Derive throughput from distinct active task records so each task is
+      // counted once: Open = tasks created in this month that are currently
+      // Open; Closed = tasks currently Closed (Confirmed) whose closing
+      // timestamp falls in this month.
+      for (final t in distinctTasks) {
+        if (t.status == TaskStatus.open && _sameMonth(t.createdAt, m)) {
           opened++;
         }
         if (t.status == TaskStatus.closed) {
@@ -154,7 +162,7 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
         technicians: roles((r) => r.isTechnicianLevel),
         openTasks: opened,
         closedTasks: closed,
-        amcs: allCompanies
+        amcs: activeAmcs
             .where((c) => existed(_createdAt(c.raw) ?? c.startDate))
             .length,
         equipment: (equipment ?? const <Equipment>[])

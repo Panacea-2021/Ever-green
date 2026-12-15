@@ -652,17 +652,22 @@ class _WebRestoringSession extends StatelessWidget {
 /// stays on the page underneath a `push`, so it has no query parameters while
 /// the browser URL has e.g. `/#/create-amc?companyId=46`.
 String _queryParamOnPage(GoRouter router, String key) {
-  final fromBrowser = _queryParamInUri(Uri.base, key);
-  if (fromBrowser.isNotEmpty) return fromBrowser;
+  final fromConfig = _queryParamInUri(
+    router.routerDelegate.currentConfiguration.uri,
+    key,
+  );
+  if (fromConfig.isNotEmpty) return fromConfig;
+  final fromMatches = _queryParamInMatches(
+    router.routerDelegate.currentConfiguration.matches,
+    key,
+  );
+  if (fromMatches.isNotEmpty) return fromMatches;
   final fromRouter = _queryParamInUri(
     router.routeInformationProvider.value.uri,
     key,
   );
   if (fromRouter.isNotEmpty) return fromRouter;
-  return _queryParamInMatches(
-    router.routerDelegate.currentConfiguration.matches,
-    key,
-  );
+  return _queryParamInUri(Uri.base, key);
 }
 
 String _queryParamInUri(Uri uri, String key) {

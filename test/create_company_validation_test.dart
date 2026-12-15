@@ -1,0 +1,391 @@
+import 'dart:async';
+
+import 'package:evergreen/core/data/evergreen_repository.dart';
+import 'package:evergreen/core/errors/failures.dart';
+import 'package:evergreen/core/models/backend_models.dart';
+import 'package:evergreen/features/amcs/data/amc_provider.dart';
+import 'package:evergreen/features/amcs/presentation/screens/create_amc_screen.dart';
+import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/l10n/app_localizations.dart';
+import 'package:evergreen/shared/providers/auth_state_provider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _RecordingAmcRepository implements AmcRepository {
+  int createCalls = 0;
+  int updateCalls = 0;
+  CompanyInput? lastInput;
+  Object? error;
+
+  @override
+  Future<({Company? company, bool emailSent})> createCompany(
+    CompanyInput input, {
+    bool omitEmptyOptionals = false,
+  }) async {
+    createCalls++;
+    lastInput = input;
+    if (error != null) throw error!;
+    return (
+      company: Company(
+        id: 777,
+        name: input.name,
+        branchName: input.branchName,
+        email: input.email,
+        gstNumber: input.gstNumber,
+      ),
+      emailSent: true,
+    );
+  }
+
+  @override
+  Future<({Company? company, bool emailSent})> updateCompany(
+    int id,
+    CompanyInput input,
+  ) async {
+    updateCalls++;
+    lastInput = input;
+    if (error != null) throw error!;
+    return (
+      company: Company(
+        id: id,
+        name: input.name,
+        branchName: input.branchName,
+        email: input.email,
+        gstNumber: input.gstNumber,
+      ),
+      emailSent: false,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<void> _pumpWebCreate(
+  WidgetTester tester, {
+  required UserRole role,
+  required _RecordingAmcRepository repo,
+  List<Company> initialCompanies = const [],
+  Future<List<Company>> Function(Ref ref)? companiesOverride,
+}) async {
+  tester.view.physicalSize = const Size(1280, 1200);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        currentUserRoleProvider.overrideWithValue(role),
+        companiesProvider.overrideWith(
+          companiesOverride ?? (ref) async => initialCompanies,
+        ),
+        amcRepositoryProvider.overrideWithValue(repo),
+      ],
+      child: const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CreateAmcScreen(isWebOverride: true),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  for (final role in const [UserRole.superAdmin, UserRole.manager]) {
+    testWidgets(
+        '$role Web CreateAmcScreen validates required fields, AMC category/dates, and manager fields',
+        (tester) async {
+      final repo = _RecordingAmcRepository();
+      await _pumpWebCreate(tester, role: role, repo: repo);
+
+      Future<void> tapCreate() async {
+        final btn = find.text('Create');
+        await tester.ensureVisible(btn);
+        await tester.tap(btn);
+        await tester.pumpAndSettle();
+      }
+
+      // 1. Submitting blank form fails validation on all mandatory fields and
+      // never calls createCompany. Notice Company Email & AMC/Dates remain optional.
+      await tapCreate();
+      expect(repo.createCalls, 0);
+      expect(find.text('Company Name *'), findsOneWidget);
+      expect(find.text('Enter Branch Name *'), findsOneWidget);
+      expect(find.text('GST Number *'), findsOneWidget);
+      expect(find.text('Company Address *'), findsOneWidget);
+      expect(find.text('Name *'), findsOneWidget);
+      expect(find.text('Mobile Number *'), findsOneWidget);
+      expect(find.text('Email *'), findsOneWidget);
+      expect(find.text('Password *'), findsOneWidget);
+      expect(find.text('Company Email'), findsOneWidget);
+
+      expect(find.text('Please fill Company Name'), findsOneWidget);
+      expect(find.text('Please fill Branch Name'), findsOneWidget);
+      expect(find.text('Please fill GST Number'), findsOneWidget);
+      expect(find.text('Please fill Company Address'), findsOneWidget);
+      expect(find.text('Please fill Name'), findsOneWidget);
+      expect(find.text('Please fill Mobile Number'), findsOneWidget);
+      expect(find.text('Please enter Email'), findsOneWidget);
+      expect(find.text('Please enter Password'), findsNothing);
+
+      // Clearing the auto-generated password also requires Password.
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(8), '');
+      await tapCreate();
+      expect(find.text('Please enter Password'), findsOneWidget);
+
+      // 2. Fill mandatory Company & Manager fields (leave optional Company Email
+      // blank), pick AMC Category -> requires Start/End Dates.
+      await tester.enterText(fields.at(0), 'Frostline Foods');
+      await tester.enterText(fields.at(1), 'Hyderabad');
+      await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
+      await tester.enterText(fields.at(4), 'Plot 14, Madhapur');
+      await tester.enterText(fields.at(5), 'Priya');
+      await tester.enterText(fields.at(6), '12345');
+      await tester.enterText(fields.at(7), 'not-an-email');
+      await tester.enterText(fields.at(8), '123');
+      await tester.pump();
+
+      final catField = find.text('AMC Category (NC AMC / C AMC)');
+      await tester.ensureVisible(catField);
+      await tester.tap(catField);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('C-AMC').last);
+      await tester.pumpAndSettle();
+
+      await tapCreate();
+      expect(repo.createCalls, 0);
+      expect(find.text('Please select Start Date'), findsOneWidget);
+      expect(find.text('Please select End Date'), findsOneWidget);
+      expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+      expect(find.text('Please enter a valid Email'), findsOneWidget);
+      expect(find.text('Password must be 6 to 20 characters'), findsOneWidget);
+
+      // 3. Switch to Regular & fix Manager details (leaving Company Email and
+      // AMC Category/Dates optional) -> createCompany succeeds once.
+      final svcField = find.text('AMC');
+      await tester.ensureVisible(svcField);
+      await tester.tap(svcField);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Regular').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(fields.at(6), '9876543210');
+      await tester.enterText(fields.at(7), 'priya@frostline.com');
+      await tester.enterText(fields.at(8), 'Strong123');
+      await tester.pump();
+
+      await tapCreate();
+      expect(repo.createCalls, 1);
+      expect(repo.lastInput?.name, 'Frostline Foods');
+      expect(repo.lastInput?.branchName, 'Hyderabad');
+      expect(repo.lastInput?.serviceType, CompanyServiceType.regular);
+      expect(repo.lastInput?.adminPassword, 'Strong123');
+
+      // Let the 4-second _TopNotification timer settle cleanly.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        '$role Web CreateAmcScreen submits with only mandatory fields (AMC & Company Email left optional)',
+        (tester) async {
+      final repo = _RecordingAmcRepository();
+      await _pumpWebCreate(tester, role: role, repo: repo);
+
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), 'Frostline Foods');
+      await tester.enterText(fields.at(1), 'Hyderabad');
+      await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
+      await tester.enterText(fields.at(4), 'Plot 14, Madhapur');
+      await tester.enterText(fields.at(5), 'Priya');
+      await tester.enterText(fields.at(6), '9876543210');
+      await tester.enterText(fields.at(7), 'priya@frostline.com');
+      await tester.enterText(fields.at(8), 'Strong123');
+      await tester.pump();
+
+      final createBtn = find.text('Create');
+      await tester.ensureVisible(createBtn);
+      await tester.tap(createBtn);
+      await tester.pumpAndSettle();
+
+      expect(repo.createCalls, 1);
+      expect(repo.lastInput?.email, isEmpty);
+      expect(repo.lastInput?.serviceType, isNull);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        '$role Web Update Company enforces mandatory * labels and optional Company Email',
+        (tester) async {
+      final repo = _RecordingAmcRepository();
+      tester.view.physicalSize = const Size(1280, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      const existing = Company(
+        id: 77,
+        name: 'Frostline Foods',
+        branchName: 'Hyderabad',
+        gstNumber: '29ABCDE1234F1Z5',
+        location: 'Madhapur',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(role),
+            companiesProvider.overrideWith((ref) async => const [existing]),
+            amcRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CreateAmcScreen(
+              isWebOverride: true,
+              editCompany: {'company': existing},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Company Name *'), findsOneWidget);
+      expect(find.text('Enter Branch Name *'), findsOneWidget);
+      expect(find.text('GST Number *'), findsOneWidget);
+      expect(find.text('Company Address *'), findsOneWidget);
+      expect(find.text('Name *'), findsOneWidget);
+      expect(find.text('Mobile Number *'), findsOneWidget);
+      expect(find.text('Email *'), findsOneWidget);
+      expect(find.text('Password *'), findsOneWidget);
+      expect(find.text('Company Email'), findsOneWidget);
+      expect(find.text('Start Date'), findsOneWidget);
+      expect(find.text('End Date'), findsOneWidget);
+
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(3), ''); // Clear GST
+      final updateBtn = find.text('Update');
+      await tester.ensureVisible(updateBtn);
+      await tester.tap(updateBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Please fill GST Number'), findsOneWidget);
+      expect(find.text('Please fill Name'), findsOneWidget);
+      expect(find.text('Please fill Mobile Number'), findsOneWidget);
+      expect(find.text('Please enter Email'), findsOneWidget);
+      expect(find.text('Please enter Password'), findsOneWidget);
+      expect(find.text('Please enter Company Email'), findsNothing);
+    });
+
+    testWidgets(
+        '$role Web Update Company with existing linked manager preserves password when blank',
+        (tester) async {
+      final repo = _RecordingAmcRepository();
+      tester.view.physicalSize = const Size(1280, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      const linkedExisting = Company(
+        id: 78,
+        name: 'Frostline Foods',
+        branchName: 'Hyderabad',
+        gstNumber: '29ABCDE1234F1Z5',
+        location: 'Madhapur',
+        poc: TaskPerson(id: 501, name: 'Priya', phone: '9876543210'),
+        pocEmail: 'priya@frostline.com',
+        managerName: 'Priya',
+        managerPhone: '9876543210',
+        managerCount: 1,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(role),
+            companiesProvider
+                .overrideWith((ref) async => const [linkedExisting]),
+            amcRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CreateAmcScreen(
+              isWebOverride: true,
+              editCompany: {'company': linkedExisting},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(4), 'Hitech City, Hyderabad');
+      final updateBtn = find.text('Update');
+      await tester.ensureVisible(updateBtn);
+      await tester.tap(updateBtn);
+      await tester.pumpAndSettle();
+
+      expect(repo.updateCalls, 1);
+      expect(repo.lastInput?.address, 'Hitech City, Hyderabad');
+      expect(repo.lastInput?.adminPassword, isEmpty);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        '$role Web CreateAmcScreen does not bypass backend validation error when companies cache was empty/cold',
+        (tester) async {
+      final companiesCompleter = Completer<List<Company>>();
+      final repo = _RecordingAmcRepository()
+        ..error = FailureException(
+          ServerFailure(message: 'GST already exists', statusCode: 400),
+        );
+
+      await _pumpWebCreate(
+        tester,
+        role: role,
+        repo: repo,
+        companiesOverride: (_) => companiesCompleter.future,
+      );
+
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), 'Existing Co');
+      await tester.enterText(fields.at(1), 'Main Branch');
+      await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
+      await tester.enterText(fields.at(4), 'Hyderabad');
+      await tester.enterText(fields.at(5), 'Existing Manager');
+      await tester.enterText(fields.at(6), '9876543210');
+      await tester.enterText(fields.at(7), 'mgr@existing.com');
+      await tester.pump();
+
+      final createBtn = find.text('Create');
+      await tester.ensureVisible(createBtn);
+      await tester.tap(createBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pumpAndSettle();
+
+      // Backend 400 error surfaces cleanly instead of being bypassed by polling.
+      expect(repo.createCalls, 1);
+      expect(find.textContaining('GST already exists'), findsOneWidget);
+      expect(find.byType(CreateAmcScreen), findsOneWidget);
+
+      if (!companiesCompleter.isCompleted) {
+        companiesCompleter.complete(const [
+          Company(
+            id: 1,
+            name: 'Existing Co',
+            branchName: '',
+            gstNumber: '29ABCDE1234F1Z5',
+          ),
+        ]);
+      }
+      // Allow _TopNotification timer (4s) to settle cleanly.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+  }
+}

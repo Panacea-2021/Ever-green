@@ -56,12 +56,23 @@ CompanyAmcCounts companyAmcCounts(Iterable<Company> companies) {
   );
 }
 
+/// Deduplicated active AMC companies (`C-AMC` / `NC-AMC` / legacy AMC whose
+/// status is active and whose contract is not expired).
+List<Company> activeAmcCompanies(Iterable<Company> companies) {
+  final seen = <int>{};
+  return [
+    for (final c in companies)
+      if ((c.id <= 0 || seen.add(c.id)) && c.isAmc && c.hasActiveStatus) c,
+  ];
+}
+
 extension CompanyAmcX on Company {
   /// AMC companies, plus legacy rows created before `service_type` existed
-  /// (NULL service type) that still carry a contract end date.
+  /// (NULL service type) that still carry an AMC type or contract end date.
   bool get isAmc => serviceType == CompanyServiceType.amc || isLegacyAmc;
 
-  bool get isLegacyAmc => serviceType == null && amcEndDay != null;
+  bool get isLegacyAmc =>
+      serviceType == null && (amcType != null || amcEndDay != null);
 
   /// The contract end day is already before today. Non-AMC and Regular
   /// companies do not expire.

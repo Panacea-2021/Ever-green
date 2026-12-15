@@ -107,7 +107,9 @@ final dashboardAnalyticsProvider =
   final equipment = results[3] as List<Equipment>;
 
   final amcs = {for (final h in AmcHealth.values) h: 0};
+  final seenCompanyIds = <int>{};
   for (final c in companies) {
+    if ((c.id > 0 && !seenCompanyIds.add(c.id)) || !c.isAmc) continue;
     final h = AmcHealth.of(c);
     amcs[h] = amcs[h]! + 1;
   }
