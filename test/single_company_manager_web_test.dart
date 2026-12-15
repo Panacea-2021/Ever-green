@@ -187,20 +187,46 @@ void main() {
       await tester.tap(companyTapTarget);
       await tester.pumpAndSettle();
 
-      // Company 101 is disabled and annotated with its existing manager.
+      // Company 101 can be selected in the dropdown without pre-emptive blocking.
       expect(
         find.text('Already has Company Manager: Alice Manager'),
-        findsOneWidget,
+        findsNothing,
       );
       await tester.tap(find.text('Acme Cold Storage - Hyderabad'));
       await tester.pumpAndSettle();
-      expect(repo.createCalls, 0);
 
-      // Company 102 has only a POC (no Company Manager), so selecting & creating succeeds.
+      // Clicking Create shows the conflict error and does not call createUser.
+      final saveBtn = find.byKey(const Key('add-user-save'));
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(repo.createCalls, 0);
+      expect(
+        find.text(
+          'This company already has a Company Manager (Alice Manager). Only one Company Manager is allowed per company.',
+        ),
+        findsWidgets,
+      );
+
+      // Dismiss the SnackBar before interacting with the form again.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // Re-open Company / AMC dropdown and select Company 102 (only has a POC).
+      final selectedCompanyTapTarget = find
+          .ancestor(
+            of: find.text('Acme Cold Storage - Hyderabad').first,
+            matching: find.byType(GestureDetector),
+          )
+          .first;
+      await tester.ensureVisible(selectedCompanyTapTarget);
+      await tester.tap(selectedCompanyTapTarget);
+      await tester.pumpAndSettle();
+
       await tester.tap(find.text('Fresh Foods Ltd - Pune'));
       await tester.pumpAndSettle();
 
-      final saveBtn = find.byKey(const Key('add-user-save'));
       await tester.ensureVisible(saveBtn);
       await tester.tap(saveBtn);
       await tester.pumpAndSettle();
@@ -211,7 +237,7 @@ void main() {
     });
 
     testWidgets(
-        'Web AddUserScreen for $actorRole clears conflicting company when switching Access Type to Company Manager',
+        'Web AddUserScreen for $actorRole validates conflicting company on Create when switching Access Type to Company Manager',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1;
@@ -246,6 +272,19 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Name'),
+        'Second Manager',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Mobile Number'),
+        '9988776655',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email ID'),
+        'second.mgr@acme.com',
+      );
 
       // Pick POC first and select company 101 (allowed for POC).
       final accessTapTarget = find
@@ -283,7 +322,7 @@ void main() {
       await tester.tap(find.text('Acme Cold Storage - Hyderabad'));
       await tester.pumpAndSettle();
 
-      // Switch role to Company Manager -> conflicts with company 101.
+      // Switch role to Company Manager -> keeps company selected and shows error on Create.
       final selectedRoleTarget = find
           .ancestor(
             of: find.text(UserRole.client.label).last,
@@ -296,13 +335,20 @@ void main() {
       await tester.tap(find.text(UserRole.clientAdmin.label).last);
       await tester.pumpAndSettle();
 
+      expect(find.text('Acme Cold Storage - Hyderabad'), findsOneWidget);
+
+      final saveBtn = find.byKey(const Key('add-user-save'));
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(repo.createCalls, 0);
       expect(
         find.text(
           'This company already has a Company Manager (Alice Manager). Only one Company Manager is allowed per company.',
         ),
-        findsOneWidget,
+        findsWidgets,
       );
-      expect(find.text('Acme Cold Storage - Hyderabad'), findsNothing);
     });
   }
 
