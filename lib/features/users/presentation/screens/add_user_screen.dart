@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +16,7 @@ import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../../features/users/data/user_provider.dart';
 import '../../data/users_repository.dart';
@@ -54,8 +57,16 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   static const Color _green = Color(0xFF106220);
 
+  Timer? _pollTimer;
+
+  void _cancelPollTimer() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
   @override
   void dispose() {
+    _cancelPollTimer();
     _nameController.dispose();
     _mobileController.dispose();
     _emailController.dispose();
@@ -384,41 +395,104 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
     final isClientAdminPocCreate =
         actor == UserRole.clientAdmin && role == UserRole.client;
+    final submittedEmail = _emailController.text.trim().toLowerCase();
+    final cachedUsers = ref.read(usersListProvider).valueOrNull;
+    final existedBefore = cachedUsers != null &&
+        cachedUsers.any((u) => u.email.trim().toLowerCase() == submittedEmail);
 
+    _cancelPollTimer();
     setState(() => _isSaving = true);
 
     var resolved = false;
-    void resolvePocSuccess() {
-      if (resolved || !mounted) return;
-      resolved = true;
-      ref.invalidate(usersListProvider);
-      setState(() => _isSaving = false);
-      context.pop('poc_created');
+    var checkingPoll = false;
+
+    String successMessageFor(String resultCode) {
+      if (resultCode == 'poc_created') return 'POC created successfully.';
+      if (resultCode == 'email_failed') {
+        return 'User created successfully! The login email could not be sent.';
+      }
+      return 'User created successfully!';
     }
 
-    // For Company Manager POC creation, confirm success by observing the created
-    // user in the list (backend may create successfully but respond slowly).
-    Future<void> pollForCreatedPoc() async {
-      final email = _emailController.text.trim().toLowerCase();
-      for (var i = 0; i < 20; i++) {
-        await Future.delayed(const Duration(seconds: 4));
-        if (resolved || !mounted) return;
-        try {
-          ref.invalidate(usersListProvider);
-          final users = await ref.read(usersListProvider.future);
-          final found = users.any((u) => u.email.trim().toLowerCase() == email);
-          if (found) {
-            resolvePocSuccess();
-            return;
-          }
-        } catch (_) {}
+    void completeCreateSuccess(String resultCode) {
+      if (resolved || !mounted) return;
+      resolved = true;
+      _cancelPollTimer();
+      ref.invalidate(usersListProvider);
+      if (role.isTechnicianLevel) ref.invalidate(repo.techniciansProvider);
+      setState(() => _isSaving = false);
+
+      final message = successMessageFor(resultCode);
+      if (kIsWeb) {
+        showWebSuccessToast(context, message);
+      }
+
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        if (router.canPop()) {
+          router.pop(resultCode);
+        } else {
+          router.go(Routes.usersList);
+        }
+        return;
+      }
+
+      final navigator = Navigator.of(context);
+      if (navigator.canPop()) {
+        navigator.pop(resultCode);
+        return;
+      }
+
+      if (!kIsWeb) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(message),
+              backgroundColor: _green,
+            ),
+          );
       }
     }
 
-    if (isClientAdminPocCreate) {
-      // Fire-and-forget poll; it only resolves when the user actually exists.
-      // ignore: unawaited_futures
-      pollForCreatedPoc();
+    Future<bool> checkUserCreatedInList() async {
+      if (resolved || !mounted) return false;
+      try {
+        ref.invalidate(usersListProvider);
+        final users = await ref.read(usersListProvider.future);
+        if (resolved || !mounted) return false;
+        return users.any((u) => u.email.trim().toLowerCase() == submittedEmail);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // Backend user/createUser inserts the user before sending credentials email,
+    // which can block or time out on slow SMTP responses across all admin roles.
+    // Poll user list shortly after submit unless this email was already present.
+    if (!existedBefore) {
+      var attempts = 0;
+      void scheduleNextPoll(Duration delay) {
+        if (resolved || !mounted || attempts >= 25) return;
+        _pollTimer = Timer(delay, () async {
+          if (resolved || !mounted) return;
+          if (!checkingPoll) {
+            checkingPoll = true;
+            attempts++;
+            final found = await checkUserCreatedInList();
+            checkingPoll = false;
+            if (found) {
+              completeCreateSuccess(
+                isClientAdminPocCreate ? 'poc_created' : 'created',
+              );
+              return;
+            }
+          }
+          scheduleNextPoll(const Duration(seconds: 2));
+        });
+      }
+
+      scheduleNextPoll(const Duration(milliseconds: 1500));
     }
 
     final result = await ref.read(usersRepositoryProvider).createUser(
@@ -433,27 +507,28 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
           sendCredentials: _sendCredentials,
           designation: null,
         );
-    if (resolved) return; // Poll already confirmed success.
-    if (!mounted) return;
-    setState(() => _isSaving = false);
+    if (resolved || !mounted) {
+      _cancelPollTimer();
+      return;
+    }
 
     await result.fold(
       (failure) async {
-        if (isClientAdminPocCreate && failure is TimeoutFailure) {
-          try {
-            ref.invalidate(usersListProvider);
-            final users = await ref.read(usersListProvider.future);
-            final createdEmail = _emailController.text.trim().toLowerCase();
-            final found = users.any((u) => u.email.trim().toLowerCase() == createdEmail);
-            if (found && context.mounted) {
-              context.pop('poc_created');
-              return;
-            }
-          } catch (_) {
-            // Fall through to show the real error.
-          }
+        final mayHaveSucceeded = !existedBefore &&
+            (failure is TimeoutFailure ||
+                failure is NetworkFailure ||
+                failure is NoConnectionFailure ||
+                (failure is ServerFailure && failure.statusCode >= 500));
+        if (mayHaveSucceeded && await checkUserCreatedInList()) {
+          completeCreateSuccess(
+            isClientAdminPocCreate ? 'poc_created' : 'created',
+          );
+          return;
         }
-        if (!context.mounted) return;
+        resolved = true;
+        _cancelPollTimer();
+        if (!mounted) return;
+        setState(() => _isSaving = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(failure.displayMessage),
@@ -462,15 +537,12 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         );
       },
       (message) async {
-        ref.invalidate(usersListProvider);
-        if (role.isTechnicianLevel) ref.invalidate(repo.techniciansProvider);
         final emailFailed = message.contains('could not be sent');
-        if (!context.mounted) return;
-        if (isClientAdminPocCreate) {
-          context.pop('poc_created');
-          return;
-        }
-        context.pop(emailFailed ? 'email_failed' : 'created');
+        completeCreateSuccess(
+          isClientAdminPocCreate
+              ? 'poc_created'
+              : (emailFailed ? 'email_failed' : 'created'),
+        );
       },
     );
   }
