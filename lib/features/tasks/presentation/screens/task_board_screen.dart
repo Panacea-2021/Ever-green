@@ -1466,6 +1466,23 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                           _pill(t.lifecycleLabel, statusColor, dot: true),
                           if (t.isIndividual)
                             _pill('Individual', const Color(0xFF125420)),
+                          if (t.hasTechnicianScreenshots)
+                            GestureDetector(
+                              key: ValueKey(
+                                'mobile-web-card-screenshot-pill-${t.id}',
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => showTaskImageViewer(
+                                context,
+                                t.technicianScreenshots,
+                              ),
+                              child: _pill(
+                                t.technicianScreenshots.length == 1
+                                    ? 'Screenshot'
+                                    : 'Screenshots (${t.technicianScreenshots.length})',
+                                const Color(0xFF1565C0),
+                              ),
+                            ),
                         ],
                       ),
                     ),

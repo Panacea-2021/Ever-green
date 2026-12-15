@@ -106,8 +106,12 @@ class TaskDetailsScreen extends ConsumerWidget {
         equipment?.location ??
         '';
     final stat = status ?? task?.lifecycleLabel ?? 'Not Started';
-    final img =
-        imageUrl ?? (taskImg.startsWith('http') ? taskImg : _defaultImage);
+    final img = imageUrl ??
+        (taskImg.startsWith('http')
+            ? taskImg
+            : (task != null && task.technicianScreenshots.isNotEmpty
+                ? task.technicianScreenshots.first
+                : _defaultImage));
     final company = companyName ?? task?.companyName ?? '';
     final companyContact = task?.source?.company?.poc;
     final hasCompany = task?.source?.company != null;

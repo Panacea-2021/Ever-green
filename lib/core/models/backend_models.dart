@@ -855,11 +855,19 @@ class ServiceTask {
         task['completion_images'],
         _map(task['task_feedback'])?['out_images'],
         _map(task['feedback'])?['out_images'],
+        if (task['feedbacks'] is List)
+          for (final f in task['feedbacks'] as List)
+            if (f is Map) f['out_images'] ?? f['outImages'] ?? f['screenshots'],
+        _map(task['task_user'])?['out_images'],
         json['out_images'],
         json['outImages'],
         json['out_image'],
         json['screenshots'],
         _map(json['task_feedback'])?['out_images'],
+        _map(json['task_user'])?['out_images'],
+        if (json['feedbacks'] is List)
+          for (final f in json['feedbacks'] as List)
+            if (f is Map) f['out_images'] ?? f['outImages'] ?? f['screenshots'],
       ]),
       holdReasons: (task['hold_reason'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()

@@ -5,6 +5,7 @@ import 'package:evergreen/features/tasks/data/task_provider.dart';
 import 'package:evergreen/features/tasks/domain/models/task_item.dart';
 import 'package:evergreen/features/tasks/presentation/screens/task_details_screen.dart';
 import 'package:evergreen/features/tasks/presentation/widgets/task_board_card.dart';
+import 'package:evergreen/features/tasks/presentation/widgets/task_list_card.dart';
 import 'package:evergreen/features/users/data/user_provider.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
@@ -59,6 +60,13 @@ const _clientAdmin = User(
   email: 'clientadmin@example.com',
   name: 'Company Manager',
   role: UserRole.clientAdmin,
+);
+
+const _clientPoc = User(
+  id: '11',
+  email: 'client@example.com',
+  name: 'Client POC',
+  role: UserRole.client,
 );
 
 void main() {
@@ -203,6 +211,166 @@ void main() {
       await tester.tap(previewThumb);
       await tester.pump();
 
+      expect(find.text('1 of 2'), findsOneWidget);
+    },
+  );
+
+  test('ServiceTask parses screenshots nested under feedbacks and task_user', () {
+    final serviceTask = backend.ServiceTask.fromJson({
+      'id': 501,
+      'status': 'completed',
+      'client': {'id': 11, 'name': 'Client POC', 'phone': '9000000011'},
+      'technician': {'id': 7, 'name': 'Tech Engineer', 'phone': '8000000007'},
+      'task_user': {
+        'out_images': ['uploads/out_images/tu1.png'],
+      },
+      'task': {
+        'id': 50,
+        'ticket_no': 'TKT-50',
+        'name': 'Freezer defrost',
+        'description': 'Ice buildup',
+        'call_type': 'breakdown',
+        'priority': 'medium',
+        'approval': 'completed',
+        'feedbacks': [
+          {
+            'out_images': ['https://example.com/uploads/out_images/fb1.png'],
+          },
+        ],
+      },
+    });
+    final task = TaskItem.fromService(serviceTask);
+    expect(task.technicianScreenshots.length, 2);
+    expect(
+      task.technicianScreenshots.any((u) => u.endsWith('uploads/out_images/tu1.png')),
+      isTrue,
+    );
+    expect(
+      task.technicianScreenshots.contains('https://example.com/uploads/out_images/fb1.png'),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'client (POC) sees technician Screenshots pill on Web My Service Tasks and opens viewer',
+    (tester) async {
+      final task = _completedTask();
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.client),
+            currentUserProvider.overrideWithValue(_clientPoc),
+            taskItemsProvider.overrideWithValue(AsyncData([task])),
+            deletedTasksProvider
+                .overrideWith((ref) async => const <backend.ServiceTask>[]),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: WebTaskBoardScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Completed'));
+      await tester.pump();
+
+      final pill = find.byKey(ValueKey('task-screenshot-pill-${task.id}'));
+      expect(pill, findsOneWidget);
+      await tester.tap(pill);
+      await tester.pump();
+      expect(find.text('1 of 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'client (POC) sees screenshot pill on TaskBoardCard and TaskListCard and opens viewer',
+    (tester) async {
+      final task = _completedTask();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  TaskBoardCard(
+                    task: task,
+                    onTap: () {},
+                    onReport: () {},
+                  ),
+                  TaskListCard(task: task),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final boardPill =
+          find.byKey(ValueKey('board-card-screenshot-pill-${task.id}'));
+      final listPill =
+          find.byKey(ValueKey('list-card-screenshot-pill-${task.id}'));
+      expect(boardPill, findsOneWidget);
+      expect(listPill, findsOneWidget);
+
+      await tester.tap(boardPill);
+      await tester.pump();
+      expect(find.text('1 of 2'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+
+      await tester.tap(listPill);
+      await tester.pump();
+      expect(find.text('1 of 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'client (POC) sees technician Screenshots, Work Done, and Confirm & Rate preview on TaskDetailsScreen',
+    (tester) async {
+      final task = _completedTask();
+      tester.view.physicalSize = const Size(1200, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.client),
+            currentUserProvider.overrideWithValue(_clientPoc),
+            taskItemsProvider.overrideWithValue(AsyncData([task])),
+            usersListProvider.overrideWith((ref) async => const []),
+            taskTimelineProvider(task.taskId).overrideWith((ref) async => const []),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: TaskDetailsScreen(taskId: task.id),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Screenshots'), findsOneWidget);
+      expect(find.textContaining('Replaced faulty sensor'), findsOneWidget);
+      expect(find.text('View 2 Images'), findsOneWidget);
+
+      final rateBtn = find.byKey(const ValueKey('task-action-rate'));
+      await tester.ensureVisible(rateBtn);
+      await tester.tap(rateBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Technician Screenshots (2)'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('confirm-screenshot-${task.id}-0')));
+      await tester.pump();
       expect(find.text('1 of 2'), findsOneWidget);
     },
   );

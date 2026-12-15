@@ -112,6 +112,46 @@ class TaskBoardCard extends StatelessWidget {
                           if (t.isIndividual) _pill('Individual', dot: false),
                           _pill(t.lifecycleLabel),
                           _priorityPill(t.priority),
+                          if (t.hasTechnicianScreenshots)
+                            GestureDetector(
+                              key: ValueKey('board-card-screenshot-pill-${t.id}'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => showTaskImageViewer(
+                                context,
+                                t.technicianScreenshots,
+                              ),
+                              child: Container(
+                                height: 25,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEAF3FB),
+                                  borderRadius: BorderRadius.circular(48),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.screenshot_monitor_outlined,
+                                      size: 13,
+                                      color: Color(0xFF1565C0),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      t.technicianScreenshots.length == 1
+                                          ? 'Screenshot'
+                                          : 'Screenshots (${t.technicianScreenshots.length})',
+                                      style: const TextStyle(
+                                        fontFamily: 'Montserrat',
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF1565C0),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 10),
