@@ -109,6 +109,7 @@ class WebDashboardScreen extends ConsumerWidget {
                     if (Permissions.canViewOrgOverview(role)) ...[
                       _WebOrganizationSections(
                         amcCount: amcCount,
+                        taskCount: taskCounts?.total,
                         onOpenUsers: open(Routes.usersList),
                         onOpenPocs: open(Routes.usersList, extra: {'tab': 4}),
                         onOpenCompanyManagers:
@@ -153,6 +154,7 @@ class WebDashboardScreen extends ConsumerWidget {
 class _WebOrganizationSections extends ConsumerWidget {
   const _WebOrganizationSections({
     required this.amcCount,
+    this.taskCount,
     required this.onOpenUsers,
     required this.onOpenPocs,
     required this.onOpenCompanyManagers,
@@ -163,6 +165,7 @@ class _WebOrganizationSections extends ConsumerWidget {
   });
 
   final int? amcCount;
+  final int? taskCount;
   final VoidCallback? onOpenUsers;
   final VoidCallback? onOpenPocs;
   final VoidCallback? onOpenCompanyManagers;
@@ -223,7 +226,7 @@ class _WebOrganizationSections extends ConsumerWidget {
             ),
             _WebDashboardMetricCard(
               title: l10n?.totalTasks ?? 'Tasks',
-              value: data?.totalTasks ?? 0,
+              value: taskCount ?? data?.totalTasks ?? 0,
               subtitle: l10n?.allStatuses ?? 'All statuses',
               icon: Icons.checklist_rtl_outlined,
               color: WebDashboardScreen._purple,

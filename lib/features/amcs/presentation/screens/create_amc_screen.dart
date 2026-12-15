@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/camera_capture.dart';
+import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
@@ -50,6 +53,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   final _addressController = TextEditingController();
   DateTime? _startDate;
   DateTime? _endDate;
+  Timer? _pollTimer;
 
   // Web keeps the integrated selector's AMC default; mobile requires an
   // explicit service classification.
@@ -430,6 +434,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _companyController.dispose();
     _branchNameController.dispose();
     _companyEmailController.dispose();
@@ -758,9 +763,47 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             webCreate && !_hasAdminDetails ? false : _sendCredentials,
       );
 
-      final saved = original != null
-          ? await repo.updateCompany(original.id, input)
-          : await repo.createCompany(input, omitEmptyOptionals: webCreate);
+      final ({Company? company, bool emailSent}) saved;
+      if (original != null) {
+        saved = await repo.updateCompany(original.id, input);
+      } else {
+        final targetName = company.toLowerCase();
+        final targetBranch = branch.toLowerCase();
+        final targetGst = _gstController.text.trim().toUpperCase();
+        bool matchesCompany(Company c) {
+          if (c.name.trim().toLowerCase() != targetName) return false;
+          if (c.branchName.trim().toLowerCase() != targetBranch) return false;
+          if (targetGst.isNotEmpty &&
+              (c.gstNumber ?? '').trim().toUpperCase() != targetGst) {
+            return false;
+          }
+          return true;
+        }
+
+        final cached = ref.read(companiesProvider).valueOrNull;
+        final baselineIds = cached?.map((c) => c.id).toSet();
+        final alreadyExisted =
+            cached != null && cached.any(matchesCompany);
+
+        saved = await runWithCreateConfirmationPoll<
+            ({Company? company, bool emailSent})>(
+          alreadyExisted: alreadyExisted,
+          canContinue: () => mounted,
+          onTimerChanged: (t) => _pollTimer = t,
+          submit: () => repo.createCompany(input, omitEmptyOptionals: webCreate),
+          checkCreated: () async {
+            ref.invalidate(companiesProvider);
+            final list = await ref.read(companiesProvider.future);
+            for (final c in list) {
+              if (baselineIds != null && baselineIds.contains(c.id)) continue;
+              if (matchesCompany(c)) {
+                return (company: c, emailSent: true);
+              }
+            }
+            return null;
+          },
+        );
+      }
       final emailFailed = _offersCredentialsEmail &&
           _hasAdminDetails &&
           _sendCredentials &&
@@ -2307,16 +2350,20 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 ),
               ),
             if (_offersCredentialsEmail)
-              CheckboxListTile(
-                key: const Key('sendCredentialsCheckbox'),
-                value: _sendCredentials,
-                onChanged: (v) => setState(() => _sendCredentials = v ?? false),
-                activeColor: AppColors.primary,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
-                  'Send the company manager these login details by email',
-                  style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  key: const Key('sendCredentialsCheckbox'),
+                  value: _sendCredentials,
+                  onChanged: (v) =>
+                      setState(() => _sendCredentials = v ?? false),
+                  activeColor: AppColors.primary,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'Send the company manager these login details by email',
+                    style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                  ),
                 ),
               ),
           ],

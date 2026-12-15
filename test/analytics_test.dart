@@ -134,6 +134,74 @@ void main() {
       expect(h.last.closedTasks, 4);
       expect(h[h.length - 2].openTasks, 5);
     });
+
+    test('distinct tasks drive Task Throughput open/closed counts accurately', () {
+      final h = buildAnalyticsHistory(
+        now: now,
+        tasks: [
+          // Created in Sep, closed in Oct -> counts in Sep opened AND Oct closed.
+          ServiceTask(
+            id: 1,
+            ticketNo: 'TK-1',
+            status: TaskStatus.closed,
+            createdAt: DateTime(2026, 9, 10),
+            closedAt: DateTime(2026, 10, 4),
+          ),
+          // Created in Oct, awaiting confirmation (completed) -> not closed yet.
+          ServiceTask(
+            id: 2,
+            ticketNo: 'TK-2',
+            status: TaskStatus.completed,
+            createdAt: DateTime(2026, 10, 6),
+            resolvedAt: DateTime(2026, 10, 8),
+          ),
+          // Created in Oct, currently open -> opened in Oct, not closed even if resolvedAt exists.
+          ServiceTask(
+            id: 3,
+            ticketNo: 'TK-3',
+            status: TaskStatus.open,
+            createdAt: DateTime(2026, 10, 12),
+            resolvedAt: DateTime(2026, 10, 13),
+          ),
+        ],
+      );
+      final sep = h[h.length - 2];
+      final oct = h.last;
+      expect(sep.openTasks, 1);
+      expect(sep.closedTasks, 0);
+      expect(oct.openTasks, 2);
+      expect(oct.closedTasks, 1);
+    });
+
+    test('AMC history counts all companies across service types cleanly', () {
+      final h = buildAnalyticsHistory(
+        now: now,
+        companies: [
+          Company(
+            id: 1,
+            name: 'Alpha',
+            serviceType: CompanyServiceType.amc,
+            raw: {'created_at': '2026-09-05T10:00:00Z'},
+          ),
+          Company(
+            id: 2,
+            name: 'Beta',
+            serviceType: CompanyServiceType.regular,
+            raw: {'createdAt': '2026-10-02T10:00:00Z'},
+          ),
+          Company(
+            id: 3,
+            name: 'Gamma',
+            serviceType: CompanyServiceType.nonAmc,
+            raw: {'created_at': '2026-10-08T10:00:00Z'},
+          ),
+        ],
+      );
+      final sep = h[h.length - 2];
+      final oct = h.last;
+      expect(sep.amcs, 1);
+      expect(oct.amcs, 3);
+    });
   });
 
   group('Trend', () {

@@ -11,7 +11,7 @@ import '../../../../core/data/evergreen_repository.dart' as repo;
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/errors/failures.dart';
+import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -520,7 +520,6 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     setState(() => _isSaving = true);
 
     var resolved = false;
-    var checkingPoll = false;
 
     String successMessageFor(String resultCode) {
       if (resultCode == 'poc_created') return 'POC created successfully.';
@@ -571,96 +570,68 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       }
     }
 
-    Future<bool> checkUserCreatedInList() async {
-      if (resolved || !mounted) return false;
-      try {
-        ref.invalidate(usersListProvider);
-        final users = await ref.read(usersListProvider.future);
-        if (resolved || !mounted) return false;
-        return users.any((u) => u.email.trim().toLowerCase() == submittedEmail);
-      } catch (_) {
-        return false;
-      }
-    }
-
-    // Backend user/createUser inserts the user before sending credentials email,
-    // which can block or time out on slow SMTP responses across all admin roles.
-    // Poll user list shortly after submit unless this email was already present.
-    if (!existedBefore) {
-      var attempts = 0;
-      void scheduleNextPoll(Duration delay) {
-        if (resolved || !mounted || attempts >= 25) return;
-        _pollTimer = Timer(delay, () async {
-          if (resolved || !mounted) return;
-          if (!checkingPoll) {
-            checkingPoll = true;
-            attempts++;
-            final found = await checkUserCreatedInList();
-            checkingPoll = false;
-            if (found) {
-              completeCreateSuccess(
-                isClientAdminPocCreate ? 'poc_created' : 'created',
+    final pollResultCode = isClientAdminPocCreate ? 'poc_created' : 'created';
+    try {
+      final resultCode = await runWithCreateConfirmationPoll<String>(
+        alreadyExisted: existedBefore,
+        canContinue: () => mounted && !resolved,
+        onTimerChanged: (t) => _pollTimer = t,
+        submit: () async {
+          final res = await ref.read(usersRepositoryProvider).createUser(
+                name: _nameController.text.trim(),
+                phone: _mobileController.text.trim(),
+                email: _emailController.text.trim(),
+                password: _passwordController.text,
+                role: role,
+                companyIds: _needsCompany && _selectedCompanyId != null
+                    ? [_selectedCompanyId!]
+                    : const [],
+                sendCredentials: _sendCredentials,
+                designation: null,
               );
-              return;
-            }
-          }
-          scheduleNextPoll(const Duration(seconds: 2));
-        });
-      }
-
-      scheduleNextPoll(const Duration(milliseconds: 1500));
-    }
-
-    final result = await ref.read(usersRepositoryProvider).createUser(
-          name: _nameController.text.trim(),
-          phone: _mobileController.text.trim(),
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-          role: role,
-          companyIds: _needsCompany && _selectedCompanyId != null
-              ? [_selectedCompanyId!]
-              : const [],
-          sendCredentials: _sendCredentials,
-          designation: null,
-        );
-    if (resolved || !mounted) {
-      _cancelPollTimer();
-      return;
-    }
-
-    await result.fold(
-      (failure) async {
-        final mayHaveSucceeded = !existedBefore &&
-            (failure is TimeoutFailure ||
-                failure is NetworkFailure ||
-                failure is NoConnectionFailure ||
-                (failure is ServerFailure && failure.statusCode >= 500));
-        if (mayHaveSucceeded && await checkUserCreatedInList()) {
-          completeCreateSuccess(
-            isClientAdminPocCreate ? 'poc_created' : 'created',
+          return res.fold(
+            (failure) => throw repo.FailureException(failure),
+            (message) {
+              if (isClientAdminPocCreate) return 'poc_created';
+              return message.contains('could not be sent')
+                  ? 'email_failed'
+                  : 'created';
+            },
           );
-          return;
-        }
-        resolved = true;
-        _cancelPollTimer();
-        if (!mounted) return;
-        setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(failure.displayMessage),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      },
-      (message) async {
-        final emailFailed = message.contains('could not be sent');
-        completeCreateSuccess(
-          isClientAdminPocCreate
-              ? 'poc_created'
-              : (emailFailed ? 'email_failed' : 'created'),
-        );
-      },
-    );
+        },
+        checkCreated: () async {
+          ref.invalidate(usersListProvider);
+          final users = await ref.read(usersListProvider.future);
+          final found = users.any(
+            (u) => u.email.trim().toLowerCase() == submittedEmail,
+          );
+          return found ? pollResultCode : null;
+        },
+      );
+      completeCreateSuccess(resultCode);
+    } on repo.FailureException catch (e) {
+      resolved = true;
+      _cancelPollTimer();
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.failure.displayMessage),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } catch (e) {
+      resolved = true;
+      _cancelPollTimer();
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   @override
