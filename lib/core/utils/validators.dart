@@ -6,7 +6,7 @@ class Validators {
   );
 
   static final RegExp _phoneRegex = RegExp(
-    r'^[0-9]{10,15}$',
+    r'^[0-9]{10}$',
   );
 
   static final RegExp _personNameRegex = RegExp(r"^[a-zA-Z][a-zA-Z\s.'-]*$");
@@ -36,12 +36,12 @@ class Validators {
   }
 
   static String? phone(String? value) {
-    if (value == null || value.isEmpty) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
       return 'Mobile number is required';
     }
-    final cleanedValue = value.replaceAll(RegExp(r'[\s\-\(\)]'), '');
-    if (!_phoneRegex.hasMatch(cleanedValue)) {
-      return 'Please enter a valid mobile number';
+    if (!_phoneRegex.hasMatch(trimmed)) {
+      return 'Mobile number must be 10 digits';
     }
     return null;
   }

@@ -394,16 +394,17 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   icon: Icons.phone_outlined,
                                   keyboardType: TextInputType.phone,
                                   enabled: true,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(10),
+                                  ],
                                   validator: (value) {
                                     final v = value?.trim() ?? '';
                                     if (v.isEmpty) {
                                       return 'Phone number is required';
                                     }
-                                    final digits =
-                                        v.replaceAll(RegExp(r'\D'), '');
-                                    if (digits.length < 7 ||
-                                        digits.length > 15) {
-                                      return 'Enter a valid phone number';
+                                    if (!RegExp(r'^\d{10}$').hasMatch(v)) {
+                                      return 'Mobile number must be 10 digits';
                                     }
                                     return null;
                                   },
@@ -597,6 +598,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     FormFieldValidator<String>? validator,
     bool readOnly = false,
     VoidCallback? onTap,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     const fieldRadius = 14.0;
     final fillColor = enabled ? Colors.white : const Color(0xFFF0F3F1);
@@ -628,6 +630,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           keyboardType: keyboardType,
           readOnly: readOnly,
           onTap: onTap,
+          inputFormatters: inputFormatters,
           style: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 15,

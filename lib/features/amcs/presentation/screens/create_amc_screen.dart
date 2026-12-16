@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -53,7 +54,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   static final RegExp _gstPattern =
       RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
-  static final RegExp _mobilePattern = RegExp(r'^(\+\d{1,3}[- ]?)?\d{10}$');
+  static final RegExp _mobilePattern = RegExp(r'^\d{10}$');
 
   // Company Information
   final _companyController = TextEditingController();
@@ -1467,9 +1468,13 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             'Mobile Number',
             _webField(
               controller: _mobileController,
-              hint: 'Enter mobile number',
+              hint: 'Enter 10-digit mobile number',
               icon: Icons.phone_outlined,
               keyboardType: TextInputType.phone,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
+              ],
             ),
           ),
         ),
@@ -1563,6 +1568,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     TextInputType keyboardType = TextInputType.text,
     bool isPassword = false,
     TextCapitalization capitalization = TextCapitalization.none,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     OutlineInputBorder border(Color color, [double width = 1]) =>
         OutlineInputBorder(
@@ -1574,6 +1580,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       keyboardType: keyboardType,
       textCapitalization: capitalization,
       obscureText: isPassword && !_isPasswordVisible,
+      inputFormatters: inputFormatters,
       cursorColor: AppColors.primary,
       textAlignVertical: TextAlignVertical.center,
       style: _webValueStyle,
@@ -1977,6 +1984,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     TextInputType keyboardType = TextInputType.text,
     bool isPassword = false,
     TextCapitalization capitalization = TextCapitalization.none,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Material(
       color: Colors.white,
@@ -1988,6 +1996,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         keyboardType: keyboardType,
         textCapitalization: capitalization,
         obscureText: isPassword && !_isPasswordVisible,
+        inputFormatters: inputFormatters,
         cursorColor: AppColors.primary,
         textAlignVertical: TextAlignVertical.center,
         style: const TextStyle(
@@ -2352,8 +2361,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               'Mobile Number',
               _pillField(
                 controller: _mobileController,
-                hint: 'Enter mobile number',
+                hint: 'Enter 10-digit mobile number',
                 keyboardType: TextInputType.phone,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(10),
+                ],
               ),
             ),
             const SizedBox(height: 16),
