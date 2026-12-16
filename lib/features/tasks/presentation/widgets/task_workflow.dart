@@ -360,6 +360,16 @@ bool canAssignFromCard(TaskItem t, UserRole role) {
   return role == UserRole.manager;
 }
 
+/// Whether the board row or card shows a direct Accept button for [user].
+bool canAcceptFromCard(TaskItem t, User? user) {
+  final role = user?.role ?? UserRole.client;
+  if (!role.isTechnicianLevel || t.isDeleted || t.isClosed) return false;
+  if (t.isAccepted || t.acceptedById != null) return false;
+  if (t.isUnassigned && t.status == TaskStatus.open) return true;
+  final isMine = t.technicianId != null && t.technicianId == user?.backendId;
+  return isMine && t.isAwaitingAcceptance;
+}
+
 /// Runs [action] behind a blocking spinner, then shows [success] or the
 /// failure message. Returns whether it succeeded.
 Future<bool> runTaskAction(
@@ -384,7 +394,7 @@ Future<bool> runTaskAction(
     // The toast is drawn above the root Navigator, so it stays visible when
     // the caller navigates away right after the action (as Create Task does).
     if (context.mounted) {
-      showSuccessToast(context, success);
+      showSuccessToast(context, success, centered: true);
     } else {
       messenger.showSnackBar(
         SnackBar(
@@ -396,9 +406,13 @@ Future<bool> runTaskAction(
     return true;
   } catch (e) {
     navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(content: Text('$e'), backgroundColor: _danger),
-    );
+    if (context.mounted) {
+      showSuccessToast(context, '$e', isError: true, centered: true);
+    } else {
+      messenger.showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: _danger),
+      );
+    }
     return false;
   }
 }

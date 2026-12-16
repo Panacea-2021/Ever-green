@@ -609,10 +609,21 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                     width: 70,
                     child: _SmallButton(
                       label: 'Report',
-                      filled: true,
+                      filled: !canAcceptFromCard(t, user),
                       onTap: () => _handler.serviceReport(t),
                     ),
                   ),
+                  if (canAcceptFromCard(t, user)) ...[
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 76,
+                      child: _SmallButton(
+                        label: 'Accept',
+                        filled: true,
+                        onTap: () => _handler.run(t, TaskAction.accept),
+                      ),
+                    ),
+                  ],
                   if (canAssignFromCard(t, role)) ...[
                     const SizedBox(width: 8),
                     SizedBox(
@@ -644,6 +655,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
   }
 
   Widget _cardGrid(List<TaskItem> tasks, UserRole role) {
+    final user = ref.watch(currentUserProvider);
     return LayoutBuilder(
       builder: (context, c) {
         if (c.maxWidth >= 900) return _taskTable(tasks, role);
@@ -665,6 +677,9 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                   task: t,
                   onTap: () => context.push('${Routes.taskDetails}/${t.id}'),
                   onReport: () => _handler.serviceReport(t),
+                  onAccept: canAcceptFromCard(t, user)
+                      ? () => _handler.run(t, TaskAction.accept)
+                      : null,
                   onAssign: canAssignFromCard(t, role)
                       ? () => _assign(t, reassign: t.hasAssignee)
                       : null,
@@ -1274,6 +1289,7 @@ class _WebTaskCard extends StatefulWidget {
     required this.task,
     required this.onTap,
     required this.onReport,
+    this.onAccept,
     this.onAssign,
     this.onToggleStar,
   });
@@ -1281,6 +1297,7 @@ class _WebTaskCard extends StatefulWidget {
   final TaskItem task;
   final VoidCallback onTap;
   final VoidCallback onReport;
+  final VoidCallback? onAccept;
   final VoidCallback? onAssign;
   final VoidCallback? onToggleStar;
 
@@ -1517,10 +1534,20 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                   Expanded(
                     child: _button(
                       'Report',
-                      filled: true,
+                      filled: widget.onAccept == null,
                       onTap: widget.onReport,
                     ),
                   ),
+                  if (widget.onAccept != null) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _button(
+                        'Accept',
+                        filled: true,
+                        onTap: widget.onAccept!,
+                      ),
+                    ),
+                  ],
                   if (widget.onAssign != null) ...[
                     const SizedBox(width: 10),
                     Expanded(
@@ -1793,12 +1820,15 @@ class _TaskActionsMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final actions = taskButtonsFor(task, user);
     final role = user?.role ?? UserRole.client;
-    // Filter out serviceReport (shown as button) and unassign.
+    // Filter out serviceReport (shown as button), unassign, and accept when
+    // already exposed as a direct action button on the row.
+    final hideAccept = canAcceptFromCard(task, user);
     final menuActions = actions
         .where(
           (b) =>
               b.action != TaskAction.serviceReport &&
-              b.action != TaskAction.unassign,
+              b.action != TaskAction.unassign &&
+              (!hideAccept || b.action != TaskAction.accept),
         )
         .toList();
 

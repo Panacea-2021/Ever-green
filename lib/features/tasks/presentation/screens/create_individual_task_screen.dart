@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart' show IssueType;
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
@@ -1041,7 +1042,18 @@ class _CreateIndividualTaskScreenState
     );
   }
 
+  void _openImagePreview(int index) {
+    if (index < 0 || index >= _selectedImages.length) return;
+    showUploadedImagePreviewDialog(
+      context,
+      file: _selectedImages[index],
+      title: 'Uploaded Image ${index + 1}',
+      onRemove: () => setState(() => _selectedImages.removeAt(index)),
+    );
+  }
+
   void _showImagePickerDialog() {
+    final hasImages = _selectedImages.isNotEmpty;
     if (kIsWeb) {
       showDialog<void>(
         context: context,
@@ -1067,6 +1079,18 @@ class _CreateIndividualTaskScreenState
                   Navigator.pop(ctx);
                   _addImage(ImageSource.gallery);
                 }),
+                if (hasImages) ...[
+                  const SizedBox(height: 16),
+                  buildRemoveImagePickerTile(
+                    label: _selectedImages.length == 1
+                        ? 'Remove Image'
+                        : 'Remove All Images',
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() => _selectedImages.clear());
+                    },
+                  ),
+                ],
                 const SizedBox(height: 16),
               ],
             ),
@@ -1118,6 +1142,18 @@ class _CreateIndividualTaskScreenState
                 }),
               ],
             ),
+            if (hasImages) ...[
+              const SizedBox(height: 16),
+              buildRemoveImagePickerTile(
+                label: _selectedImages.length == 1
+                    ? 'Remove Image'
+                    : 'Remove All Images',
+                onTap: () {
+                  Navigator.pop(sheet);
+                  setState(() => _selectedImages.clear());
+                },
+              ),
+            ],
             const SizedBox(height: 16),
           ],
         ),
@@ -1197,50 +1233,17 @@ class _CreateIndividualTaskScreenState
                           for (int index = 0;
                               index < _selectedImages.length;
                               index++)
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: const Color(0xFFD0D5EE),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: localImageThumb(
-                                      _selectedImages[index],
-                                      size: 84,
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: -6,
-                                  right: -6,
-                                  child: GestureDetector(
-                                    onTap: () => setState(
-                                      () => _selectedImages.removeAt(index),
-                                    ),
-                                    child: Container(
-                                      width: 22,
-                                      height: 22,
-                                      decoration: const BoxDecoration(
-                                        color: Color(0xFFD32F2F),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(
-                                        Icons.close,
-                                        size: 14,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            RemovableImageThumb(
+                              file: _selectedImages[index],
+                              size: 84,
+                              borderColor: const Color(0xFFD0D5EE),
+                              removeButtonKey: ValueKey(
+                                'individual-image-remove-cross-$index',
+                              ),
+                              onTap: () => _openImagePreview(index),
+                              onRemove: () => setState(
+                                () => _selectedImages.removeAt(index),
+                              ),
                             ),
                           if (_selectedImages.length < 3)
                             Container(
@@ -1333,48 +1336,23 @@ class _CreateIndividualTaskScreenState
         if (kIsWeb && _selectedImages.isNotEmpty) ...[
           const SizedBox(height: 16),
           SizedBox(
-            height: 110,
+            height: 112,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(top: 8),
               itemCount: _selectedImages.length,
               itemBuilder: (context, index) => Container(
-                margin: const EdgeInsets.only(right: 12),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(13),
-                        border: Border.all(
-                          color: Colors.black.withValues(alpha: 0.5),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: localImageThumb(_selectedImages[index], size: 88),
-                    ),
-                    Positioned(
-                      top: 0,
-                      right: 0,
-                      child: GestureDetector(
-                        onTap: () =>
-                            setState(() => _selectedImages.removeAt(index)),
-                        child: Container(
-                          width: 20,
-                          height: 20,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFD32F2F),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.close,
-                            size: 13,
-                            color: Color(0xFFFFCDD2),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                margin: const EdgeInsets.only(right: 14),
+                child: RemovableImageThumb(
+                  file: _selectedImages[index],
+                  size: 88,
+                  borderColor: Colors.black.withValues(alpha: 0.45),
+                  removeButtonKey: ValueKey(
+                    'individual-image-remove-cross-$index',
+                  ),
+                  onTap: () => _openImagePreview(index),
+                  onRemove: () =>
+                      setState(() => _selectedImages.removeAt(index)),
                 ),
               ),
             ),

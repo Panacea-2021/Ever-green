@@ -43,14 +43,17 @@ class _TechnicianTasksScreenState extends ConsumerState<TechnicianTasksScreen> {
     final async = ref.watch(taskItemsProvider);
     final all = ref.watch(taskProvider);
 
-    // All tasks owned by this technician.
-    final mine = all
-        .where(
-          (t) => techId != null
-              ? t.technicianId == techId
-              : t.hasAssignee && t.assignee == name,
-        )
-        .toList();
+    // Distinct non-deleted tasks owned by or assigned to this technician.
+    final seenIds = <int>{};
+    final mine = all.where((t) {
+      if (t.isDeleted) return false;
+      if (t.taskId > 0 && !seenIds.add(t.taskId)) return false;
+      if (techId != null) {
+        return t.ownerId == techId || t.technicianId == techId;
+      }
+      return (t.acceptedByName?.trim() == name) ||
+          (t.hasAssignee && t.assignee == name);
+    }).toList();
 
     final activeStatus = _tabs[_selectedTab].$2;
     final visible = mine.where((t) {

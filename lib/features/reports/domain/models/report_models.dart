@@ -563,12 +563,15 @@ class SlaComplianceReport {
   });
 
   factory SlaComplianceReport.fromJson(Map<String, dynamic> json) {
+    final withinSla = (json['withinSla'] as num?)?.toInt() ?? 0;
+    final slaBreached = (json['slaBreached'] as num?)?.toInt() ?? 0;
+    final measured = withinSla + slaBreached;
     return SlaComplianceReport(
       totalTickets: json['totalTickets'] ?? 0,
-      withinSla: json['withinSla'] ?? 0,
-      slaBreached: json['slaBreached'] ?? 0,
+      withinSla: withinSla,
+      slaBreached: slaBreached,
       complianceRate: json['complianceRate'] == null
-          ? null
+          ? (measured > 0 ? ((withinSla / measured) * 100).round() : null)
           : (json['complianceRate'] as num).toInt(),
       avgResponseTime: json['avgResponseTime'] ?? 0,
       avgResolutionTime: json['avgResolutionTime'] ?? 0,
@@ -610,11 +613,16 @@ class PriorityCompliance {
   });
 
   factory PriorityCompliance.fromJson(Map<String, dynamic> json) {
+    final total = (json['total'] as num?)?.toInt() ?? 0;
+    final compliant = (json['compliant'] as num?)?.toInt() ?? 0;
+    final rate = json['rate'] == null
+        ? (total > 0 ? ((compliant / total) * 100).round() : null)
+        : (json['rate'] as num).toInt();
     return PriorityCompliance(
       priority: json['priority'] ?? '',
-      total: json['total'] ?? 0,
-      compliant: json['compliant'] ?? 0,
-      rate: json['rate'] == null ? null : (json['rate'] as num).toInt(),
+      total: total,
+      compliant: compliant,
+      rate: rate,
     );
   }
 }

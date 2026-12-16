@@ -9,6 +9,7 @@ import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_form_kit.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../auth/domain/models/user_model.dart';
@@ -150,8 +151,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     _descriptionController.text = t.description;
   }
 
+  void _openTaskImagePreview(int index) {
+    if (index < 0 || index >= _selectedImages.length) return;
+    showUploadedImagePreviewDialog(
+      context,
+      file: _selectedImages[index],
+      title: 'Uploaded Image \${index + 1}',
+      onRemove: () => _removeImage(index),
+    );
+  }
+
   void _showImagePickerDialog() {
     final l10n = AppLocalizations.of(context);
+    final hasImages = _selectedImages.isNotEmpty;
     if (kIsWeb) {
       showDialog<void>(
         context: context,
@@ -181,6 +193,18 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                     _addImage(ImageSource.gallery);
                   },
                 ),
+                if (hasImages) ...[
+                  const SizedBox(height: 16),
+                  buildRemoveImagePickerTile(
+                    label: _selectedImages.length == 1
+                        ? 'Remove Image'
+                        : 'Remove All Images',
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() => _selectedImages.clear());
+                    },
+                  ),
+                ],
                 const SizedBox(height: 16),
               ],
             ),
@@ -240,6 +264,18 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                 ),
               ],
             ),
+            if (hasImages) ...[
+              const SizedBox(height: 16),
+              buildRemoveImagePickerTile(
+                label: _selectedImages.length == 1
+                    ? 'Remove Image'
+                    : 'Remove All Images',
+                onTap: () {
+                  Navigator.pop(context);
+                  setState(() => _selectedImages.clear());
+                },
+              ),
+            ],
             const SizedBox(height: 16),
           ],
         ),
@@ -1864,20 +1900,15 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                           for (int index = 0;
                               index < _selectedImages.length;
                               index++)
-                            Container(
-                              padding: const EdgeInsets.all(5),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: const Color(0xFFB9D5BF),
-                                  width: 1,
-                                ),
+                            RemovableImageThumb(
+                              file: _selectedImages[index],
+                              size: 84,
+                              borderColor: const Color(0xFFB9D5BF),
+                              removeButtonKey: ValueKey(
+                                'task-image-remove-cross-\$index',
                               ),
-                              child: localImageThumb(
-                                _selectedImages[index],
-                                size: 84,
-                              ),
+                              onTap: () => _openTaskImagePreview(index),
+                              onRemove: () => _removeImage(index),
                             ),
                           if (_selectedImages.length < 3)
                             Container(
@@ -1941,48 +1972,15 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                               for (int index = 0;
                                   index < _selectedImages.length;
                                   index++)
-                                Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(4),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: const Color(0xFFD0D5EE),
-                                          width: 1,
-                                        ),
-                                      ),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: localImageThumb(
-                                          _selectedImages[index],
-                                          size: 84,
-                                        ),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      top: -6,
-                                      right: -6,
-                                      child: GestureDetector(
-                                        onTap: () => _removeImage(index),
-                                        child: Container(
-                                          width: 22,
-                                          height: 22,
-                                          decoration: const BoxDecoration(
-                                            color: Color(0xFFD32F2F),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(
-                                            Icons.close,
-                                            size: 14,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                RemovableImageThumb(
+                                  file: _selectedImages[index],
+                                  size: 84,
+                                  borderColor: const Color(0xFFD0D5EE),
+                                  removeButtonKey: ValueKey(
+                                    'task-image-remove-cross-\$index',
+                                  ),
+                                  onTap: () => _openTaskImagePreview(index),
+                                  onRemove: () => _removeImage(index),
                                 ),
                               if (_selectedImages.length < 3)
                                 Container(
