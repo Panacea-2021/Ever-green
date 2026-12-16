@@ -533,8 +533,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final name = _companyController.text.trim();
     final branch = _branchNameController.text.trim();
     final gst = _gstController.text.trim().toUpperCase();
-    final email = _companyEmailController.text.trim();
     final address = _addressController.text.trim();
+    final email = _companyEmailController.text.trim();
     if (name.isEmpty) return 'Please enter company name';
     if (branch.isEmpty) return 'Please enter branch name';
     if (email.isNotEmpty && Validators.email(email) != null) {
@@ -858,11 +858,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         }
         return;
       }
-      _showTopNotification(
-        context,
-        message: successMsg,
-        type: emailFailed ? _NotifType.warning : _NotifType.success,
-      );
+      showSuccessToast(context, successMsg, isWarning: emailFailed);
       if (mounted) {
         try {
           if (context.canPop()) {
@@ -2585,10 +2581,12 @@ class _TopNotificationState extends State<_TopNotification>
     duration: const Duration(milliseconds: 250),
   )..forward();
 
+  Timer? _dismissTimer;
+
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(seconds: 4), () {
+    _dismissTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) {
         _ctrl.reverse().then((_) {
           if (mounted) widget.onDismiss();
@@ -2599,6 +2597,7 @@ class _TopNotificationState extends State<_TopNotification>
 
   @override
   void dispose() {
+    _dismissTimer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }
@@ -2622,8 +2621,10 @@ class _TopNotificationState extends State<_TopNotification>
           Icons.error_outline
         ),
     };
+    final topInset = MediaQuery.paddingOf(context).top;
     return Positioned(
-      top: 16,
+      top: topInset + 16,
+      left: kIsWeb ? null : 16,
       right: 16,
       child: FadeTransition(
         opacity: _ctrl,

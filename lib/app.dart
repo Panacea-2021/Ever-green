@@ -19,6 +19,7 @@ import 'shared/widgets/notification_popup_host.dart';
 import 'features/settings/data/settings_preferences.dart';
 import 'features/announcements/data/announcement_provider.dart';
 import 'features/notifications/data/notifications_provider.dart';
+import 'features/notifications/data/web_notification_watcher.dart';
 import 'features/dashboard/data/analytics_provider.dart';
 import 'features/dashboard/data/analytics_history_provider.dart';
 import 'l10n/app_localizations.dart';
@@ -60,6 +61,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   GoRouter? _router;
   int? _pendingTaskId;
   bool _notificationsWarmed = false;
+  WebNotificationWatcher? _notificationWatcher;
   bool _baselineLoaded = false;
   bool _announcementsBaselineLoaded = false;
   String? _watchedUserId;
@@ -263,6 +265,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   @override
   void dispose() {
     _tapSub?.cancel();
+    _notificationWatcher?.stop();
     _foregroundSub?.cancel();
     _pollTimer?.cancel();
     _router?.routerDelegate.removeListener(_openPendingTask);
@@ -304,6 +307,20 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     }
     if (!isAuth) {
       _notificationsWarmed = false;
+    }
+
+    // Website only: keep the notification list live while the site is open.
+    if (kIsWeb) {
+      if (isAuth) {
+        _notificationWatcher ??= WebNotificationWatcher(ref);
+        if (!_notificationWatcher!.isRunning) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _notificationWatcher?.start();
+          });
+        }
+      } else {
+        _notificationWatcher?.stop();
+      }
     }
 
     final lang = prefs.language;

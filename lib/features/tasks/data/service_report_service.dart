@@ -119,6 +119,9 @@ class ServiceReportService {
     return doc.save();
   }
 
+  /// Suggested PDF file name for [task].
+  static String fileName(TaskItem task) => 'Ticket_${_fileTicket(task)}.pdf';
+
   static Future<pw.ImageProvider?> _defaultImageLoader(String url) async {
     try {
       return await networkImage(url).timeout(const Duration(seconds: 8));
@@ -160,7 +163,7 @@ class ServiceReportService {
         );
     await Printing.sharePdf(
       bytes: pdf,
-      filename: 'Ticket_${_fileTicket(task)}.pdf',
+      filename: fileName(task),
     );
   }
 
@@ -478,6 +481,14 @@ class ServiceReportService {
         ),
       if (t.startedAt != null)
         ('Work started', t.startedAt, 'Service Engineer started work on-site.'),
+      if (t.escalated)
+        (
+          'Escalated',
+          t.source?.updatedAt,
+          t.escalationReason != null && t.escalationReason!.trim().isNotEmpty
+              ? 'Reason: ${t.escalationReason!.trim()}'
+              : 'Ticket escalated.'
+        ),
       if (t.resolvedAt != null)
         (
           'Work completed',

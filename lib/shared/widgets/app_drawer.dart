@@ -47,7 +47,9 @@ class AppDrawer extends ConsumerWidget {
     final size = MediaQuery.of(context).size;
     final location =
         GoRouter.of(context).routerDelegate.currentConfiguration.uri.path;
-    final companiesCount = ref.watch(drawerCompaniesCountProvider);
+    final companiesCount = Permissions.canAccessRoute(role, Routes.amcs)
+        ? ref.watch(drawerCompaniesCountProvider)
+        : null;
     final usersCount = Permissions.canManageUsers(role)
         ? ref.watch(drawerUsersCountProvider).valueOrNull
         : null;
@@ -313,16 +315,6 @@ class AppDrawer extends ConsumerWidget {
                             onTap: () {
                               Navigator.pop(context);
                               context.push(Routes.issueTypes);
-                            },
-                          ),
-                        if (Permissions.canManageIssueTypes(role))
-                          _buildMenuItem(
-                            context,
-                            icon: Icons.miscellaneous_services_outlined,
-                            title: 'Service Types',
-                            onTap: () {
-                              Navigator.pop(context);
-                              context.push(Routes.serviceTypes);
                             },
                           ),
                         if (Permissions.canBulkUpload(role)) ...[

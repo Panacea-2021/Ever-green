@@ -20,12 +20,15 @@ messaging.onBackgroundMessage((payload) => {
     payload.notification?.title ||
     payload.data?.title ||
     'EverGreen notification';
+  const body =
+    payload.notification?.body ||
+    payload.data?.description ||
+    payload.data?.body ||
+    '';
   const options = {
-    body:
-      payload.notification?.body ||
-      payload.data?.description ||
-      payload.data?.body ||
-      '',
+    body,
+    // Same tag the page uses for its popups, so one message shows only once.
+    tag: `eg:${payload.data?.title || title}|${payload.data?.description || body}`,
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     data: payload.data || {},
