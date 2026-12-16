@@ -74,8 +74,8 @@ List<ReportSheet> dashboardSheets(ReportsDashboard data) {
       ['Inactive AMCs', '${amcs.inactive}'],
       ['AMCs expiring soon', '${amcs.expiringSoon}'],
       ['Total equipment', '${equipment.total}'],
-      ['Operational equipment', '${equipment.operational}'],
       ['Active equipment', '${equipment.active}'],
+      ['Deactive equipment', '${equipment.deactive}'],
       ['SLA compliance', '${data.slaCompliance}%'],
     ]),
     ReportSheet(

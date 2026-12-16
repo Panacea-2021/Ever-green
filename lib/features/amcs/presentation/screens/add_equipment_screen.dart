@@ -1658,11 +1658,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
 
   void _snack(String message, {bool error = false}) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    if (!kIsWeb) {
-      messenger.hideCurrentSnackBar();
-    }
-    messenger.showSnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           message,
@@ -1682,13 +1678,19 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   static const _inactiveCompanyMessage =
       'This company is inactive. Task and Equipment creation is not allowed.';
 
-  /// Uses the cached company list on mobile instead of blocking Save on a
-  /// full `getAllCompanies` refetch (the backend also enforces active status).
-  /// Edit and the website keep their current checks.
-  bool _mobileCreateBlockedForInactiveCompany() {
+  /// Fresh company status from the existing companies API. Blocks only a
+  /// create when that record is inactive. Edit and the website keep their
+  /// current checks.
+  Future<bool> _mobileCreateBlockedForInactiveCompany() async {
     if (kIsWeb || _isEdit || _companyId == null) return false;
-    final cached = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
-    for (final company in cached) {
+    List<Company> latest;
+    try {
+      latest = await ref.refresh(companiesProvider.future);
+    } catch (_) {
+      latest = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+    }
+    if (!mounted) return true;
+    for (final company in latest) {
       if (company.id == _companyId) return !company.hasActiveStatus;
     }
     return false;
@@ -1718,7 +1720,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         }
       } catch (_) {}
     }
-    if (_mobileCreateBlockedForInactiveCompany()) {
+    if (await _mobileCreateBlockedForInactiveCompany()) {
       if (!mounted) return;
       _snack(_inactiveCompanyMessage, error: true);
       return;
@@ -1795,17 +1797,15 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       } else {
         await api.create({...fields, 'company_link': _companyId});
       }
+      ref.invalidate(equipmentsProvider);
+      ref.invalidate(equipmentInfoProvider);
       final successMsg = _isEdit
           ? 'Equipment updated successfully!'
           : 'Equipment added successfully!';
       if (kIsWeb) {
-        ref.invalidate(equipmentsProvider);
-        ref.invalidate(equipmentInfoProvider);
         showWebSuccessToast(context, successMsg);
       } else {
         _snack(successMsg);
-        ref.invalidate(equipmentsProvider);
-        ref.invalidate(equipmentInfoProvider);
       }
       if (mounted) {
         final createdFor = _companyId;

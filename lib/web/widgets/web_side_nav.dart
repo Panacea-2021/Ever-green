@@ -252,9 +252,7 @@ class WebSideNav extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final entries = entriesFor(
       role,
-      companiesCount: Permissions.canAccessRoute(role, Routes.amcs)
-          ? ref.watch(drawerCompaniesCountProvider)
-          : null,
+      companiesCount: ref.watch(drawerCompaniesCountProvider),
       usersCount: usersCount,
       l10n: l10n,
     );

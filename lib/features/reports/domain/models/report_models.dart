@@ -123,22 +123,30 @@ class EquipmentSummary {
   final int total;
   final int operational;
   final int active;
+  final int deactive;
   final int needsAttention;
 
   const EquipmentSummary({
     required this.total,
-    required this.operational,
+    this.operational = 0,
     this.active = 0,
+    this.deactive = 0,
     this.needsAttention = 0,
   });
 
   factory EquipmentSummary.fromJson(Map<String, dynamic> json) {
     final total = json['total'] ?? 0;
     final operational = json['operational'] ?? 0;
+    final active = json['active'] ?? json['activeEquipment'] ?? operational;
+    final deactive = json['deactive'] ??
+        json['inactive'] ??
+        json['deactiveEquipment'] ??
+        (total - active).clamp(0, total);
     return EquipmentSummary(
       total: total,
       operational: operational,
-      active: json['active'] ?? json['activeEquipment'] ?? operational,
+      active: active,
+      deactive: deactive is num ? deactive.toInt() : 0,
       needsAttention: json['needsAttention'] ?? 0,
     );
   }

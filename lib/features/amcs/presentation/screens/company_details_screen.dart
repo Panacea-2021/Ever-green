@@ -6,8 +6,6 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
-import '../../../auth/domain/models/user_model.dart';
-import '../../../users/data/user_provider.dart';
 
 
 const Color _trendDown = Color(0xFFBF0F0F);
@@ -128,13 +126,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            SizedBox(
-              width: double.infinity,
-              height: 780,
-              child: Stack(
+      body: SizedBox(
+        width: double.infinity,
+        height: double.infinity,
+        child: Stack(
           children: [
             // Header Image - 344px height, full width
             Positioned(
@@ -270,11 +265,6 @@ class CompanyDetailsScreen extends ConsumerWidget {
                 },
               ),
             ),
-          ],
-        ),
-            ),
-            _CompanyContactsSection(companyId: id),
-            const SizedBox(height: 32),
           ],
         ),
       ),
@@ -442,201 +432,6 @@ class CompanyDetailsScreen extends ConsumerWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// The company's manager (first Company Manager linked to it) and its POCs,
-/// the same contacts the web Company Details page shows.
-class _CompanyContactsSection extends ConsumerWidget {
-  const _CompanyContactsSection({required this.companyId});
-
-  final int? companyId;
-
-  static const Color _green = Color(0xFF106220);
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final usersAsync = ref.watch(usersListProvider);
-    final users = usersAsync.valueOrNull ?? const <User>[];
-    User? manager;
-    final pocs = <User>[];
-    if (companyId != null) {
-      for (final u in users) {
-        if (!u.companies.any((c) => c.id == companyId)) continue;
-        if (manager == null && u.role == UserRole.clientAdmin) manager = u;
-        if (u.role == UserRole.client) pocs.add(u);
-      }
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Company Contacts',
-            style: TextStyle(
-              fontFamily: 'Montserrat',
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: Colors.black,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (usersAsync.isLoading && users.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else ...[
-            _card(
-              icon: Icons.manage_accounts_outlined,
-              title: 'Company Manager',
-              children: [
-                if (manager == null)
-                  _row(Icons.person_outline, 'Name', 'Not Assigned')
-                else ..._person(manager),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _card(
-              icon: Icons.people_outline,
-              title: 'Points of Contact',
-              count: pocs.length,
-              children: [
-                if (pocs.isEmpty)
-                  _row(Icons.person_outline, 'POC', 'Not Assigned')
-                else
-                  for (var i = 0; i < pocs.length; i++) ...[
-                    if (i > 0) ...[
-                      const SizedBox(height: 12),
-                      const Divider(height: 1),
-                      const SizedBox(height: 12),
-                    ],
-                    ..._person(pocs[i]),
-                  ],
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _person(User u) {
-    final name = u.name.isNotEmpty ? u.name : 'Unknown';
-    final email = u.email.isEmpty ? 'Not Available' : u.email;
-    final mobile = u.phone.isEmpty ? 'Not Available' : u.phone;
-    return [
-      _row(Icons.person_outline, 'Name', name),
-      const SizedBox(height: 8),
-      _row(Icons.email_outlined, 'Email', email),
-      const SizedBox(height: 8),
-      _row(Icons.phone_outlined, 'Mobile', mobile),
-    ];
-  }
-
-  Widget _card({
-    required IconData icon,
-    required String title,
-    required List<Widget> children,
-    int? count,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0xBFE0D9EE),
-            blurRadius: 32,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: _green.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: _green, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0x99000000),
-                ),
-              ),
-              if (count != null && count > 0) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: _green.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '$count',
-                    style: const TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: _green,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 14),
-          ...children,
-        ],
-      ),
-    );
-  }
-
-  Widget _row(IconData icon, String label, String value) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: _green),
-        const SizedBox(width: 8),
-        Text(
-          '$label: ',
-          style: const TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: Color(0x99000000),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontFamily: 'Montserrat',
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Colors.black,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

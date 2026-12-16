@@ -116,14 +116,11 @@ class TaskEvent {
   }
 }
 
-/// How long a ticket spent overall, being worked on, on hold, and escalated.
+/// How long a ticket spent overall, being worked on, and on hold.
 class TaskTimelineSummary {
   final Duration total;
   final Duration working;
   final Duration onHold;
-  final Duration escalated;
-  final int escalationCount;
-  final int deescalationCount;
 
   /// Whether the ticket is finished (closed, rejected or deleted), so
   /// [total] stops at that point instead of running to now.
@@ -134,15 +131,11 @@ class TaskTimelineSummary {
     required this.working,
     required this.onHold,
     required this.finished,
-    this.escalated = Duration.zero,
-    this.escalationCount = 0,
-    this.deescalationCount = 0,
   });
 
   /// Walks [events] (any order): time after started / resumed / reopened
   /// counts as working until the next step; time after a hold counts as on
-  /// hold; time after escalated counts as escalated until de-escalated or
-  /// finished. An open last stage runs to [now].
+  /// hold. An open last stage runs to [now].
   factory TaskTimelineSummary.from(List<TaskEvent> events, {DateTime? now}) {
     final sorted = [...events]..sort((a, b) => a.at.compareTo(b.at));
     final end = now ?? DateTime.now();
@@ -166,10 +159,6 @@ class TaskTimelineSummary {
     };
     var working = Duration.zero;
     var onHold = Duration.zero;
-    var escalated = Duration.zero;
-    var escalationCount = 0;
-    var deescalationCount = 0;
-    var isEscalated = false;
     String state = 'idle';
     DateTime? finishedAt;
     for (var i = 0; i < sorted.length; i++) {
@@ -183,13 +172,6 @@ class TaskTimelineSummary {
           finals.contains(e.type)) {
         state = 'idle';
       }
-      if (e.type == TaskEventType.escalated) {
-        escalationCount++;
-        isEscalated = true;
-      } else if (e.type == TaskEventType.deescalated) {
-        deescalationCount++;
-        isEscalated = false;
-      }
       if (finals.contains(e.type)) {
         finishedAt = e.at;
         break;
@@ -199,7 +181,6 @@ class TaskTimelineSummary {
       if (span.isNegative) continue;
       if (state == 'working') working += span;
       if (state == 'hold') onHold += span;
-      if (isEscalated) escalated += span;
     }
     final stop = finishedAt ?? end;
     return TaskTimelineSummary(
@@ -208,9 +189,6 @@ class TaskTimelineSummary {
           : stop.difference(sorted.first.at),
       working: working,
       onHold: onHold,
-      escalated: escalated,
-      escalationCount: escalationCount,
-      deescalationCount: deescalationCount,
       finished: finishedAt != null,
     );
   }
@@ -249,9 +227,9 @@ String formatTaskDuration(Duration d) {
   return '${minutes}m';
 }
 
-/// The steps a service report shows (same rules as the backend's
+/// The few steps a service report shows (same rules as the backend's
 /// `reportTimeline`): raised, latest assignment, acceptance, first start,
-/// any escalations / de-escalations, last completion and closing.
+/// last completion and closing.
 List<(DateTime, String, String)> reportSteps(List<TaskEvent> events) {
   final sorted = [...events]..sort((a, b) => a.at.compareTo(b.at));
   TaskEvent? first(Set<TaskEventType> types) {
@@ -268,64 +246,30 @@ List<(DateTime, String, String)> reportSteps(List<TaskEvent> events) {
     return null;
   }
 
-  final rows = <(DateTime, String, String, int)>[];
-  void add(DateTime at, String title, String detail) {
-    rows.add((at, title, detail, rows.length));
-  }
-
   final raised = first({TaskEventType.raised});
-  if (raised != null) add(raised.at, 'Raised', 'By ${raised.actorName}');
   final assigned = last({TaskEventType.assigned, TaskEventType.reassigned});
-  if (assigned != null) {
-    add(
-      assigned.at,
-      'Assigned',
-      'To ${assigned.targetName ?? 'service engineer'} by ${assigned.actorName}',
-    );
-  }
   final accepted = last({TaskEventType.accepted});
-  if (accepted != null) add(accepted.at, 'Accepted', 'By ${accepted.actorName}');
   final started = first({TaskEventType.started});
-  if (started != null) {
-    add(started.at, 'Work started', 'By ${started.actorName}');
-  }
-  for (final e in sorted) {
-    if (e.type == TaskEventType.escalated) {
-      final reason = e.note?.trim();
-      add(
-        e.at,
-        'Escalated',
-        reason != null && reason.isNotEmpty
-            ? 'By ${e.actorName} · Reason: $reason'
-            : 'By ${e.actorName}',
-      );
-    } else if (e.type == TaskEventType.deescalated) {
-      final note = e.note?.trim();
-      add(
-        e.at,
-        'De-escalated',
-        note != null && note.isNotEmpty
-            ? 'By ${e.actorName} · $note'
-            : 'By ${e.actorName}',
-      );
-    }
-  }
   final completed = last({TaskEventType.completed});
-  if (completed != null) {
-    add(completed.at, 'Completed', 'By ${completed.actorName}');
-  }
   final closed = last({TaskEventType.closed, TaskEventType.rejected});
-  if (closed != null) {
-    add(
-      closed.at,
-      closed.type == TaskEventType.rejected ? 'Rejected' : 'Closed',
-      'By ${closed.actorName}',
-    );
-  }
-
-  rows.sort((a, b) {
-    final diff = a.$1.compareTo(b.$1);
-    return diff != 0 ? diff : a.$4.compareTo(b.$4);
-  });
-  return [for (final r in rows) (r.$1, r.$2, r.$3)];
+  return [
+    if (raised != null) (raised.at, 'Raised', 'By ${raised.actorName}'),
+    if (assigned != null)
+      (
+        assigned.at,
+        'Assigned',
+        'To ${assigned.targetName ?? 'service engineer'} by ${assigned.actorName}',
+      ),
+    if (accepted != null) (accepted.at, 'Accepted', 'By ${accepted.actorName}'),
+    if (started != null)
+      (started.at, 'Work started', 'By ${started.actorName}'),
+    if (completed != null)
+      (completed.at, 'Completed', 'By ${completed.actorName}'),
+    if (closed != null)
+      (
+        closed.at,
+        closed.type == TaskEventType.rejected ? 'Rejected' : 'Closed',
+        'By ${closed.actorName}',
+      ),
+  ];
 }

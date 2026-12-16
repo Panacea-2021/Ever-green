@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
@@ -478,7 +477,7 @@ class _CompanyEquipmentsScreenState
     return GestureDetector(
       onTap: () => _openDetails(equipment),
       child: Container(
-        height: kIsWeb ? 221 : 238,
+        height: 221,
         margin: const EdgeInsets.only(bottom: 17),
         decoration: BoxDecoration(
           color: Colors.white,
@@ -654,13 +653,13 @@ class _CompanyEquipmentsScreenState
               ),
             ),
 
-            // Footer - Maintenance Frequency & Created By
+            // Footer - Maintenance Frequency
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
               child: Container(
-                height: kIsWeb ? 52 : 68,
+                height: 52,
                 decoration: const BoxDecoration(
                   color: _footerBg,
                   borderRadius: BorderRadius.only(
@@ -670,92 +669,47 @@ class _CompanyEquipmentsScreenState
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 19),
-                  child: kIsWeb
-                      ? Row(
+                  child: Row(
+                    children: [
+                      RichText(
+                        text: TextSpan(
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.42,
+                          ),
                           children: [
-                            RichText(
-                              text: TextSpan(
-                                style: const TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -0.42,
-                                ),
-                                children: [
-                                  TextSpan(
-                                    text: 'Maintainance Frequency ',
-                                    style: TextStyle(
-                                      color: Colors.black.withValues(alpha: 0.4),
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text:
-                                        ':  ${equipment.tmFrequency?.label ?? '-'}',
-                                    style: const TextStyle(color: Colors.black),
-                                  ),
-                                ],
+                            TextSpan(
+                              text: 'Maintainance Frequency ',
+                              style: TextStyle(
+                                color: Colors.black.withValues(alpha: 0.4),
                               ),
                             ),
-                          ],
-                        )
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            RichText(
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              text: TextSpan(
-                                style: const TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -0.36,
-                                ),
-                                children: [
-                                  TextSpan(
-                                    text: 'Maintenance Frequency ',
-                                    style: TextStyle(
-                                      color: Colors.black.withValues(alpha: 0.45),
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text:
-                                        ':  ${equipment.tmFrequency?.label ?? '-'}',
-                                    style: const TextStyle(color: Colors.black),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            RichText(
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              text: TextSpan(
-                                style: const TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -0.32,
-                                ),
-                                children: [
-                                  TextSpan(
-                                    text: 'Created Date ',
-                                    style: TextStyle(
-                                      color: Colors.black.withValues(alpha: 0.45),
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text: ':  ${_formatCreatedDate(equipment)}',
-                                    style: const TextStyle(
-                                      color: Color(0xFF106220),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            TextSpan(
+                              text: ':  ${equipment.tmFrequency?.label ?? '-'}',
+                              style: const TextStyle(color: Colors.black),
                             ),
                           ],
                         ),
+                      ),
+                      if (!kIsWeb) ...[
+                        const Spacer(),
+                        Flexible(
+                          child: Text(
+                            'Created By: ${(equipment.createdByName ?? '').trim().isEmpty ? '—' : equipment.createdByName!.trim()}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF106220),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -763,20 +717,6 @@ class _CompanyEquipmentsScreenState
         ),
       ),
     );
-  }
-
-  String _formatCreatedDate(Equipment equipment) {
-    DateTime? dt = equipment.createdAt;
-    if (dt == null) {
-      final raw = equipment.raw['created_at'] ?? equipment.raw['createdAt'];
-      if (raw is DateTime) {
-        dt = raw;
-      } else if (raw is String && raw.trim().isNotEmpty) {
-        dt = DateTime.tryParse(raw.trim());
-      }
-    }
-    if (dt == null) return '—';
-    return DateFormat('dd MMM yyyy').format(dt.toLocal());
   }
 
   Widget _infoRow(IconData icon, String label, String value) {

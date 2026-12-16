@@ -925,23 +925,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       }
       inRange.add(item);
     }
-    final active = inRange.where((e) => e.isActive).toList();
-    final operational = active
-        .where((e) => e.status == EquipmentCondition.operational)
-        .length;
+    final activeCount = inRange.where((e) => e.isActive).length;
+    final deactiveCount = inRange.length - activeCount;
     return EquipmentSummary(
       total: inRange.length,
-      operational: operational,
-      active: active.length,
+      active: activeCount,
+      deactive: deactiveCount,
     );
   }
 
   Widget _equipmentStatus(EquipmentSummary data) {
     return Column(
       children: [
-        _statusRow('Operational', data.operational, _green),
+        _statusRow('Active', data.active, _green),
         const SizedBox(height: 12),
-        _statusRow('Active', data.active, const Color(0xFF1565C0)),
+        _statusRow('Deactive', data.deactive, const Color(0xFFD32F2F)),
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(12),

@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:printing/printing.dart';
 
 import '../../../../core/models/backend_models.dart' show HoldType;
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -16,8 +15,6 @@ import '../../domain/models/task_item.dart';
 import 'task_workflow.dart';
 
 const Color _green = Color(0xFF106220);
-
-enum _ReportChoice { view, share, print }
 
 /// Runs the role-based task actions (sheets, dialogs and backend calls) for a
 /// screen. Shared by the Task Board card buttons and the Task Details actions.
@@ -153,16 +150,16 @@ class TaskActionHandler {
 
   // ---- Service report ----
 
-  /// "Service Report" dialog: View opens the report directly in-app, Share
-  /// opens the share sheet, Print opens the system print / preview dialog.
+  /// "Service Report" dialog: Share opens the share sheet, Print the system
+  /// print / preview dialog.
   Future<void> serviceReport(TaskItem t) async {
     final choice = kIsWeb
-        ? await showDialog<_ReportChoice>(
+        ? await showDialog<bool>(
             context: context,
             barrierColor: Colors.black.withValues(alpha: 0.4),
             builder: (_) => _WebReportDialog(title: t.title),
           )
-        : await showDialog<_ReportChoice>(
+        : await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
               shape: RoundedRectangleBorder(
@@ -181,30 +178,17 @@ class TaskActionHandler {
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
-                      width: double.infinity,
-                      child: TaskDialogButton(
-                        label: 'View',
-                        icon: Icons.visibility_outlined,
-                        onPressed: () =>
-                            Navigator.pop(ctx, _ReportChoice.view),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
                     TaskDialogButtons([
                       TaskDialogButton(
                         label: 'Share',
                         icon: Icons.share_outlined,
                         filled: false,
-                        onPressed: () =>
-                            Navigator.pop(ctx, _ReportChoice.share),
+                        onPressed: () => Navigator.pop(ctx, true),
                       ),
                       TaskDialogButton(
                         label: 'Print',
                         icon: Icons.print_outlined,
-                        filled: false,
-                        onPressed: () =>
-                            Navigator.pop(ctx, _ReportChoice.print),
+                        onPressed: () => Navigator.pop(ctx, false),
                       ),
                     ]),
                     const SizedBox(height: 4),
@@ -225,12 +209,14 @@ class TaskActionHandler {
             ),
           );
     if (choice == null || !context.mounted) return;
-    await _runReport(t, choice: choice);
+    await _runReport(t, share: choice);
   }
 
-  /// Fetches the backend PDF for admins, or builds the local PDF otherwise.
-  Future<Uint8List> _loadReportBytes(TaskItem t) async {
+  /// Admins get the backend-generated report; everyone else (and admins when
+  /// the backend cannot produce one) gets the locally rendered report.
+  Future<void> _runReport(TaskItem t, {required bool share}) async {
     final role = ref.read(currentUserRoleProvider);
+    final messenger = ScaffoldMessenger.of(context);
     Uint8List? bytes;
     if (role == UserRole.superAdmin || role == UserRole.manager) {
       try {
@@ -239,59 +225,42 @@ class TaskActionHandler {
         bytes = null;
       }
     }
-    if (bytes != null) return bytes;
     var events = const <TaskEvent>[];
     var localScreenshots = <({String name, Uint8List bytes})>[];
-    if (t.taskId > 0) {
-      try {
-        events = await ref.read(taskTimelineProvider(t.taskId).future);
-      } catch (_) {}
+    if (bytes == null) {
+      if (t.taskId > 0) {
+        try {
+          events = await ref.read(taskTimelineProvider(t.taskId).future);
+        } catch (_) {}
+      }
+      final staged = ref.read(pendingScreenshotsProvider)[t.id] ?? const [];
+      for (final file in staged) {
+        try {
+          final fileBytes = await file.readAsBytes();
+          if (fileBytes.isNotEmpty) {
+            localScreenshots.add((
+              name: file.name.isEmpty ? 'screenshot.png' : file.name,
+              bytes: fileBytes,
+            ));
+          }
+        } catch (_) {}
+      }
     }
-    final staged = ref.read(pendingScreenshotsProvider)[t.id] ?? const [];
-    for (final file in staged) {
-      try {
-        final fileBytes = await file.readAsBytes();
-        if (fileBytes.isNotEmpty) {
-          localScreenshots.add((
-            name: file.name.isEmpty ? 'screenshot.png' : file.name,
-            bytes: fileBytes,
-          ));
-        }
-      } catch (_) {}
-    }
-    return ServiceReportService.build(
-      t,
-      events: events,
-      localScreenshots: localScreenshots,
-    );
-  }
-
-  /// Admins get the backend-generated report; everyone else (and admins when
-  /// the backend cannot produce one) gets the locally rendered report.
-  Future<void> _runReport(TaskItem t, {required _ReportChoice choice}) async {
-    if (choice == _ReportChoice.view) {
-      if (!context.mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => _ServiceReportViewerScreen(
-            title: t.ticketNo.isNotEmpty
-                ? 'Service Report • ${t.ticketNo}'
-                : 'Service Report',
-            fileName: ServiceReportService.fileName(t),
-            loadPdf: () => _loadReportBytes(t),
-          ),
-        ),
-      );
-      return;
-    }
-
-    final messenger = ScaffoldMessenger.of(context);
     try {
-      final bytes = await _loadReportBytes(t);
-      if (choice == _ReportChoice.share) {
-        await ServiceReportService.share(t, bytes: bytes);
+      if (share) {
+        await ServiceReportService.share(
+          t,
+          bytes: bytes,
+          events: events,
+          localScreenshots: localScreenshots,
+        );
       } else {
-        await ServiceReportService.open(t, bytes: bytes);
+        await ServiceReportService.open(
+          t,
+          bytes: bytes,
+          events: events,
+          localScreenshots: localScreenshots,
+        );
       }
     } catch (_) {
       messenger.showSnackBar(
@@ -1735,17 +1704,9 @@ class _WebReportDialog extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _ReportOption(
-                      icon: Icons.visibility_outlined,
-                      label: 'View',
-                      onTap: () => Navigator.pop(context, _ReportChoice.view),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _ReportOption(
                       icon: Icons.share,
                       label: 'Share',
-                      onTap: () => Navigator.pop(context, _ReportChoice.share),
+                      onTap: () => Navigator.pop(context, true),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1753,7 +1714,7 @@ class _WebReportDialog extends StatelessWidget {
                     child: _ReportOption(
                       icon: Icons.print,
                       label: 'Print',
-                      onTap: () => Navigator.pop(context, _ReportChoice.print),
+                      onTap: () => Navigator.pop(context, false),
                     ),
                   ),
                 ],
@@ -1935,60 +1896,6 @@ class _ReportOptionState extends State<_ReportOption> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Full-screen in-app PDF viewer for a service report, with built-in zoom,
-/// share, and print controls.
-class _ServiceReportViewerScreen extends StatefulWidget {
-  const _ServiceReportViewerScreen({
-    required this.title,
-    required this.fileName,
-    required this.loadPdf,
-  });
-
-  final String title;
-  final String fileName;
-  final Future<Uint8List> Function() loadPdf;
-
-  @override
-  State<_ServiceReportViewerScreen> createState() =>
-      _ServiceReportViewerScreenState();
-}
-
-class _ServiceReportViewerScreenState
-    extends State<_ServiceReportViewerScreen> {
-  late final Future<Uint8List> _pdfFuture = widget.loadPdf();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: _green,
-        foregroundColor: Colors.white,
-        title: Text(
-          widget.title,
-          style: const TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      body: PdfPreview(
-        build: (_) => _pdfFuture,
-        pdfFileName: widget.fileName,
-        dpi: 150,
-        allowPrinting: true,
-        allowSharing: true,
-        canChangeOrientation: false,
-        canChangePageFormat: false,
-        canDebug: false,
-        loadingWidget: const Center(
-          child: CircularProgressIndicator(color: _green),
         ),
       ),
     );

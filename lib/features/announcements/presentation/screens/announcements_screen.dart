@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,30 +32,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
   bool _allEligible = false;
   bool _sending = false;
 
-  Timer? _inboxTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    // The inbox is loaded once and cached, so without this a new announcement
-    // only shows up after the app is restarted. Refresh when the screen opens
-    // and keep checking while it stays open.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshInbox());
-    _inboxTimer =
-        Timer.periodic(const Duration(seconds: 30), (_) => _refreshInbox());
-  }
-
-  void _refreshInbox() {
-    if (!mounted) return;
-    ref
-        .read(announcementControllerProvider.notifier)
-        .refreshInbox()
-        .catchError((_) {});
-  }
-
   @override
   void dispose() {
-    _inboxTimer?.cancel();
     _title.dispose();
     _message.dispose();
     _search.dispose();

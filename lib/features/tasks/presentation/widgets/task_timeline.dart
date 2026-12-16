@@ -118,23 +118,6 @@ class TaskTimelineView extends StatelessWidget {
               summary.onHold,
               const Color(0xFFE08A00),
             ),
-            if (summary.escalationCount > 0)
-              _chip(
-                Icons.trending_up_rounded,
-                summary.escalationCount > 1
-                    ? 'Escalated (${summary.escalationCount})'
-                    : 'Escalated',
-                summary.escalated,
-                const Color(0xFFD32F2F),
-              ),
-            if (summary.deescalationCount > 0)
-              _labelChip(
-                Icons.trending_down_rounded,
-                summary.deescalationCount > 1
-                    ? 'De-escalated (${summary.deescalationCount})'
-                    : 'De-escalated',
-                const Color(0xFF0F766E),
-              ),
           ],
         ),
         const SizedBox(height: 16),
@@ -149,17 +132,8 @@ class TaskTimelineView extends StatelessWidget {
   }
 
   Widget _chip(IconData icon, String label, Duration value, Color color) {
-    return _labelChip(
-      icon,
-      '$label ${formatTaskDuration(value)}',
-      color,
-      key: Key('timelineSummary-$label'),
-    );
-  }
-
-  Widget _labelChip(IconData icon, String text, Color color, {Key? key}) {
     return Container(
-      key: key ?? Key('timelineSummary-$text'),
+      key: Key('timelineSummary-$label'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.08),
@@ -171,7 +145,7 @@ class TaskTimelineView extends StatelessWidget {
           Icon(icon, size: 15, color: color),
           const SizedBox(width: 5),
           Text(
-            text,
+            '$label ${formatTaskDuration(value)}',
             style: TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 12,
@@ -300,7 +274,6 @@ class _TimelineStep extends StatelessWidget {
         TaskEventType.hold ||
         TaskEventType.rejected ||
         TaskEventType.escalated ||
-        TaskEventType.deescalated ||
         TaskEventType.deleted =>
           'Reason: ',
         _ => 'Note: ',
@@ -331,10 +304,7 @@ class _TimelineStep extends StatelessWidget {
             Icons.trending_up_rounded,
             const Color(0xFFD32F2F)
           ),
-        TaskEventType.deescalated => (
-            Icons.trending_down_rounded,
-            const Color(0xFF0F766E)
-          ),
+        TaskEventType.deescalated => (Icons.trending_down_rounded, _muted),
         TaskEventType.rejected || TaskEventType.deleted => (
             Icons.cancel_rounded,
             const Color(0xFFD32F2F)

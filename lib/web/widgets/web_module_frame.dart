@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import '../../core/data/evergreen_repository.dart';
 import '../../core/router/routes.dart';
 import '../../features/auth/domain/models/user_model.dart';
-import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/notifications/data/notifications_provider.dart';
@@ -87,6 +86,7 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.announcements,
     Routes.usersList,
     Routes.issueTypes,
+    Routes.serviceTypes,
     Routes.amcRenewals,
     Routes.pmSchedule,
     Routes.uploadEquipments,
@@ -271,11 +271,6 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
     final now = DateTime.now();
     if (now.difference(_lastRefresh) < WebModuleFrame._refreshAfter) return;
     _lastRefresh = now;
-    final role = ref.read(currentUserRoleProvider);
-    if (role == UserRole.client) {
-      ref.invalidate(taskCountsProvider);
-      return;
-    }
     ref.invalidate(tasksProvider);
     ref.invalidate(companiesProvider);
     ref.invalidate(equipmentsProvider(null));

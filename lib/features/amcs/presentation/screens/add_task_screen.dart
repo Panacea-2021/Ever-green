@@ -370,7 +370,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           break;
         }
       }
-      if (matched != null && !matched.hasActiveStatus) {
+      if (matched != null && !matched.isActive) {
         _snack(
           'Cannot create a task for an inactive company. Please select an active company.',
         );
@@ -487,9 +487,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final l10n = AppLocalizations.of(context);
     final user = ref.watch(currentUserProvider);
     final role = ref.watch(currentUserRoleProvider);
-    final tasksAsync = _isEdit
-        ? ref.watch(taskItemsProvider)
-        : const AsyncValue<List<TaskItem>>.data(<TaskItem>[]);
+    final tasksAsync = ref.watch(taskItemsProvider);
     final editing = _editingTask(tasksAsync.valueOrNull ?? const []);
     if (editing != null && !_prefilledEdit) _prefillFrom(editing);
 
@@ -1167,9 +1165,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   Future<void> _pickEquipment() async {
     final companyId = _companyId;
     if (companyId == null) return;
-    // Open the picker immediately. It shows its own loading state while the
-    // equipment list refreshes.
+    // Refresh equipment list to ensure newly created equipment is visible.
+    // On mobile, open the picker immediately instead of blocking the tap on
+    // the network round-trip; PickerScaffold renders the loading/list state.
     ref.invalidate(equipmentsProvider(companyId));
+    if (kIsWeb) {
+      await ref.read(equipmentsProvider(companyId).future);
+      if (!mounted) return;
+    }
     final picked = await EquipmentPickerScreen.open(
       context,
       companyId: companyId,

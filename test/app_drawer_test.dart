@@ -125,11 +125,11 @@ void main() {
     }
   });
 
-  testWidgets('Service Types module is not in the drawer for any role',
-      (tester) async {
+  testWidgets('Service Types only for Super Admin and Manager', (tester) async {
     for (final role in UserRole.values) {
       final titles = await _drawerTitles(tester, role);
-      expect(titles.contains('Service Types'), isFalse, reason: '$role');
+      final admin = role == UserRole.superAdmin || role == UserRole.manager;
+      expect(titles.contains('Service Types'), admin, reason: '$role');
     }
   });
 

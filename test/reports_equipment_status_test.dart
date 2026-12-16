@@ -9,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('EquipmentSummary and dashboardSheets expose active count without Needs Attention', () {
+  test(
+      'EquipmentSummary and dashboardSheets expose active and deactive counts',
+      () {
     final parsed = EquipmentSummary.fromJson(const {
       'total': 12,
       'operational': 8,
@@ -17,14 +19,15 @@ void main() {
       'needsAttention': 2,
     });
     expect(parsed.total, 12);
-    expect(parsed.operational, 8);
     expect(parsed.active, 10);
+    expect(parsed.deactive, 2);
 
     final fallback = EquipmentSummary.fromJson(const {
       'total': 5,
       'operational': 4,
     });
     expect(fallback.active, 4);
+    expect(fallback.deactive, 1);
 
     final dash = ReportsDashboard(
       tasksSummary: const TasksSummary(total: 4, open: 2, completed: 2),
@@ -42,36 +45,43 @@ void main() {
     final summaryRows = dashboardSheets(dash).first.rows;
     final labels = summaryRows.map((r) => r.first).toList();
     expect(labels, contains('Active equipment'));
+    expect(labels, contains('Deactive equipment'));
+    expect(labels, isNot(contains('Operational equipment')));
     expect(labels, isNot(contains('Equipment needing attention')));
-    final activeRow =
-        summaryRows.firstWhere((r) => r.first == 'Active equipment');
-    expect(activeRow[1], '10');
+    expect(
+      summaryRows.firstWhere((r) => r.first == 'Active equipment')[1],
+      '10',
+    );
+    expect(
+      summaryRows.firstWhere((r) => r.first == 'Deactive equipment')[1],
+      '2',
+    );
   });
 
   testWidgets(
-      'Reports Dashboard Equipment Status removes Needs Attention and shows live Active count',
+      'Reports Dashboard Equipment Status shows live Active and Deactive counts',
       (tester) async {
     tester.view.physicalSize = const Size(1440, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final dashboard = ReportsDashboard(
-      tasksSummary: const TasksSummary(total: 10, open: 3, completed: 7),
-      techniciansSummary: const TechniciansSummary(
+    const dashboard = ReportsDashboard(
+      tasksSummary: TasksSummary(total: 10, open: 3, completed: 7),
+      techniciansSummary: TechniciansSummary(
         total: 4,
         active: 3,
         avgPerformance: 85,
       ),
-      amcsSummary: const AmcsSummary(total: 2, active: 2, expiringSoon: 0),
+      amcsSummary: AmcsSummary(total: 2, active: 2, expiringSoon: 0),
       // Stale backend counts intentionally differ to verify live equipmentsProvider wins.
-      equipmentSummary: const EquipmentSummary(
+      equipmentSummary: EquipmentSummary(
         total: 99,
         operational: 99,
         active: 99,
-        needsAttention: 44,
+        deactive: 44,
       ),
       slaCompliance: 92,
-      recentActivity: const [],
+      recentActivity: [],
     );
 
     final liveEquipment = [
@@ -136,11 +146,12 @@ void main() {
       matching: find.byType(Container),
     ).first;
 
-    // 2 operational (Chiller 1, Oven 3), 3 active (Chiller 1, Freezer 2, Oven 3), 4 total.
-    expect(find.descendant(of: statusCard, matching: find.text('Operational')), findsOneWidget);
-    expect(find.descendant(of: statusCard, matching: find.text('2')), findsOneWidget);
+    // 3 active (Chiller 1, Freezer 2, Oven 3), 1 deactive (Retired 4), 4 total.
+    expect(find.descendant(of: statusCard, matching: find.text('Operational')), findsNothing);
     expect(find.descendant(of: statusCard, matching: find.text('Active')), findsOneWidget);
     expect(find.descendant(of: statusCard, matching: find.text('3')), findsOneWidget);
+    expect(find.descendant(of: statusCard, matching: find.text('Deactive')), findsOneWidget);
+    expect(find.descendant(of: statusCard, matching: find.text('1')), findsOneWidget);
     expect(find.descendant(of: statusCard, matching: find.text('4')), findsOneWidget);
   });
 }
