@@ -165,55 +165,15 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final l10n = AppLocalizations.of(context);
     final hasImages = _selectedImages.isNotEmpty;
     if (kIsWeb) {
-      showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (ctx) => Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 300),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    l10n?.uploadImage ?? 'Upload Image',
-                    style: const TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _buildImagePickerOption(
-                    icon: Icons.photo_library,
-                    label: l10n?.gallery ?? 'Gallery',
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _addImage(ImageSource.gallery);
-                    },
-                  ),
-                  if (hasImages) ...[
-                    const SizedBox(height: 14),
-                    buildRemoveImagePickerTile(
-                      label: _selectedImages.length == 1
-                          ? 'Remove Image'
-                          : 'Remove All Images',
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        setState(() => _selectedImages.clear());
-                      },
-                    ),
-                  ],
-                  const SizedBox(height: 4),
-                ],
-              ),
-            ),
-          ),
-        ),
+      showImageUploadDialog(
+        context,
+        title: l10n?.uploadImage ?? 'Upload Image',
+        onGallery: () => _addImage(ImageSource.gallery),
+        onCamera: () => _addImage(ImageSource.camera),
+        hasImage: hasImages,
+        removeLabel:
+            _selectedImages.length == 1 ? 'Remove Image' : 'Remove All Images',
+        onRemove: () => setState(() => _selectedImages.clear()),
       );
       return;
     }
