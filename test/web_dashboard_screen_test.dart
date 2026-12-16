@@ -130,7 +130,7 @@ void main() {
     expect(find.text('Users tab 4'), findsOneWidget);
   });
 
-  testWidgets('AMC total includes records with AMC type but no service type',
+  testWidgets('company total counts every company record',
       (tester) async {
     final companies = [
       for (var id = 1; id <= 14; id++)
@@ -212,7 +212,7 @@ void main() {
 
     final highlightedTitles = [
       'Users',
-      'AMCs',
+      'Companies',
       'Tasks',
       'POC',
       'Company Managers',
@@ -232,7 +232,7 @@ void main() {
       );
     }
 
-    final summarySurface = _metricSurface(find.text('AMCs').first);
+    final summarySurface = _metricSurface(find.text('Companies').first);
     final summaryDecoration = tester
         .widget<AnimatedContainer>(summarySurface)
         .decoration! as BoxDecoration;
@@ -272,7 +272,7 @@ void main() {
 
     expect(
       find.ancestor(
-        of: find.text('AMCs').first,
+        of: find.text('Companies').first,
         matching: find.byType(AnimatedContainer),
       ),
       findsOneWidget,
@@ -290,7 +290,7 @@ void main() {
     );
     expect(find.byType(LineChart), findsNothing);
 
-    final title = find.text('AMCs').first;
+    final title = find.text('Companies').first;
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     final position = tester.getCenter(title);
     await mouse.addPointer(location: position);
@@ -313,7 +313,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     final pressedScale = tester.widget<AnimatedScale>(
       find.ancestor(
-        of: find.text('AMCs').first,
+        of: find.text('Companies').first,
         matching: find.byType(AnimatedScale),
       ),
     );
@@ -322,7 +322,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     final releasedScale = tester.widget<AnimatedScale>(
       find.ancestor(
-        of: find.text('AMCs').first,
+        of: find.text('Companies').first,
         matching: find.byType(AnimatedScale),
       ),
     );
@@ -446,7 +446,7 @@ void main() {
 
   for (final role in const [UserRole.superAdmin, UserRole.manager]) {
     testWidgets(
-        '$role Business Summary & Reports show active AMCs, all-status Tasks, and Confirmed-only Closed Tasks',
+        '$role Business Summary & Reports show every company, all-status Tasks, and Confirmed-only Closed Tasks',
         (tester) async {
       await tester.pumpWidget(
         _dashboard(
@@ -487,10 +487,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Only 1 active non-expired AMC company in Business Summary AMCs card.
-      final amcCard =
-          find.ancestor(of: find.text('AMCs').first, matching: find.byType(InkWell)).first;
-      expect(find.descendant(of: amcCard, matching: find.text('1')), findsOneWidget);
+      // Every company, including regular, inactive, and expired.
+      final companiesCard =
+          find.ancestor(of: find.text('Companies').first, matching: find.byType(InkWell)).first;
+      expect(find.descendant(of: companiesCard, matching: find.text('5')), findsOneWidget);
 
       // 12 tasks total (2+1+3+4+2) from live taskCountsProvider.
       final tasksCard =
