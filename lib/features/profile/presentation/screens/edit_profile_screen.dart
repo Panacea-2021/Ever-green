@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/camera_capture.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../../auth/domain/models/user_model.dart';
@@ -373,19 +374,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   icon: Icons.email_outlined,
                                   keyboardType: TextInputType.emailAddress,
                                   enabled: true,
-                                  validator: (value) {
-                                    final v = value?.trim() ?? '';
-                                    if (v.isEmpty) {
-                                      return 'Email address is required';
-                                    }
-                                    final emailRegex = RegExp(
-                                      r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                                    );
-                                    if (!emailRegex.hasMatch(v)) {
-                                      return 'Enter a valid email address';
-                                    }
-                                    return null;
-                                  },
+                                  validator: (value) =>
+                                      Validators.email(value),
                                 ),
                                 const SizedBox(height: 16),
                                 _buildFormField(
