@@ -1662,7 +1662,7 @@ class TaskActionHandler {
 
   void _snack(String msg) {
     if (context.mounted) {
-      showSuccessToast(context, msg);
+      showSuccessToast(context, msg, centered: true);
     }
   }
 }

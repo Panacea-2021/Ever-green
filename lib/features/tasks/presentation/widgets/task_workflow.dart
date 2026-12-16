@@ -394,7 +394,7 @@ Future<bool> runTaskAction(
     // The toast is drawn above the root Navigator, so it stays visible when
     // the caller navigates away right after the action (as Create Task does).
     if (context.mounted) {
-      showSuccessToast(context, success);
+      showSuccessToast(context, success, centered: true);
     } else {
       messenger.showSnackBar(
         SnackBar(
@@ -407,7 +407,7 @@ Future<bool> runTaskAction(
   } catch (e) {
     navigator.pop();
     if (context.mounted) {
-      showSuccessToast(context, '$e', isError: true);
+      showSuccessToast(context, '$e', isError: true, centered: true);
     } else {
       messenger.showSnackBar(
         SnackBar(content: Text('$e'), backgroundColor: _danger),

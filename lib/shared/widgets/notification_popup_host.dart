@@ -82,39 +82,42 @@ class NotificationPopupHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final topPad = MediaQuery.paddingOf(context).top;
     return Stack(
       children: [
         child,
         Positioned(
-          bottom: kIsWeb ? 24 : bottomPad + 88,
-          right: kIsWeb ? 24 : 16,
-          left: kIsWeb ? null : 16,
-          child: ValueListenableBuilder<List<NotificationPopupData>>(
-            valueListenable: _activeNotificationPopups,
-            builder: (context, popups, _) {
-              if (popups.isEmpty) return const SizedBox.shrink();
-              return ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: kIsWeb ? 380 : double.infinity,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < popups.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 10),
-                      _PopupCard(
-                        key: ValueKey('notification-popup-${popups[i].id}'),
-                        data: popups[i],
-                        isPrimary: i == popups.length - 1,
-                        green: _green,
-                      ),
+          top: kIsWeb ? 16 : topPad + 10,
+          left: 16,
+          right: 16,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ValueListenableBuilder<List<NotificationPopupData>>(
+              valueListenable: _activeNotificationPopups,
+              builder: (context, popups, _) {
+                if (popups.isEmpty) return const SizedBox.shrink();
+                return ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: kIsWeb ? 420 : 380,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < popups.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 10),
+                        _PopupCard(
+                          key: ValueKey('notification-popup-${popups[i].id}'),
+                          data: popups[i],
+                          isPrimary: i == popups.length - 1,
+                          green: _green,
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-              );
-            },
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ],
