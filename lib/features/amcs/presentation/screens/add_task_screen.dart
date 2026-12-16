@@ -156,7 +156,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     showUploadedImagePreviewDialog(
       context,
       file: _selectedImages[index],
-      title: 'Uploaded Image \${index + 1}',
+      title: 'Uploaded Image ${index + 1}',
       onRemove: () => _removeImage(index),
     );
   }
@@ -169,44 +169,48 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         context: context,
         barrierDismissible: true,
         builder: (ctx) => Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l10n?.uploadImage ?? 'Upload Image',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 300),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    l10n?.uploadImage ?? 'Upload Image',
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 24),
-                _buildImagePickerOption(
-                  icon: Icons.photo_library,
-                  label: l10n?.gallery ?? 'Gallery',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _addImage(ImageSource.gallery);
-                  },
-                ),
-                if (hasImages) ...[
                   const SizedBox(height: 16),
-                  buildRemoveImagePickerTile(
-                    label: _selectedImages.length == 1
-                        ? 'Remove Image'
-                        : 'Remove All Images',
+                  _buildImagePickerOption(
+                    icon: Icons.photo_library,
+                    label: l10n?.gallery ?? 'Gallery',
                     onTap: () {
                       Navigator.pop(ctx);
-                      setState(() => _selectedImages.clear());
+                      _addImage(ImageSource.gallery);
                     },
                   ),
+                  if (hasImages) ...[
+                    const SizedBox(height: 14),
+                    buildRemoveImagePickerTile(
+                      label: _selectedImages.length == 1
+                          ? 'Remove Image'
+                          : 'Remove All Images',
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        setState(() => _selectedImages.clear());
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 4),
                 ],
-                const SizedBox(height: 16),
-              ],
+              ),
             ),
           ),
         ),
@@ -406,7 +410,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           break;
         }
       }
-      if (matched != null && !matched.hasActiveStatus) {
+      if (matched != null && !matched.isActive) {
         _snack(
           'Cannot create a task for an inactive company. Please select an active company.',
         );
@@ -523,9 +527,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final l10n = AppLocalizations.of(context);
     final user = ref.watch(currentUserProvider);
     final role = ref.watch(currentUserRoleProvider);
-    final tasksAsync = _isEdit
-        ? ref.watch(taskItemsProvider)
-        : const AsyncValue<List<TaskItem>>.data(<TaskItem>[]);
+    final tasksAsync = ref.watch(taskItemsProvider);
     final editing = _editingTask(tasksAsync.valueOrNull ?? const []);
     if (editing != null && !_prefilledEdit) _prefillFrom(editing);
 
@@ -1203,9 +1205,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   Future<void> _pickEquipment() async {
     final companyId = _companyId;
     if (companyId == null) return;
-    // Open the picker immediately. It shows its own loading state while the
-    // equipment list refreshes.
+    // Refresh equipment list to ensure newly created equipment is visible.
+    // On mobile, open the picker immediately instead of blocking the tap on
+    // the network round-trip; PickerScaffold renders the loading/list state.
     ref.invalidate(equipmentsProvider(companyId));
+    if (kIsWeb) {
+      await ref.read(equipmentsProvider(companyId).future);
+      if (!mounted) return;
+    }
     final picked = await EquipmentPickerScreen.open(
       context,
       companyId: companyId,
@@ -1905,7 +1912,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                               size: 84,
                               borderColor: const Color(0xFFB9D5BF),
                               removeButtonKey: ValueKey(
-                                'task-image-remove-cross-\$index',
+                                'task-image-remove-cross-$index',
                               ),
                               onTap: () => _openTaskImagePreview(index),
                               onRemove: () => _removeImage(index),
@@ -1977,7 +1984,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   size: 84,
                                   borderColor: const Color(0xFFD0D5EE),
                                   removeButtonKey: ValueKey(
-                                    'task-image-remove-cross-\$index',
+                                    'task-image-remove-cross-$index',
                                   ),
                                   onTap: () => _openTaskImagePreview(index),
                                   onRemove: () => _removeImage(index),

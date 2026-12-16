@@ -46,11 +46,16 @@ void main() {
     expect(crossRect.right, greaterThanOrEqualTo(thumbRect.right));
     expect(find.byIcon(Icons.close), findsOneWidget);
 
-    // Tapping the image opens the preview popup containing Remove Image.
+    // Tapping the image opens the compact preview popup containing Remove Image.
     await tester.tap(find.byType(ClipRRect));
     await tester.pumpAndSettle();
 
     expect(find.text('Preview Photo'), findsOneWidget);
+    final dialogCard = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(Material),
+    );
+    expect(tester.getSize(dialogCard.first).width, lessThanOrEqualTo(350));
     expect(
       find.byKey(const ValueKey('popup-remove-image-button')),
       findsOneWidget,
@@ -106,11 +111,10 @@ void main() {
     await tester.tap(find.text('Image Selected'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const ValueKey('picker-remove-image-option')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('picker-remove-image-option')));
+    final removeOption = find.byKey(const ValueKey('picker-remove-image-option'));
+    expect(removeOption, findsOneWidget);
+    expect(tester.getSize(removeOption).width, lessThan(220));
+    await tester.tap(removeOption);
     await tester.pumpAndSettle();
 
     // After removing, the cross disappears and upload prompt returns.

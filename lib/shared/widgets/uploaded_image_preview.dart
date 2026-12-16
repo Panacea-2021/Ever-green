@@ -105,11 +105,11 @@ Future<void> showUploadedImagePreviewDialog(
     barrierDismissible: true,
     builder: (ctx) => Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
+        constraints: const BoxConstraints(maxWidth: 340),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -122,24 +122,24 @@ Future<void> showUploadedImagePreviewDialog(
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontFamily: 'Montserrat',
-                        fontSize: 16,
+                        fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: Color(0xFF14201A),
                       ),
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, size: 20),
+                    icon: const Icon(Icons.close, size: 18),
                     tooltip: 'Close',
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 300),
+                  constraints: const BoxConstraints(maxHeight: 220),
                   child: _buildPreviewImage(
                     file: file,
                     networkUrl: networkUrl,
@@ -147,7 +147,7 @@ Future<void> showUploadedImagePreviewDialog(
                   ),
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(
@@ -206,42 +206,39 @@ Future<void> showUploadedImagePreviewDialog(
   );
 }
 
-/// Red **Remove Image** option row for image-upload dialogs and bottom sheets.
+/// Compact red **Remove Image** option button for image-upload dialogs and
+/// bottom sheets.
 Widget buildRemoveImagePickerTile({
   String label = 'Remove Image',
   required VoidCallback onTap,
 }) {
   return InkWell(
     key: const ValueKey('picker-remove-image-option'),
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(10),
     onTap: onTap,
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: const Color(0xFFFEF2F2),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: const Color(0xFFD32F2F).withValues(alpha: 0.25),
         ),
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFD32F2F).withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(
-              Icons.delete_outline,
-              color: Color(0xFFD32F2F),
-            ),
+          const Icon(
+            Icons.delete_outline,
+            size: 17,
+            color: Color(0xFFD32F2F),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Text(
             label,
             style: const TextStyle(
               fontFamily: 'Montserrat',
+              fontSize: 13,
               fontWeight: FontWeight.w600,
               color: Color(0xFFD32F2F),
             ),
