@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/camera_capture.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../../auth/domain/models/user_model.dart';
@@ -373,19 +374,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   icon: Icons.email_outlined,
                                   keyboardType: TextInputType.emailAddress,
                                   enabled: true,
-                                  validator: (value) {
-                                    final v = value?.trim() ?? '';
-                                    if (v.isEmpty) {
-                                      return 'Email address is required';
-                                    }
-                                    final emailRegex = RegExp(
-                                      r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                                    );
-                                    if (!emailRegex.hasMatch(v)) {
-                                      return 'Enter a valid email address';
-                                    }
-                                    return null;
-                                  },
+                                  validator: (value) =>
+                                      Validators.email(value),
                                 ),
                                 const SizedBox(height: 16),
                                 _buildFormField(
@@ -394,16 +384,17 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   icon: Icons.phone_outlined,
                                   keyboardType: TextInputType.phone,
                                   enabled: true,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(10),
+                                  ],
                                   validator: (value) {
                                     final v = value?.trim() ?? '';
                                     if (v.isEmpty) {
                                       return 'Phone number is required';
                                     }
-                                    final digits =
-                                        v.replaceAll(RegExp(r'\D'), '');
-                                    if (digits.length < 7 ||
-                                        digits.length > 15) {
-                                      return 'Enter a valid phone number';
+                                    if (!RegExp(r'^\d{10}$').hasMatch(v)) {
+                                      return 'Mobile number must be 10 digits';
                                     }
                                     return null;
                                   },
@@ -597,6 +588,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     FormFieldValidator<String>? validator,
     bool readOnly = false,
     VoidCallback? onTap,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     const fieldRadius = 14.0;
     final fillColor = enabled ? Colors.white : const Color(0xFFF0F3F1);
@@ -628,6 +620,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           keyboardType: keyboardType,
           readOnly: readOnly,
           onTap: onTap,
+          inputFormatters: inputFormatters,
           style: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 15,

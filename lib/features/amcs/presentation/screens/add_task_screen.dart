@@ -156,60 +156,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     showUploadedImagePreviewDialog(
       context,
       file: _selectedImages[index],
-      title: 'Uploaded Image \${index + 1}',
+      title: 'Uploaded Image ${index + 1}',
       onRemove: () => _removeImage(index),
     );
   }
 
   void _showImagePickerDialog() {
     final l10n = AppLocalizations.of(context);
-    final hasImages = _selectedImages.isNotEmpty;
     if (kIsWeb) {
-      showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (ctx) => Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l10n?.uploadImage ?? 'Upload Image',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                _buildImagePickerOption(
-                  icon: Icons.photo_library,
-                  label: l10n?.gallery ?? 'Gallery',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _addImage(ImageSource.gallery);
-                  },
-                ),
-                if (hasImages) ...[
-                  const SizedBox(height: 16),
-                  buildRemoveImagePickerTile(
-                    label: _selectedImages.length == 1
-                        ? 'Remove Image'
-                        : 'Remove All Images',
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      setState(() => _selectedImages.clear());
-                    },
-                  ),
-                ],
-                const SizedBox(height: 16),
-              ],
-            ),
-          ),
-        ),
+      showImageUploadDialog(
+        context,
+        title: l10n?.uploadImage ?? 'Upload Image',
+        onGallery: () => _addImage(ImageSource.gallery),
+        onCamera: () => _addImage(ImageSource.camera),
       );
       return;
     }
@@ -264,18 +223,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                 ),
               ],
             ),
-            if (hasImages) ...[
-              const SizedBox(height: 16),
-              buildRemoveImagePickerTile(
-                label: _selectedImages.length == 1
-                    ? 'Remove Image'
-                    : 'Remove All Images',
-                onTap: () {
-                  Navigator.pop(context);
-                  setState(() => _selectedImages.clear());
-                },
-              ),
-            ],
             const SizedBox(height: 16),
           ],
         ),
@@ -330,8 +277,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       );
       return;
     }
-    final image = await pickImageFrom(source);
-    if (image != null && mounted) setState(() => _selectedImages.add(image));
+    try {
+      final image = await pickImageFrom(source, context: context);
+      if (image != null && mounted) setState(() => _selectedImages.add(image));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   void _removeImage(int index) {
@@ -406,7 +364,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           break;
         }
       }
-      if (matched != null && !matched.hasActiveStatus) {
+      if (matched != null && !matched.isActive) {
         _snack(
           'Cannot create a task for an inactive company. Please select an active company.',
         );
@@ -523,9 +481,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final l10n = AppLocalizations.of(context);
     final user = ref.watch(currentUserProvider);
     final role = ref.watch(currentUserRoleProvider);
-    final tasksAsync = _isEdit
-        ? ref.watch(taskItemsProvider)
-        : const AsyncValue<List<TaskItem>>.data(<TaskItem>[]);
+    final tasksAsync = ref.watch(taskItemsProvider);
     final editing = _editingTask(tasksAsync.valueOrNull ?? const []);
     if (editing != null && !_prefilledEdit) _prefillFrom(editing);
 
@@ -740,48 +696,60 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
                               const SizedBox(height: 16),
 
-                              if (issueTypesAsync.hasError &&
-                                  issueTypes.isEmpty)
-                                _statusField(
-                                  'Couldn\'t load issue types — tap to retry',
-                                  onTap: () =>
-                                      ref.invalidate(issueTypesProvider),
-                                )
-                              else
-                                _buildInlineDropdownField<int>(
-                                  label: l10n?.issueType ?? 'Issue Type',
-                                  value: _issueTypeId,
-                                  items: [
-                                    for (final it in issueTypes)
-                                      (it.id, it.name),
-                                  ],
-                                  onChanged: (value) =>
-                                      setState(() => _issueTypeId = value),
-                                ),
+                              WebForm.labeledField(
+                                l10n?.issueType ?? 'Issue Type',
+                                issueTypesAsync.hasError &&
+                                        issueTypes.isEmpty
+                                    ? _statusField(
+                                        'Couldn\'t load issue types — tap to retry',
+                                        onTap: () =>
+                                            ref.invalidate(issueTypesProvider),
+                                      )
+                                    : _buildInlineDropdownField<int>(
+                                        label: l10n?.issueType ?? 'Issue Type',
+                                        value: _issueTypeId,
+                                        items: [
+                                          for (final it in issueTypes)
+                                            (it.id, it.name),
+                                        ],
+                                        onChanged: (value) =>
+                                            setState(() => _issueTypeId = value),
+                                      ),
+                              ),
 
                               const SizedBox(height: 16),
 
                               // Subject Field
-                              _buildTextField(
-                                label: 'Subject',
-                                controller: _subjectController,
-                                hintText: 'Enter subject',
+                              WebForm.labeledField(
+                                l10n?.subject ?? 'Subject',
+                                _buildTextField(
+                                  label: l10n?.subject ?? 'Subject',
+                                  controller: _subjectController,
+                                  hintText: l10n?.enterSubject ?? 'Enter subject',
+                                ),
                               ),
 
                               const SizedBox(height: 16),
 
                               // Description Field
-                              _buildTextField(
-                                label: 'Description',
-                                controller: _descriptionController,
-                                hintText: 'Enter description',
-                                maxLines: 4,
+                              WebForm.labeledField(
+                                l10n?.description ?? 'Description',
+                                _buildTextField(
+                                  label: l10n?.description ?? 'Description',
+                                  controller: _descriptionController,
+                                  hintText: l10n?.enterDescription ??
+                                      'Enter description',
+                                  maxLines: 4,
+                                ),
                               ),
 
                               const SizedBox(height: 16),
 
                               // Image Upload Section
-                              _buildImageUploadSection(),
+                              WebForm.labeledField(
+                                'Attach Images',
+                                _buildImageUploadSection(),
+                              ),
 
                               const SizedBox(height: 100),
                             ],
@@ -959,7 +927,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                     Icons.notes_rounded,
                                   ),
                                   const SizedBox(height: 20),
-                                  _buildImageUploadSection(),
+                                  WebForm.labeledField(
+                                    'Attach Images',
+                                    _buildImageUploadSection(),
+                                  ),
                                   const SizedBox(height: 24),
                                   if (!_isEdit) Align(
                                     alignment: Alignment.centerRight,
@@ -1203,9 +1174,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   Future<void> _pickEquipment() async {
     final companyId = _companyId;
     if (companyId == null) return;
-    // Open the picker immediately. It shows its own loading state while the
-    // equipment list refreshes.
+    // Refresh equipment list to ensure newly created equipment is visible.
+    // On mobile, open the picker immediately instead of blocking the tap on
+    // the network round-trip; PickerScaffold renders the loading/list state.
     ref.invalidate(equipmentsProvider(companyId));
+    if (kIsWeb) {
+      await ref.read(equipmentsProvider(companyId).future);
+      if (!mounted) return;
+    }
     final picked = await EquipmentPickerScreen.open(
       context,
       companyId: companyId,
@@ -1502,27 +1478,39 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
           const SizedBox(height: 22),
 
-          _companyField(companies, lockCompany),
+          WebForm.labeledField(
+            AppLocalizations.of(context)?.company ?? 'Company',
+            _companyField(companies, lockCompany),
+          ),
 
-          const SizedBox(height: 19),
+          const SizedBox(height: 16),
 
           // Branch Dropdown
-          _branchDropdown(companies, lockCompany),
+          WebForm.labeledField(
+            AppLocalizations.of(context)?.branch ?? 'Branch',
+            _branchDropdown(companies, lockCompany),
+          ),
 
-          const SizedBox(height: 19),
+          const SizedBox(height: 16),
 
-          _equipmentField(equipments, selectedEquipment),
+          WebForm.labeledField(
+            AppLocalizations.of(context)?.equipment ?? 'Equipment',
+            _equipmentField(equipments, selectedEquipment),
+          ),
 
-          const SizedBox(height: 19),
+          const SizedBox(height: 16),
 
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: _locationController,
-            builder: (context, value, _) => KeyedSubtree(
-              key: const Key('taskLocationField'),
-              child: _pickerField(
-                label: 'Location (e.g. Block B, 2nd floor)',
-                value: value.text.trim().isEmpty ? null : value.text.trim(),
-                onTap: _pickLocation,
+          WebForm.labeledField(
+            AppLocalizations.of(context)?.location ?? 'Location',
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _locationController,
+              builder: (context, value, _) => KeyedSubtree(
+                key: const Key('taskLocationField'),
+                child: _pickerField(
+                  label: 'Location (e.g. Block B, 2nd floor)',
+                  value: value.text.trim().isEmpty ? null : value.text.trim(),
+                  onTap: _pickLocation,
+                ),
               ),
             ),
           ),
@@ -1905,7 +1893,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                               size: 84,
                               borderColor: const Color(0xFFB9D5BF),
                               removeButtonKey: ValueKey(
-                                'task-image-remove-cross-\$index',
+                                'task-image-remove-cross-$index',
                               ),
                               onTap: () => _openTaskImagePreview(index),
                               onRemove: () => _removeImage(index),
@@ -1977,7 +1965,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   size: 84,
                                   borderColor: const Color(0xFFD0D5EE),
                                   removeButtonKey: ValueKey(
-                                    'task-image-remove-cross-\$index',
+                                    'task-image-remove-cross-$index',
                                   ),
                                   onTap: () => _openTaskImagePreview(index),
                                   onRemove: () => _removeImage(index),

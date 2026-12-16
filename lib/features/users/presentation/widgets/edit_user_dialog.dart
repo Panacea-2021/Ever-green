@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/models/backend_models.dart' as backend;
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/password_generator.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../auth/domain/models/user_model.dart';
 
 /// Everything the caller needs to persist an edit made in [EditUserDialog].
@@ -73,6 +75,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
   String _companyQuery = '';
   bool _passwordVisible = true;
   String? _phoneError;
+  String? _emailError;
   String? _passwordError;
   String? _companyError;
 
@@ -102,6 +105,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
 
   void _submit() {
     final phone = _phone.text.trim();
+    final email = _email.text.trim();
     final password = widget.showPassword ? _password.text.trim() : '';
     String? companyError;
     if (_role == UserRole.clientAdmin &&
@@ -122,15 +126,25 @@ class _EditUserDialogState extends State<EditUserDialog> {
         }
       }
     }
+    String? phoneError;
+    if (phone.isEmpty) {
+      phoneError = 'Mobile number is required';
+    } else if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
+      phoneError = 'Mobile number must be 10 digits';
+    }
     setState(() {
-      _phoneError = phone.isEmpty ? 'Mobile number is required' : null;
+      _phoneError = phoneError;
+      _emailError = Validators.email(email);
       _passwordError =
           password.isNotEmpty && (password.length < 6 || password.length > 20)
               ? 'Password must be 6 to 20 characters'
               : null;
       _companyError = companyError;
     });
-    if (_phoneError != null || _passwordError != null || _companyError != null) {
+    if (_phoneError != null ||
+        _emailError != null ||
+        _passwordError != null ||
+        _companyError != null) {
       return;
     }
 
@@ -138,7 +152,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
       context,
       EditUserDialogResult(
         phone: phone,
-        email: _email.text.trim(),
+        email: email,
         role: _role,
         companyIds: !_role.isClientSide && widget.initialRole.isClientSide
             ? const <int>[]
@@ -217,8 +231,12 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 label: 'Mobile number',
                 controller: _phone,
                 keyboardType: TextInputType.phone,
-                hintText: 'Enter mobile number',
+                hintText: 'Enter 10-digit mobile number',
                 errorText: _phoneError,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(10),
+                ],
               ),
               const SizedBox(height: 16),
               _field(
@@ -226,6 +244,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
                 hintText: 'Enter email address',
+                errorText: _emailError,
               ),
               if (widget.showPassword) ...[
                 const SizedBox(height: 24),
@@ -629,6 +648,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
     String? errorText,
     bool obscureText = false,
     Widget? suffix,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -639,6 +659,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
           controller: controller,
           keyboardType: keyboardType,
           obscureText: obscureText,
+          inputFormatters: inputFormatters,
           style: const TextStyle(fontSize: 14),
           decoration: _inputDecoration(
             hintText: hintText,

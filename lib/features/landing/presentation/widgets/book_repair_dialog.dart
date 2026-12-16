@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/utils/validators.dart';
 import '../../data/guest_repair_bookings_repository.dart';
 import 'searchable_option_picker.dart';
 
@@ -652,6 +653,7 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
                   hintText: 'Email (optional)',
                   icon: Icons.email_outlined,
                 ),
+                validator: Validators.optionalEmail,
               ),
               const SizedBox(height: 18),
 

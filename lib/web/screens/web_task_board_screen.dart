@@ -17,6 +17,7 @@ import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
 import '../widgets/web_header_actions.dart';
+import '../widgets/web_search_bar.dart';
 import '../widgets/web_table.dart';
 
 /// Web layout of the Task Board: same scoping, filters, sorting, texts and
@@ -329,69 +330,19 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
   }
 
   Widget _searchField() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: WebTokens.softShadow,
-      ),
-      child: TextField(
-        controller: _searchController,
-        onChanged: (value) => setState(() {
-          _searchQuery = value;
-          // The result set changes with the query, so start at the top.
-          _page = 1;
-        }),
-        style: const TextStyle(
-          fontSize: 14,
-          color: WebTokens.ink,
-          fontWeight: FontWeight.w500,
-        ),
-        decoration: InputDecoration(
-          hintText: 'Search by task name or company name...',
-          hintStyle: const TextStyle(
-            fontSize: 14,
-            color: WebTokens.faint,
-            fontWeight: FontWeight.w400,
-          ),
-          prefixIcon: const Icon(
-            Icons.search_rounded,
-            color: WebTokens.faint,
-            size: 20,
-          ),
-          suffixIcon: _searchQuery.isNotEmpty
-              ? IconButton(
-                  tooltip: 'Clear search',
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: WebTokens.faint,
-                    size: 18,
-                  ),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _searchQuery = '');
-                  },
-                )
-              : null,
-          filled: true,
-          fillColor: Colors.white,
-          isDense: true,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: WebTokens.line),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: WebTokens.line),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: _green, width: 1.5),
-          ),
-        ),
-      ),
+    return WebSearchBar(
+      controller: _searchController,
+      query: _searchQuery,
+      hintText: 'Search by task name or company name...',
+      onChanged: (value) => setState(() {
+        _searchQuery = value;
+        // The result set changes with the query, so start at the top.
+        _page = 1;
+      }),
+      onClear: () {
+        _searchController.clear();
+        setState(() => _searchQuery = '');
+      },
     );
   }
 

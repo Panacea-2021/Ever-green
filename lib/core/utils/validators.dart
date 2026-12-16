@@ -2,11 +2,11 @@ class Validators {
   Validators._();
 
   static final RegExp _emailRegex = RegExp(
-    r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
+    r'^[a-zA-Z0-9._%+-]+@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$',
   );
 
   static final RegExp _phoneRegex = RegExp(
-    r'^[0-9]{10,15}$',
+    r'^[0-9]{10}$',
   );
 
   static final RegExp _personNameRegex = RegExp(r"^[a-zA-Z][a-zA-Z\s.'-]*$");
@@ -26,22 +26,34 @@ class Validators {
   }
 
   static String? email(String? value) {
-    if (value == null || value.isEmpty) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
       return 'Email is required';
     }
-    if (!_emailRegex.hasMatch(value)) {
+    final atIndex = trimmed.indexOf('@');
+    if (!_emailRegex.hasMatch(trimmed) ||
+        trimmed.contains('..') ||
+        atIndex <= 0 ||
+        trimmed[0] == '.' ||
+        trimmed[atIndex - 1] == '.') {
       return 'Please enter a valid email address';
     }
     return null;
   }
 
+  /// Validates an optional email field: blank passes, non-empty must match [email].
+  static String? optionalEmail(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    return email(value);
+  }
+
   static String? phone(String? value) {
-    if (value == null || value.isEmpty) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
       return 'Mobile number is required';
     }
-    final cleanedValue = value.replaceAll(RegExp(r'[\s\-\(\)]'), '');
-    if (!_phoneRegex.hasMatch(cleanedValue)) {
-      return 'Please enter a valid mobile number';
+    if (!_phoneRegex.hasMatch(trimmed)) {
+      return 'Mobile number must be 10 digits';
     }
     return null;
   }
