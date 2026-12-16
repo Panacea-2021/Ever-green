@@ -2659,11 +2659,12 @@ class _TopNotificationState extends State<_TopNotification>
     vsync: this,
     duration: const Duration(milliseconds: 250),
   )..forward();
+  Timer? _dismissTimer;
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(seconds: 4), () {
+    _dismissTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) {
         _ctrl.reverse().then((_) {
           if (mounted) widget.onDismiss();
@@ -2674,6 +2675,7 @@ class _TopNotificationState extends State<_TopNotification>
 
   @override
   void dispose() {
+    _dismissTimer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }
