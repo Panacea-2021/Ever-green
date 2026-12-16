@@ -64,9 +64,12 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   WebNotificationWatcher? _notificationWatcher;
   bool _baselineLoaded = false;
   bool _announcementsBaselineLoaded = false;
+  bool _checkingNotifications = false;
   String? _watchedUserId;
   final Set<String> _seenNotificationKeys = <String>{};
   final Set<String> _seenAnnouncementIds = <String>{};
+  final Map<String, DateTime> _recentForegroundFingerprints =
+      <String, DateTime>{};
 
   @override
   void initState() {
@@ -77,6 +80,22 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
       _openPendingTask();
     });
     _foregroundSub = PushService.foregroundMessages.listen(_onForegroundPush);
+  }
+
+  static String _fingerprint(String title, String body) =>
+      '${title.trim().toLowerCase()}|${body.trim().toLowerCase()}';
+
+  bool _wasRecentlyShown(String title, String body) {
+    final now = DateTime.now();
+    _recentForegroundFingerprints.removeWhere(
+      (_, at) => now.difference(at) > const Duration(seconds: 45),
+    );
+    return _recentForegroundFingerprints
+        .containsKey(_fingerprint(title, body));
+  }
+
+  void _recordShown(String title, String body) {
+    _recentForegroundFingerprints[_fingerprint(title, body)] = DateTime.now();
   }
 
   void _onForegroundPush(ForegroundPushPayload payload) {
@@ -90,6 +109,9 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
         _router?.push(Routes.notifications);
       }
     }
+
+    if (_wasRecentlyShown(payload.title, payload.body)) return;
+    _recordShown(payload.title, payload.body);
 
     showNotificationPopup(
       title: payload.title,
@@ -146,9 +168,10 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   }
 
   Future<void> _checkForNewNotifications() async {
-    if (!mounted) return;
+    if (!mounted || _checkingNotifications) return;
     if (!ref.read(authStateProvider).isAuthenticated) return;
     if (!ref.read(pushNotificationsEnabledProvider)) return;
+    _checkingNotifications = true;
     try {
       final (items, _, _) =
           await ref.read(notificationsRepositoryProvider).getPage(1);
@@ -180,6 +203,8 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
               }
             }
 
+            if (_wasRecentlyShown(title, body)) continue;
+            _recordShown(title, body);
             showNotificationPopup(title: title, body: body, onTap: openTarget);
             if (kIsWeb) {
               showBrowserNotification(title, body: body, onClick: openTarget);
@@ -220,14 +245,17 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
           final title = '${m['title'] ?? 'New Announcement'}'.trim();
           final msg = '${m['message'] ?? m['body'] ?? ''}'.trim();
           void openAnnouncements() => _router?.push(Routes.announcements);
+          final resolvedTitle = title.isEmpty ? 'New Announcement' : title;
+          if (_wasRecentlyShown(resolvedTitle, msg)) continue;
+          _recordShown(resolvedTitle, msg);
           showNotificationPopup(
-            title: title.isEmpty ? 'New Announcement' : title,
+            title: resolvedTitle,
             body: msg,
             onTap: openAnnouncements,
           );
           if (kIsWeb) {
             showBrowserNotification(
-              title.isEmpty ? 'New Announcement' : title,
+              resolvedTitle,
               body: msg,
               onClick: openAnnouncements,
             );
@@ -240,6 +268,8 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
       }
     } catch (_) {
       // Transient polling errors are ignored silently.
+    } finally {
+      _checkingNotifications = false;
     }
   }
 

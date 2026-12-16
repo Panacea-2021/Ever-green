@@ -21,9 +21,12 @@ int _nextPopupId = 1;
 final ValueNotifier<List<NotificationPopupData>> _activeNotificationPopups =
     ValueNotifier<List<NotificationPopupData>>(const []);
 final Map<int, Timer> _popupTimers = <int, Timer>{};
+final Map<String, DateTime> _recentPopupShownAt = <String, DateTime>{};
+const Duration _duplicateWindow = Duration(seconds: 30);
 
-/// Shows a floating in-app notification popup card above the active route.
-/// Multiple notifications stack (up to 3 visible at once) so none are lost.
+/// Shows a single floating notification popup card at the top of the screen.
+/// Duplicate payloads arriving within [_duplicateWindow] are ignored, and at
+/// most one notification card is visible on screen at a time.
 void showNotificationPopup({
   required String title,
   required String body,
@@ -34,22 +37,32 @@ void showNotificationPopup({
   final cleanBody = body.trim();
   if (cleanTitle.isEmpty && cleanBody.isEmpty) return;
 
+  final resolvedTitle = cleanTitle.isEmpty ? 'EverGreen' : cleanTitle;
+  final dedupKey =
+      '${resolvedTitle.toLowerCase()}|${cleanBody.toLowerCase()}';
+  final now = DateTime.now();
+  _recentPopupShownAt.removeWhere(
+    (_, shownAt) => now.difference(shownAt) >= _duplicateWindow,
+  );
+  final lastShown = _recentPopupShownAt[dedupKey];
+  if (lastShown != null && now.difference(lastShown) < _duplicateWindow) {
+    return;
+  }
+  _recentPopupShownAt[dedupKey] = now;
+
   final popup = NotificationPopupData(
     id: _nextPopupId++,
-    title: cleanTitle.isEmpty ? 'EverGreen' : cleanTitle,
+    title: resolvedTitle,
     body: cleanBody,
     onTap: onTap,
   );
 
-  final current = List<NotificationPopupData>.from(
-    _activeNotificationPopups.value,
-  );
-  if (current.length >= 3) {
-    final removed = current.removeAt(0);
-    _popupTimers.remove(removed.id)?.cancel();
+  // Only show one notification card at a time on screen.
+  for (final timer in _popupTimers.values) {
+    timer.cancel();
   }
-  current.add(popup);
-  _activeNotificationPopups.value = current;
+  _popupTimers.clear();
+  _activeNotificationPopups.value = [popup];
 
   _popupTimers[popup.id] = Timer(duration, () {
     dismissNotificationPopupById(popup.id);
@@ -68,6 +81,7 @@ void dismissNotificationPopup() {
     timer.cancel();
   }
   _popupTimers.clear();
+  _recentPopupShownAt.clear();
   _activeNotificationPopups.value = const [];
 }
 

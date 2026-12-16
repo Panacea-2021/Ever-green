@@ -76,20 +76,33 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('notification-popup-card')), findsNothing);
 
-    // Multiple notifications stack without overwriting each other.
+    // Duplicate notifications are suppressed, and only one notification card
+    // appears at a time at the top of the screen.
     showNotificationPopup(
       title: 'Task Assigned',
       body: 'First alert',
       duration: const Duration(seconds: 30),
     );
     showNotificationPopup(
+      title: 'Task Assigned',
+      body: 'First alert',
+      duration: const Duration(seconds: 30),
+    );
+    await tester.pump();
+    expect(find.text('Task Assigned'), findsOneWidget);
+
+    showNotificationPopup(
       title: 'New Announcement',
       body: 'Second alert',
       duration: const Duration(seconds: 30),
     );
     await tester.pump();
-    expect(find.text('Task Assigned'), findsOneWidget);
+    expect(find.text('Task Assigned'), findsNothing);
     expect(find.text('New Announcement'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('notification-popup-card'))).dy,
+      lessThan(120),
+    );
 
     dismissNotificationPopup();
     await tester.pump();
