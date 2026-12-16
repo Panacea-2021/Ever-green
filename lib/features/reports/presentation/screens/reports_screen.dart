@@ -13,7 +13,12 @@ import '../../domain/models/report_models.dart';
 
 /// Reports & Analytics center for Super Admin
 class ReportsScreen extends ConsumerStatefulWidget {
-  const ReportsScreen({super.key});
+  const ReportsScreen({
+    super.key,
+    @visibleForTesting this.isWebOverride,
+  });
+
+  final bool? isWebOverride;
 
   @override
   ConsumerState<ReportsScreen> createState() => _ReportsScreenState();
@@ -22,6 +27,8 @@ class ReportsScreen extends ConsumerStatefulWidget {
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   static const Color _green = Color(0xFF106220);
   static const Color _cream = Color(0xFFFBFCFA);
+
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
 
   int _selectedReport = 0; // 0=Dashboard, 1=Tasks, 2=Technicians, 3=AMCs, 4=Equipment, 5=SLA
   String? _amcCard;
@@ -38,7 +45,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) return _webBuild();
+    if (_isWeb) return _webBuild();
     return _mobileBuild();
   }
 
@@ -417,7 +424,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 child: _dashboardCard(
                   'Equipment Status',
                   Icons.precision_manufacturing_outlined,
-                  child: _equipmentStatus(data.equipmentSummary),
+                  child: _equipmentStatus(_equipmentCounts(data)),
                 ),
               ),
               const SizedBox(width: 16),
@@ -608,7 +615,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       case 5:
         return slaSheets(await _ready(slaComplianceReportProvider));
       default:
-        return dashboardSheets(await _ready(reportsDashboardProvider));
+        final dash = await _ready(reportsDashboardProvider);
+        return dashboardSheets(
+          ReportsDashboard(
+            tasksSummary: dash.tasksSummary,
+            techniciansSummary: dash.techniciansSummary,
+            amcsSummary: _amcCounts(dash),
+            equipmentSummary: _equipmentCounts(dash),
+            slaCompliance: dash.slaCompliance,
+            recentActivity: dash.recentActivity,
+          ),
+        );
     }
   }
 
@@ -889,12 +906,42 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     return '${diff.inDays}d ago';
   }
 
+  EquipmentSummary _equipmentCounts(ReportsDashboard data) {
+    final equipment = ref.watch(equipmentsProvider(null)).valueOrNull;
+    if (equipment == null) return data.equipmentSummary;
+    final range = ref.watch(reportDateRangeProvider);
+    final seen = <int>{};
+    final inRange = <Equipment>[];
+    for (final item in equipment) {
+      if (item.id > 0 && !seen.add(item.id)) continue;
+      if (!range.isAll) {
+        final created = item.createdAt?.toLocal();
+        if (created == null) continue;
+        final from =
+            DateTime(range.from!.year, range.from!.month, range.from!.day);
+        final to = DateTime(range.to!.year, range.to!.month, range.to!.day);
+        final day = DateTime(created.year, created.month, created.day);
+        if (day.isBefore(from) || day.isAfter(to)) continue;
+      }
+      inRange.add(item);
+    }
+    final active = inRange.where((e) => e.isActive).toList();
+    final operational = active
+        .where((e) => e.status == EquipmentCondition.operational)
+        .length;
+    return EquipmentSummary(
+      total: inRange.length,
+      operational: operational,
+      active: active.length,
+    );
+  }
+
   Widget _equipmentStatus(EquipmentSummary data) {
     return Column(
       children: [
         _statusRow('Operational', data.operational, _green),
         const SizedBox(height: 12),
-        _statusRow('Needs Attention', data.needsAttention, const Color(0xFFD32F2F)),
+        _statusRow('Active', data.active, const Color(0xFF1565C0)),
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(12),

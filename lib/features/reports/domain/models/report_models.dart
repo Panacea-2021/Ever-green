@@ -122,18 +122,23 @@ class AmcsSummary {
 class EquipmentSummary {
   final int total;
   final int operational;
+  final int active;
   final int needsAttention;
 
   const EquipmentSummary({
     required this.total,
     required this.operational,
-    required this.needsAttention,
+    this.active = 0,
+    this.needsAttention = 0,
   });
 
   factory EquipmentSummary.fromJson(Map<String, dynamic> json) {
+    final total = json['total'] ?? 0;
+    final operational = json['operational'] ?? 0;
     return EquipmentSummary(
-      total: json['total'] ?? 0,
-      operational: json['operational'] ?? 0,
+      total: total,
+      operational: operational,
+      active: json['active'] ?? json['activeEquipment'] ?? operational,
       needsAttention: json['needsAttention'] ?? 0,
     );
   }
