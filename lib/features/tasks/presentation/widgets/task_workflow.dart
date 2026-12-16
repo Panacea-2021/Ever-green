@@ -406,9 +406,13 @@ Future<bool> runTaskAction(
     return true;
   } catch (e) {
     navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(content: Text('$e'), backgroundColor: _danger),
-    );
+    if (context.mounted) {
+      showSuccessToast(context, '$e', isError: true);
+    } else {
+      messenger.showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: _danger),
+      );
+    }
     return false;
   }
 }

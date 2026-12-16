@@ -344,21 +344,21 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
         supportedLocales: AppLocalizations.supportedLocales,
         routerConfig: router,
         builder: (context, child) => NotificationPopupHost(
-          child: kIsWeb
-              ? WebSuccessToastHost(
-                  child: GlobalScrollToTop(
+          child: WebSuccessToastHost(
+            child: kIsWeb
+                ? GlobalScrollToTop(
                     child: WebModuleFrame(
                       router: router,
                       child: child ?? const SizedBox.shrink(),
                     ),
+                  )
+                // Android back on AMCs/Tasks/Profile returns to Home instead of
+                // letting the OS close the app.
+                : RootTabBackHandling(
+                    router: router,
+                    child: child ?? const SizedBox.shrink(),
                   ),
-                )
-              // Android back on AMCs/Tasks/Profile returns to Home instead of
-              // letting the OS close the app.
-              : RootTabBackHandling(
-                  router: router,
-                  child: child ?? const SizedBox.shrink(),
-                ),
+          ),
         ),
       ),
     );

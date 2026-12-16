@@ -4,14 +4,20 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
-typedef _ToastPayload = ({String message, bool isWarning});
+typedef _ToastPayload = ({String message, bool isWarning, bool isError});
 
 final ValueNotifier<_ToastPayload?> _toastPayload =
     ValueNotifier<_ToastPayload?>(null);
 Timer? _toastTimer;
 int _mountedHostCount = 0;
 
-/// Consistent Evergreen green success toast for website create/edit operations.
+/// Dismisses any visible center action popup.
+void dismissSuccessToast() {
+  _toastTimer?.cancel();
+  _toastPayload.value = null;
+}
+
+/// Consistent Evergreen green popup for website create/edit/action operations.
 ///
 /// Rendered by [WebSuccessToastHost] above the root Navigator so it is never
 /// cleared by `context.pop()` / `context.go()` and never clipped by any route.
@@ -20,8 +26,8 @@ void showWebSuccessToast(BuildContext context, String message) {
   showSuccessToast(context, message);
 }
 
-/// Cross-platform (website + mobile) Evergreen success/warning toast rendered
-/// by [WebSuccessToastHost] above the root Navigator so it survives
+/// Cross-platform (website + mobile) Evergreen popup rendered in the middle of
+/// the screen by [WebSuccessToastHost] above the root Navigator so it survives
 /// `context.pop()` / `context.go()`.
 ///
 /// Falls back to [ScaffoldMessenger] if [WebSuccessToastHost] is not mounted
@@ -30,6 +36,7 @@ void showSuccessToast(
   BuildContext context,
   String message, {
   bool isWarning = false,
+  bool isError = false,
 }) {
   final trimmed = message.trim();
   if (trimmed.isEmpty) return;
@@ -37,6 +44,11 @@ void showSuccessToast(
   if (_mountedHostCount == 0) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger != null) {
+      final fallbackColor = isError
+          ? const Color(0xFFD32F2F)
+          : isWarning
+              ? const Color(0xFFD97706)
+              : const Color(0xFF106220);
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -50,8 +62,7 @@ void showSuccessToast(
                 color: Colors.white,
               ),
             ),
-            backgroundColor:
-                isWarning ? const Color(0xFFD97706) : const Color(0xFF106220),
+            backgroundColor: fallbackColor,
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 4),
           ),
@@ -61,15 +72,19 @@ void showSuccessToast(
   }
 
   _toastTimer?.cancel();
-  _toastPayload.value = (message: trimmed, isWarning: isWarning);
-  _toastTimer = Timer(const Duration(seconds: 4), () {
+  _toastPayload.value = (
+    message: trimmed,
+    isWarning: isWarning,
+    isError: isError,
+  );
+  _toastTimer = Timer(const Duration(seconds: 3), () {
     _toastPayload.value = null;
   });
 }
 
 /// Top-level host mounted inside `MaterialApp.builder` (both web and mobile)
-/// so success toasts always appear above all page content and survive route
-/// transitions.
+/// so action popups always appear in the middle of the screen above all page
+/// content and survive route transitions.
 class WebSuccessToastHost extends StatefulWidget {
   const WebSuccessToastHost({super.key, required this.child});
 
@@ -94,84 +109,101 @@ class _WebSuccessToastHostState extends State<WebSuccessToastHost> {
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final bottomOffset = kIsWeb
-        ? 28.0
-        : math.max(
-            media.viewPadding.bottom + 92.0,
-            media.viewInsets.bottom + 20.0,
-          );
-    const horizontalInset = kIsWeb ? 24.0 : 16.0;
-
     return Stack(
       children: [
         widget.child,
-        Positioned(
-          left: horizontalInset,
-          right: horizontalInset,
-          bottom: bottomOffset,
-          child: IgnorePointer(
-            child: ValueListenableBuilder<_ToastPayload?>(
-              valueListenable: _toastPayload,
-              builder: (_, payload, __) {
-                if (payload == null || payload.message.isEmpty) {
-                  return const SizedBox.shrink();
-                }
-                final bgColor = payload.isWarning
-                    ? const Color(0xFFD97706)
-                    : const Color(0xFF106220);
-                final icon = payload.isWarning
-                    ? Icons.warning_amber_rounded
-                    : Icons.check_circle_outline;
-                return Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 460),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 14,
+        Positioned.fill(
+          child: ValueListenableBuilder<_ToastPayload?>(
+            valueListenable: _toastPayload,
+            builder: (_, payload, __) {
+              if (payload == null || payload.message.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              final accentColor = payload.isError
+                  ? const Color(0xFFD32F2F)
+                  : payload.isWarning
+                      ? const Color(0xFFD97706)
+                      : const Color(0xFF106220);
+              final icon = payload.isError
+                  ? Icons.error_outline
+                  : payload.isWarning
+                      ? Icons.warning_amber_rounded
+                      : Icons.check_circle_outline;
+              return Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Container(
+                      key: const ValueKey('center-action-popup'),
+                      margin: const EdgeInsets.symmetric(horizontal: 24),
+                      padding: const EdgeInsets.fromLTRB(24, 22, 24, 16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: accentColor.withValues(alpha: 0.35),
+                          width: 1.5,
                         ),
-                        decoration: BoxDecoration(
-                          color: bgColor,
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.2),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.18),
+                            blurRadius: 28,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: accentColor.withValues(alpha: 0.12),
+                              shape: BoxShape.circle,
                             ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              icon,
-                              color: Colors.white,
-                              size: 20,
+                            child: Icon(icon, color: accentColor, size: 28),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            payload.message,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF14201A),
                             ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text(
-                                payload.message,
-                                style: const TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                  color: Colors.white,
-                                ),
+                          ),
+                          const SizedBox(height: 12),
+                          TextButton(
+                            onPressed: dismissSuccessToast,
+                            style: TextButton.styleFrom(
+                              foregroundColor: accentColor,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 8,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
                               ),
                             ),
-                          ],
-                        ),
+                            child: const Text(
+                              'OK',
+                              style: TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         ),
       ],

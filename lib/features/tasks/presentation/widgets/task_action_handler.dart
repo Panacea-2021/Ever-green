@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 
 import '../../../../core/models/backend_models.dart' show HoldType;
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/service_report_service.dart';
 import '../../data/task_provider.dart';
@@ -1660,9 +1661,9 @@ class TaskActionHandler {
       };
 
   void _snack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: _green),
-    );
+    if (context.mounted) {
+      showSuccessToast(context, msg);
+    }
   }
 }
 
