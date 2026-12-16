@@ -107,37 +107,34 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      // 1. Submitting blank form fails validation on all mandatory fields and
-      // never calls createCompany. Notice Company Email & AMC/Dates remain optional.
+      // 1. Submitting blank form fails validation on mandatory Company fields
+      // and never calls createCompany. Company Email, AMC/Dates, and Company
+      // Manager Details remain optional.
       await tapCreate();
       expect(repo.createCalls, 0);
       expect(find.text('Company Name *'), findsOneWidget);
       expect(find.text('Enter Branch Name *'), findsOneWidget);
       expect(find.text('GST Number *'), findsOneWidget);
       expect(find.text('Company Address *'), findsOneWidget);
-      expect(find.text('Name *'), findsOneWidget);
-      expect(find.text('Mobile Number *'), findsOneWidget);
-      expect(find.text('Email *'), findsOneWidget);
-      expect(find.text('Password *'), findsOneWidget);
+      expect(find.text('Name'), findsOneWidget);
+      expect(find.text('Mobile Number'), findsOneWidget);
+      expect(find.text('Email'), findsOneWidget);
+      expect(find.text('Password'), findsOneWidget);
       expect(find.text('Company Email'), findsOneWidget);
 
       expect(find.text('Please fill Company Name'), findsOneWidget);
       expect(find.text('Please fill Branch Name'), findsOneWidget);
       expect(find.text('Please fill GST Number'), findsOneWidget);
       expect(find.text('Please fill Company Address'), findsOneWidget);
-      expect(find.text('Please fill Name'), findsOneWidget);
-      expect(find.text('Please fill Mobile Number'), findsOneWidget);
-      expect(find.text('Please enter Email'), findsOneWidget);
+      expect(find.text('Please fill Name'), findsNothing);
+      expect(find.text('Please fill Mobile Number'), findsNothing);
+      expect(find.text('Please enter Email'), findsNothing);
       expect(find.text('Please enter Password'), findsNothing);
 
-      // Clearing the auto-generated password also requires Password.
       final fields = find.byType(TextField);
-      await tester.enterText(fields.at(8), '');
-      await tapCreate();
-      expect(find.text('Please enter Password'), findsOneWidget);
 
-      // 2. Fill mandatory Company & Manager fields (leave optional Company Email
-      // blank), pick AMC Category -> requires Start/End Dates.
+      // 2. Fill mandatory Company fields, pick AMC Category -> requires Start/End Dates.
+      // Partially/invalidly filling Company Manager triggers manager validation.
       await tester.enterText(fields.at(0), 'Frostline Foods');
       await tester.enterText(fields.at(1), 'Hyderabad');
       await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
@@ -162,6 +159,11 @@ void main() {
       expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
       expect(find.text('Please enter a valid Email'), findsOneWidget);
       expect(find.text('Password must be 6 to 20 characters'), findsOneWidget);
+
+      // Clearing Password while manager fields are entered requires Password.
+      await tester.enterText(fields.at(8), '');
+      await tapCreate();
+      expect(find.text('Please enter Password'), findsOneWidget);
 
       // 3. Switch to Regular & fix Manager details (leaving Company Email and
       // AMC Category/Dates optional) -> createCompany succeeds once.
@@ -190,7 +192,7 @@ void main() {
     });
 
     testWidgets(
-        '$role Web CreateAmcScreen submits with only mandatory fields (AMC & Company Email left optional)',
+        '$role Web CreateAmcScreen submits with only mandatory fields (AMC, Company Email & Manager Details optional)',
         (tester) async {
       final repo = _RecordingAmcRepository();
       await _pumpWebCreate(tester, role: role, repo: repo);
@@ -200,10 +202,6 @@ void main() {
       await tester.enterText(fields.at(1), 'Hyderabad');
       await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
       await tester.enterText(fields.at(4), 'Plot 14, Madhapur');
-      await tester.enterText(fields.at(5), 'Priya');
-      await tester.enterText(fields.at(6), '9876543210');
-      await tester.enterText(fields.at(7), 'priya@frostline.com');
-      await tester.enterText(fields.at(8), 'Strong123');
       await tester.pump();
 
       final createBtn = find.text('Create');
@@ -214,13 +212,18 @@ void main() {
       expect(repo.createCalls, 1);
       expect(repo.lastInput?.email, isEmpty);
       expect(repo.lastInput?.serviceType, isNull);
+      expect(repo.lastInput?.adminName, isEmpty);
+      expect(repo.lastInput?.adminPhone, isEmpty);
+      expect(repo.lastInput?.adminEmail, isEmpty);
+      expect(repo.lastInput?.adminPassword, isEmpty);
+      expect(repo.lastInput?.sendCredentials, isFalse);
 
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     });
 
     testWidgets(
-        '$role Web Update Company enforces mandatory * labels and optional Company Email',
+        '$role Web Update Company enforces mandatory * labels and optional Company Email & Manager Details',
         (tester) async {
       final repo = _RecordingAmcRepository();
       tester.view.physicalSize = const Size(1280, 1200);
@@ -257,10 +260,10 @@ void main() {
       expect(find.text('Enter Branch Name *'), findsOneWidget);
       expect(find.text('GST Number *'), findsOneWidget);
       expect(find.text('Company Address *'), findsOneWidget);
-      expect(find.text('Name *'), findsOneWidget);
-      expect(find.text('Mobile Number *'), findsOneWidget);
-      expect(find.text('Email *'), findsOneWidget);
-      expect(find.text('Password *'), findsOneWidget);
+      expect(find.text('Name'), findsOneWidget);
+      expect(find.text('Mobile Number'), findsOneWidget);
+      expect(find.text('Email'), findsOneWidget);
+      expect(find.text('Password'), findsOneWidget);
       expect(find.text('Company Email'), findsOneWidget);
       expect(find.text('Start Date'), findsOneWidget);
       expect(find.text('End Date'), findsOneWidget);
@@ -273,10 +276,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Please fill GST Number'), findsOneWidget);
-      expect(find.text('Please fill Name'), findsOneWidget);
-      expect(find.text('Please fill Mobile Number'), findsOneWidget);
-      expect(find.text('Please enter Email'), findsOneWidget);
-      expect(find.text('Please enter Password'), findsOneWidget);
+      expect(find.text('Please fill Name'), findsNothing);
+      expect(find.text('Please fill Mobile Number'), findsNothing);
+      expect(find.text('Please enter Email'), findsNothing);
+      expect(find.text('Please enter Password'), findsNothing);
       expect(find.text('Please enter Company Email'), findsNothing);
     });
 

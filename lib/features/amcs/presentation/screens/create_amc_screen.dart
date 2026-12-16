@@ -534,8 +534,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final name = _companyController.text.trim();
     final branch = _branchNameController.text.trim();
     final gst = _gstController.text.trim().toUpperCase();
-    final address = _addressController.text.trim();
     final email = _companyEmailController.text.trim();
+    final address = _addressController.text.trim();
     if (name.isEmpty) return 'Please enter company name';
     if (branch.isEmpty) return 'Please enter branch name';
     if (email.isNotEmpty && Validators.email(email) != null) {
@@ -566,28 +566,47 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       return 'End date must be after the start date';
     }
 
+    final mgrErrors = _managerFieldErrors();
+    if (mgrErrors.isNotEmpty) return mgrErrors.values.first;
+    return null;
+  }
+
+  /// Validates Company Manager Details only when the user enters any manager
+  /// field (or edits a company with an existing linked manager). The
+  /// pre-filled auto-generated create password alone keeps the section optional.
+  Map<String, String> _managerFieldErrors() {
+    final errors = <String, String>{};
     final mgrName = _nameController.text.trim();
     final mgrMobile = _mobileController.text.trim();
     final mgrEmail = _emailController.text.trim();
     final mgrPassword = _passwordController.text.trim();
-    if (mgrName.isEmpty) return 'Please enter company manager name';
-    if (mgrMobile.isEmpty) return 'Please enter mobile number';
-    if (!_mobilePattern.hasMatch(mgrMobile)) {
-      return 'Please enter valid mobile number';
+    final anyManagerInput = mgrName.isNotEmpty ||
+        mgrMobile.isNotEmpty ||
+        mgrEmail.isNotEmpty ||
+        _hasLinkedAdmin;
+    if (!anyManagerInput) return errors;
+
+    if (mgrName.isEmpty) {
+      errors['managerName'] = 'Please fill Name';
     }
-    if (mgrEmail.isEmpty) return 'Please enter manager email';
-    if (Validators.email(mgrEmail) != null) {
-      return 'Please enter a valid manager email';
+    if (mgrMobile.isEmpty) {
+      errors['managerMobile'] = 'Please fill Mobile Number';
+    } else if (!_mobilePattern.hasMatch(mgrMobile)) {
+      errors['managerMobile'] = 'Please enter a valid Mobile Number';
+    }
+    if (mgrEmail.isEmpty) {
+      errors['managerEmail'] = 'Please enter Email';
+    } else if (Validators.email(mgrEmail) != null) {
+      errors['managerEmail'] = 'Please enter a valid Email';
     }
     final passwordRequired = !widget.isEdit || !_hasLinkedAdmin;
     if (passwordRequired && mgrPassword.isEmpty) {
-      return 'Please enter password';
-    }
-    if (mgrPassword.isNotEmpty &&
+      errors['managerPassword'] = 'Please enter Password';
+    } else if (mgrPassword.isNotEmpty &&
         (mgrPassword.length < 6 || mgrPassword.length > 20)) {
-      return 'Password must be 6 to 20 characters';
+      errors['managerPassword'] = 'Password must be 6 to 20 characters';
     }
-    return null;
+    return errors;
   }
 
   /// A new client admin is being created (no POC linked yet), so their
@@ -643,30 +662,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       }
     }
 
-    final mgrName = _nameController.text.trim();
-    final mgrMobile = _mobileController.text.trim();
-    final mgrEmail = _emailController.text.trim();
-    final mgrPassword = _passwordController.text.trim();
-    if (mgrName.isEmpty) {
-      errors['managerName'] = 'Please fill Name';
-    }
-    if (mgrMobile.isEmpty) {
-      errors['managerMobile'] = 'Please fill Mobile Number';
-    } else if (!_mobilePattern.hasMatch(mgrMobile)) {
-      errors['managerMobile'] = 'Please enter a valid Mobile Number';
-    }
-    if (mgrEmail.isEmpty) {
-      errors['managerEmail'] = 'Please enter Email';
-    } else if (Validators.email(mgrEmail) != null) {
-      errors['managerEmail'] = 'Please enter a valid Email';
-    }
-    final passwordRequired = !widget.isEdit || !_hasLinkedAdmin;
-    if (passwordRequired && mgrPassword.isEmpty) {
-      errors['managerPassword'] = 'Please enter Password';
-    } else if (mgrPassword.isNotEmpty &&
-        (mgrPassword.length < 6 || mgrPassword.length > 20)) {
-      errors['managerPassword'] = 'Password must be 6 to 20 characters';
-    }
+    errors.addAll(_managerFieldErrors());
 
     setState(() {
       _webErrors
@@ -781,8 +777,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         adminEmail: changed(_emailController.text, original?.pocEmail),
         adminPassword:
             widget.isEdit || _hasAdminDetails ? _passwordController.text : '',
-        sendCredentials:
-            webCreate && !_hasAdminDetails ? false : _sendCredentials,
+        sendCredentials: !_hasAdminDetails ? false : _sendCredentials,
       );
 
       final ({Company? company, bool emailSent}) saved;
@@ -859,7 +854,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         }
         return;
       }
-      showSuccessToast(context, successMsg, isWarning: emailFailed);
+      _showTopNotification(
+        context,
+        message: successMsg,
+        type: emailFailed ? _NotifType.warning : _NotifType.success,
+      );
       if (mounted) {
         try {
           if (context.canPop()) {
@@ -1280,7 +1279,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           _webSection(
                             icon: Icons.person_outline,
                             title: 'Company Manager Details',
-                            subtitle: 'Enter primary contact details',
+                            subtitle: 'Enter primary contact details (Optional)',
                             children: _webClientFields(),
                           ),
                           const SizedBox(height: 24),
@@ -1549,7 +1548,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerName',
           _webField(
             controller: _nameController,
-            hint: 'Name *',
+            hint: 'Name',
             icon: Icons.person_outline,
           ),
         ),
@@ -1557,7 +1556,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerMobile',
           _webField(
             controller: _mobileController,
-            hint: 'Mobile Number *',
+            hint: 'Mobile Number',
             icon: Icons.phone_outlined,
             keyboardType: TextInputType.phone,
           ),
@@ -1569,7 +1568,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerEmail',
           _webField(
             controller: _emailController,
-            hint: 'Email *',
+            hint: 'Email',
             icon: Icons.alternate_email,
             keyboardType: TextInputType.emailAddress,
           ),
@@ -1582,7 +1581,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               'managerPassword',
               _webField(
                 controller: _passwordController,
-                hint: 'Password *',
+                hint: 'Password',
                 icon: Icons.lock_outline,
                 isPassword: true,
               ),
@@ -2383,7 +2382,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 6),
             Text(
-              'Enter primary contact details',
+              'Enter primary contact details (Optional)',
               style: TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 15,
@@ -2394,23 +2393,23 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 22),
 
-            _pillField(controller: _nameController, hint: 'Name *'),
+            _pillField(controller: _nameController, hint: 'Name'),
             const SizedBox(height: 19),
             _pillField(
               controller: _mobileController,
-              hint: 'Mobile Number *',
+              hint: 'Mobile Number',
               keyboardType: TextInputType.phone,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _emailController,
-              hint: 'Email *',
+              hint: 'Email',
               keyboardType: TextInputType.emailAddress,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _passwordController,
-              hint: 'Password *',
+              hint: 'Password',
               isPassword: true,
             ),
             if (!widget.isEdit)
@@ -2661,12 +2660,10 @@ class _TopNotificationState extends State<_TopNotification>
     duration: const Duration(milliseconds: 250),
   )..forward();
 
-  Timer? _dismissTimer;
-
   @override
   void initState() {
     super.initState();
-    _dismissTimer = Timer(const Duration(seconds: 4), () {
+    Future.delayed(const Duration(seconds: 4), () {
       if (mounted) {
         _ctrl.reverse().then((_) {
           if (mounted) widget.onDismiss();
@@ -2677,7 +2674,6 @@ class _TopNotificationState extends State<_TopNotification>
 
   @override
   void dispose() {
-    _dismissTimer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }
@@ -2701,10 +2697,8 @@ class _TopNotificationState extends State<_TopNotification>
           Icons.error_outline
         ),
     };
-    final topInset = MediaQuery.paddingOf(context).top;
     return Positioned(
-      top: topInset + 16,
-      left: kIsWeb ? null : 16,
+      top: 16,
       right: 16,
       child: FadeTransition(
         opacity: _ctrl,
