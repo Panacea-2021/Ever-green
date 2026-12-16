@@ -858,6 +858,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         }
         return;
       }
+      showSuccessToast(context, successMsg, isWarning: emailFailed);
       if (mounted) {
         try {
           if (context.canPop()) {

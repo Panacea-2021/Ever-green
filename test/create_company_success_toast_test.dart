@@ -175,12 +175,14 @@ void main() {
       expect(find.text('LIST PAGE'), findsOneWidget);
       expect(find.byType(CreateAmcScreen), findsNothing);
       // ...and the success message is still on screen above the list.
-      expect(find.text('Company created successfully.'), findsOneWidget);
+      // Credentials were requested and the fake reports the email was not
+      // sent, so the toast may also mention that.
+      expect(find.textContaining('Company created successfully.'), findsOneWidget);
 
       // It auto-dismisses.
       await tester.pump(const Duration(seconds: 5));
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('Company created successfully.'), findsNothing);
+      expect(find.textContaining('Company created successfully.'), findsNothing);
     },
   );
 
@@ -197,7 +199,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(repo.createCalls, 1);
-      expect(find.text('Company created successfully.'), findsNothing);
+      expect(find.textContaining('Company created successfully.'), findsNothing);
       expect(find.textContaining('Backend rejected'), findsOneWidget);
       // A failed create keeps the form open so the user can retry.
       expect(find.byType(CreateAmcScreen), findsOneWidget);

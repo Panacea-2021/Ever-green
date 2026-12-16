@@ -910,9 +910,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
     final openCount = !kIsWeb && role == UserRole.technician
         ? (_technicianOpenCount() ?? 0)
-        : !kIsWeb && role == UserRole.client
-            ? (_counts?.of(TaskStatus.open) ?? 0)
-            : (_counts?.active ?? 0);
+        : (_counts?.of(TaskStatus.open) ?? 0);
     final label = role.isTechnicianLevel ? 'My Tasks' : 'My Service Tasks';
 
     return Padding(
