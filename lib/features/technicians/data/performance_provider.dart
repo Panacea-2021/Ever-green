@@ -215,13 +215,19 @@ class PerformanceSummary {
   }
 }
 
+DateTime? _effectiveClosedAt(TaskItem t) {
+  if (!t.isClosed) return null;
+  return t.closedAt ?? t.resolvedAt ?? t.source?.updatedAt;
+}
+
 bool _closedWithinSla(TaskItem t) {
-  if (t.closedAt == null) return false;
-  return !t.closedAt!.isAfter(t.slaDeadline);
+  final closed = _effectiveClosedAt(t);
+  if (closed == null) return false;
+  return !closed.isAfter(t.slaDeadline);
 }
 
 double? _resolutionHoursExact(TaskItem t) {
-  final closed = t.closedAt;
+  final closed = _effectiveClosedAt(t);
   if (closed == null) return null;
   final mins = closed.difference(t.createdAt).inMinutes;
   return mins <= 0 ? 0.0 : mins / 60.0;
@@ -241,9 +247,10 @@ PerformanceStats _computeFor(
   List<TaskItem> all,
   DateRange range,
 ) {
-  // Completed in range (by closedAt), created in range (by createdAt).
-  final completedInRange =
-      all.where((t) => t.isClosed && range.contains(t.closedAt)).toList();
+  // Completed in range (by effective closedAt), created in range (by createdAt).
+  final completedInRange = all
+      .where((t) => t.isClosed && range.contains(_effectiveClosedAt(t)))
+      .toList();
   final createdInRange = all.where((t) => range.contains(t.createdAt)).toList();
   final active = all.where((t) => !t.isClosed).length;
   final overdue = all.where((t) => t.isOverdue()).length;
@@ -297,9 +304,14 @@ final technicianPerformanceProvider =
   }
   final stats = byTech.entries.map((e) {
     final first = e.value.first;
-    final label = first.hasAssignee
-        ? first.assignee
-        : (first.acceptedByName ?? 'Service Engineer #${e.key}');
+    final acceptedName = first.acceptedByName?.trim() ?? '';
+    final label = (first.acceptedById == e.key && acceptedName.isNotEmpty)
+        ? acceptedName
+        : first.hasAssignee
+            ? first.assignee
+            : (acceptedName.isNotEmpty
+                ? acceptedName
+                : 'Service Engineer #${e.key}');
     return _computeFor(label, e.key, e.value, range);
   }).toList()
     ..sort((a, b) {
