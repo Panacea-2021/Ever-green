@@ -45,9 +45,11 @@ class WebDashboardScreen extends ConsumerWidget {
 
     bool pending(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
     final taskCountsLoading = pending(taskCountsAsync);
-    final companiesAsync = ref.watch(companiesProvider);
-    final companiesLoading = pending(companiesAsync);
-    final companies = companiesAsync.valueOrNull;
+    final needsCompanies = Permissions.canViewRenewals(role) ||
+        Permissions.canViewOrgOverview(role);
+    final companiesAsync = needsCompanies ? ref.watch(companiesProvider) : null;
+    final companiesLoading = companiesAsync != null && pending(companiesAsync);
+    final companies = companiesAsync?.valueOrNull;
     final amcCount =
         companies == null ? null : activeAmcCompanies(companies).length;
 

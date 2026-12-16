@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/models/backend_models.dart' show IssueType;
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/task_provider.dart';
@@ -141,17 +142,20 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
 
   final isOwnClientTask =
       t.clientId != null && t.clientId == user?.backendId;
-  final rates = (role == UserRole.clientAdmin ||
-          (role == UserRole.client && isOwnClientTask)) &&
+  // Client Admin, the POC who owns the task, EG Manager, and Super Admin
+  // can leave a rating. Task details shows that rating to every role.
+  final canRate = role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin ||
+      (role == UserRole.client && isOwnClientTask);
+  final rates = canRate &&
       t.approval == ApprovalState.completed &&
       t.rating == null;
   if (rates) add(TaskAction.rate, TaskButtonKind.filled);
 
-  // "Confirm Work" action for Super Admin, Manager, Client Admin, or the POC
-  // who created the task (own company only) when task is in "completed" state.
-  // Mobile: Confirm & Rate already confirms, so Confirm Work is hidden there.
-  final hideConfirmWork = !kIsWeb && rates;
-  if (!hideConfirmWork && canConfirmWork(t, role, userId: user?.backendId)) {
+  // Confirm Work stays available after completion. Confirm & Rate is a
+  // separate action and does not replace it.
+  if (canConfirmWork(t, role, userId: user?.backendId)) {
     add(TaskAction.confirmWork, TaskButtonKind.filled);
   }
 
@@ -377,10 +381,10 @@ Future<bool> runTaskAction(
   try {
     await action();
     navigator.pop();
-    if (kIsWeb) {
-      if (context.mounted) {
-        showWebSuccessToast(context, success);
-      }
+    // The toast is drawn above the root Navigator, so it stays visible when
+    // the caller navigates away right after the action (as Create Task does).
+    if (context.mounted) {
+      showSuccessToast(context, success);
     } else {
       messenger.showSnackBar(
         SnackBar(
@@ -1029,13 +1033,32 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
   late final _name = TextEditingController(text: widget.task.contactName);
   late final _phone = TextEditingController(text: widget.task.contactPhone);
   late final _address = TextEditingController(text: widget.task.address);
+  late final _description =
+      TextEditingController(text: widget.task.source?.description ?? '');
+  late TaskPriority _priority = widget.task.priority;
+  int? _issueTypeId; // null = keep the current issue type
+  final List<XFile> _newImages = [];
 
   @override
   void dispose() {
-    for (final c in [_title, _equipment, _company, _name, _phone, _address]) {
+    for (final c in [
+      _title,
+      _equipment,
+      _company,
+      _name,
+      _phone,
+      _address,
+      _description,
+    ]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _addImage() async {
+    if (_newImages.length >= 3) return _error('Maximum 3 images allowed');
+    final image = await pickImageFrom(ImageSource.gallery);
+    if (image != null && mounted) setState(() => _newImages.add(image));
   }
 
   void _error(String msg) {
@@ -1062,8 +1085,30 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
       if (address == t.address) address = null;
     }
     final newTitle = title == t.title ? null : title;
+    String? newDescription;
+    TaskPriority? newPriority;
+    IssueType? newIssueType;
+    if (t.isIndividual) {
+      final description = _description.text.trim();
+      if (description != (t.source?.description ?? '').trim()) {
+        newDescription = description;
+      }
+      if (_priority != t.priority) newPriority = _priority;
+      for (final it
+          in ref.read(issueTypesProvider).valueOrNull ?? const <IssueType>[]) {
+        if (it.id == _issueTypeId) newIssueType = it;
+      }
+    }
+    final newImages = List<XFile>.of(_newImages);
     Navigator.pop(context);
-    if (newTitle == null && name == null && phone == null && address == null) {
+    if (newTitle == null &&
+        name == null &&
+        phone == null &&
+        address == null &&
+        newDescription == null &&
+        newPriority == null &&
+        newIssueType == null &&
+        newImages.isEmpty) {
       return;
     }
     final actions = ref.read(taskActionsProvider);
@@ -1072,9 +1117,13 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
       () => actions.update(
         t,
         name: newTitle,
+        description: newDescription,
+        issueType: newIssueType,
+        priority: newPriority,
         contactName: name,
         contactPhone: phone,
         address: address,
+        imageFiles: newImages,
       ),
       success: 'Task updated',
     );
@@ -1125,6 +1174,55 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
               ),
               const SizedBox(height: 12),
               _field('Address', _address, maxLines: 3),
+              const SizedBox(height: 12),
+              _field('Description', _description, maxLines: 4),
+              const SizedBox(height: 12),
+              _dropdownLabel('Issue type'),
+              DropdownButtonFormField<int>(
+                value: _issueTypeId,
+                isExpanded: true,
+                decoration: _dropdownDecoration(),
+                hint: const Text('Keep current issue type'),
+                items: [
+                  for (final it in ref.watch(issueTypesProvider).valueOrNull ??
+                      const <IssueType>[])
+                    DropdownMenuItem(value: it.id, child: Text(it.name)),
+                ],
+                onChanged: (v) => setState(() => _issueTypeId = v),
+              ),
+              const SizedBox(height: 12),
+              _dropdownLabel('Priority'),
+              DropdownButtonFormField<TaskPriority>(
+                value: _priority,
+                isExpanded: true,
+                decoration: _dropdownDecoration(),
+                items: [
+                  for (final p in TaskPriority.values)
+                    DropdownMenuItem(value: p, child: Text(p.label)),
+                ],
+                onChanged: (v) => setState(() => _priority = v ?? _priority),
+              ),
+              const SizedBox(height: 12),
+              _dropdownLabel('Photos (up to 3 new)'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (var i = 0; i < _newImages.length; i++)
+                    Chip(
+                      label: Text(
+                        _newImages[i].name,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onDeleted: () => setState(() => _newImages.removeAt(i)),
+                    ),
+                  ActionChip(
+                    avatar: const Icon(Icons.add_a_photo_outlined, size: 18),
+                    label: const Text('Add photo'),
+                    onPressed: _addImage,
+                  ),
+                ],
+              ),
             ] else ...[
               const SizedBox(height: 12),
               _field('Equipment', _equipment, enabled: false),
@@ -1173,6 +1271,38 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _dropdownLabel(String label) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF8A8A8A),
+          ),
+        ),
+      );
+
+  InputDecoration _dropdownDecoration() {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: Colors.grey.shade200),
+    );
+    return InputDecoration(
+      isDense: true,
+      filled: true,
+      fillColor: Colors.grey.shade50,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: border,
+      enabledBorder: border,
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: _green, width: 1.4),
       ),
     );
   }
