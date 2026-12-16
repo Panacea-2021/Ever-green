@@ -206,16 +206,12 @@ Future<void> showUploadedImagePreviewDialog(
   );
 }
 
-/// Shows a compact image-upload dialog matching the Create Company popup
-/// (`Choose from Gallery`, `Take Photo`, and optional `Remove Image`).
+/// Shows a compact image-upload dialog (`Choose from Gallery`, `Take Photo`).
 Future<void> showImageUploadDialog(
   BuildContext context, {
   String title = 'Upload Image',
   required VoidCallback onGallery,
   required VoidCallback onCamera,
-  bool hasImage = false,
-  String removeLabel = 'Remove Image',
-  VoidCallback? onRemove,
 }) {
   return showDialog<void>(
     context: context,
@@ -263,16 +259,6 @@ Future<void> showImageUploadDialog(
                   onCamera();
                 },
               ),
-              if (hasImage && onRemove != null) ...[
-                const SizedBox(height: 12),
-                buildRemoveImagePickerTile(
-                  label: removeLabel,
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    onRemove();
-                  },
-                ),
-              ],
               const SizedBox(height: 6),
             ],
           ),
@@ -283,19 +269,14 @@ Future<void> showImageUploadDialog(
 }
 
 Widget _buildPickerActionTile({
-  Key? tileKey,
   required IconData icon,
   required String label,
   required Color iconColor,
   required Color surfaceColor,
   required Color iconSurfaceColor,
-  Color? labelColor,
-  Color? borderColor,
-  FontWeight fontWeight = FontWeight.w500,
   required VoidCallback onTap,
 }) {
   return InkWell(
-    key: tileKey,
     borderRadius: BorderRadius.circular(12),
     onTap: onTap,
     child: Container(
@@ -303,7 +284,6 @@ Widget _buildPickerActionTile({
       decoration: BoxDecoration(
         color: surfaceColor,
         borderRadius: BorderRadius.circular(12),
-        border: borderColor == null ? null : Border.all(color: borderColor),
       ),
       child: Row(
         children: [
@@ -319,35 +299,15 @@ Widget _buildPickerActionTile({
           Expanded(
             child: Text(
               label,
-              style: TextStyle(
+              style: const TextStyle(
                 fontFamily: 'Montserrat',
-                fontWeight: fontWeight,
-                color: labelColor,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),
         ],
       ),
     ),
-  );
-}
-
-/// Red **Remove Image** option row matching the compact image-upload tiles.
-Widget buildRemoveImagePickerTile({
-  String label = 'Remove Image',
-  required VoidCallback onTap,
-}) {
-  return _buildPickerActionTile(
-    tileKey: const ValueKey('picker-remove-image-option'),
-    icon: Icons.delete_outline,
-    label: label,
-    iconColor: const Color(0xFFD32F2F),
-    surfaceColor: const Color(0xFFFEF2F2),
-    iconSurfaceColor: const Color(0xFFD32F2F).withValues(alpha: 0.12),
-    labelColor: const Color(0xFFD32F2F),
-    borderColor: const Color(0xFFD32F2F).withValues(alpha: 0.25),
-    fontWeight: FontWeight.w600,
-    onTap: onTap,
   );
 }
 

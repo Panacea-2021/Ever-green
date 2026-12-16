@@ -940,15 +940,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   }
 
   void _handleImageUpload() {
-    final hasImage = _hasCompanyImage;
     if (kIsWeb) {
       showImageUploadDialog(
         context,
         title: 'Upload Company Image',
         onGallery: () => _pickImage(ImageSource.gallery),
         onCamera: () => _pickImage(ImageSource.camera),
-        hasImage: hasImage,
-        onRemove: _removeCompanyImage,
       );
       return;
     }
@@ -1016,16 +1013,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 _pickImage(ImageSource.gallery);
               },
             ),
-            if (hasImage) ...[
-              const SizedBox(height: 8),
-              buildRemoveImagePickerTile(
-                label: 'Remove Image',
-                onTap: () {
-                  Navigator.pop(context);
-                  _removeCompanyImage();
-                },
-              ),
-            ],
             const SizedBox(height: 10),
           ],
         ),

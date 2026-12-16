@@ -163,17 +163,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   void _showImagePickerDialog() {
     final l10n = AppLocalizations.of(context);
-    final hasImages = _selectedImages.isNotEmpty;
     if (kIsWeb) {
       showImageUploadDialog(
         context,
         title: l10n?.uploadImage ?? 'Upload Image',
         onGallery: () => _addImage(ImageSource.gallery),
         onCamera: () => _addImage(ImageSource.camera),
-        hasImage: hasImages,
-        removeLabel:
-            _selectedImages.length == 1 ? 'Remove Image' : 'Remove All Images',
-        onRemove: () => setState(() => _selectedImages.clear()),
       );
       return;
     }
@@ -228,18 +223,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                 ),
               ],
             ),
-            if (hasImages) ...[
-              const SizedBox(height: 16),
-              buildRemoveImagePickerTile(
-                label: _selectedImages.length == 1
-                    ? 'Remove Image'
-                    : 'Remove All Images',
-                onTap: () {
-                  Navigator.pop(context);
-                  setState(() => _selectedImages.clear());
-                },
-              ),
-            ],
             const SizedBox(height: 16),
           ],
         ),
@@ -294,8 +277,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       );
       return;
     }
-    final image = await pickImageFrom(source);
-    if (image != null && mounted) setState(() => _selectedImages.add(image));
+    try {
+      final image = await pickImageFrom(source, context: context);
+      if (image != null && mounted) setState(() => _selectedImages.add(image));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   void _removeImage(int index) {

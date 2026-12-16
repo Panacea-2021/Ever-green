@@ -224,8 +224,19 @@ class _CreateIndividualTaskScreenState
       );
       return;
     }
-    final image = await pickImageFrom(source);
-    if (image != null && mounted) setState(() => _selectedImages.add(image));
+    try {
+      final image = await pickImageFrom(source, context: context);
+      if (image != null && mounted) setState(() => _selectedImages.add(image));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   Widget _issueTypeField() => _buildDropdownField<int>(
@@ -1053,16 +1064,11 @@ class _CreateIndividualTaskScreenState
   }
 
   void _showImagePickerDialog() {
-    final hasImages = _selectedImages.isNotEmpty;
     if (kIsWeb) {
       showImageUploadDialog(
         context,
         onGallery: () => _addImage(ImageSource.gallery),
         onCamera: () => _addImage(ImageSource.camera),
-        hasImage: hasImages,
-        removeLabel:
-            _selectedImages.length == 1 ? 'Remove Image' : 'Remove All Images',
-        onRemove: () => setState(() => _selectedImages.clear()),
       );
       return;
     }
@@ -1109,18 +1115,6 @@ class _CreateIndividualTaskScreenState
                 }),
               ],
             ),
-            if (hasImages) ...[
-              const SizedBox(height: 16),
-              buildRemoveImagePickerTile(
-                label: _selectedImages.length == 1
-                    ? 'Remove Image'
-                    : 'Remove All Images',
-                onTap: () {
-                  Navigator.pop(sheet);
-                  setState(() => _selectedImages.clear());
-                },
-              ),
-            ],
             const SizedBox(height: 16),
           ],
         ),

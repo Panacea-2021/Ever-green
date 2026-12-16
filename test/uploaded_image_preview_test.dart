@@ -106,23 +106,29 @@ void main() {
     final crossFinder = find.byKey(const ValueKey('company-image-remove-cross'));
     expect(crossFinder, findsOneWidget);
 
-    // Opening the upload popup includes a Remove Image option.
+    // Opening the upload popup shows options without a Remove Image button;
+    // the top-right cross on the image handles direct removal cleanly.
     await tester.ensureVisible(find.byType(RemovableImageThumb));
     await tester.tap(find.text('Image Selected'));
     await tester.pumpAndSettle();
 
-    final removeOption = find.byKey(const ValueKey('picker-remove-image-option'));
-    expect(removeOption, findsOneWidget);
-    await tester.tap(removeOption);
+    expect(
+      find.byKey(const ValueKey('picker-remove-image-option')),
+      findsNothing,
+    );
+    await tester.tap(find.byType(ModalBarrier).last);
     await tester.pumpAndSettle();
 
-    // After removing, the cross disappears and upload prompt returns.
+    await tester.tap(crossFinder);
+    await tester.pumpAndSettle();
+
+    // After removing via cross, the cross disappears and upload prompt returns.
     expect(crossFinder, findsNothing);
     expect(find.text('Please upload Company image here'), findsOneWidget);
   });
 
   testWidgets(
-      'showImageUploadDialog renders compact Choose from Gallery, Take Photo, and Remove Image tiles',
+      'showImageUploadDialog renders compact Choose from Gallery and Take Photo without Remove Image',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 1000);
     tester.view.devicePixelRatio = 1;
@@ -130,7 +136,6 @@ void main() {
 
     var galleryTapped = false;
     var cameraTapped = false;
-    var removed = false;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -140,10 +145,8 @@ void main() {
               child: ElevatedButton(
                 onPressed: () => showImageUploadDialog(
                   context,
-                  hasImage: true,
                   onGallery: () => galleryTapped = true,
                   onCamera: () => cameraTapped = true,
-                  onRemove: () => removed = true,
                 ),
                 child: const Text('Open'),
               ),
@@ -159,7 +162,7 @@ void main() {
     expect(find.text('Upload Image'), findsOneWidget);
     expect(find.text('Choose from Gallery'), findsOneWidget);
     expect(find.text('Take Photo'), findsOneWidget);
-    expect(find.text('Remove Image'), findsOneWidget);
+    expect(find.text('Remove Image'), findsNothing);
 
     final dialogCard = find.descendant(
       of: find.byType(Dialog),
@@ -176,11 +179,5 @@ void main() {
     await tester.tap(find.text('Take Photo'));
     await tester.pumpAndSettle();
     expect(cameraTapped, isTrue);
-
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('picker-remove-image-option')));
-    await tester.pumpAndSettle();
-    expect(removed, isTrue);
   });
 }
