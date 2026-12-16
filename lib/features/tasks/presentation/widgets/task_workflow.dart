@@ -153,11 +153,9 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
       t.rating == null;
   if (rates) add(TaskAction.rate, TaskButtonKind.filled);
 
-  // "Confirm Work" action for Super Admin, Manager, Client Admin, or the POC
-  // who created the task (own company only) when task is in "completed" state.
-  // Mobile: Confirm & Rate already confirms, so Confirm Work is hidden there.
-  final hideConfirmWork = !kIsWeb && rates;
-  if (!hideConfirmWork && canConfirmWork(t, role, userId: user?.backendId)) {
+  // Confirm Work stays available after completion. Confirm & Rate is a
+  // separate action and does not replace it.
+  if (canConfirmWork(t, role, userId: user?.backendId)) {
     add(TaskAction.confirmWork, TaskButtonKind.filled);
   }
 
