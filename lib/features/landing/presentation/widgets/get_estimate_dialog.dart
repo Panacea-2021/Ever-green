@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../free_estimates/data/free_estimates_repository.dart';
 import '../landing_theme.dart';
+import 'searchable_option_picker.dart';
 
 Future<void> showGetEstimateDialog(BuildContext context) {
   return showGeneralDialog<void>(
@@ -35,9 +36,13 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _problemController = TextEditingController();
+  final _otherEquipmentController = TextEditingController();
+  final _otherServiceController = TextEditingController();
 
   String? _selectedEquipmentId;
-  dynamic _selectedService;
+  String? _selectedService;
+  bool _isOtherEquipment = false;
+  bool _isOtherService = false;
   List<PlatformFile> _photos = [];
   String? _photoError;
 
@@ -55,6 +60,8 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
     _nameController.dispose();
     _phoneController.dispose();
     _problemController.dispose();
+    _otherEquipmentController.dispose();
+    _otherServiceController.dispose();
     super.dispose();
   }
 
@@ -70,8 +77,17 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
         repo.fetchServices(),
       ]);
       if (!mounted) return;
+      final rawEquipment = results[0] as List<Map<String, dynamic>>;
+      final seenNames = <String>{};
+      final uniqueEquipment = <Map<String, dynamic>>[
+        for (final e in rawEquipment)
+          if (seenNames.add(
+            '${e['name'] ?? e['equipment'] ?? e['id']}'.trim().toLowerCase(),
+          ))
+            e,
+      ];
       setState(() {
-        _equipment = results[0] as List<Map<String, dynamic>>;
+        _equipment = uniqueEquipment;
         _services = results[1] as List<dynamic>;
         _loadingOptions = false;
       });
@@ -111,25 +127,53 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
   Future<void> _requestEstimate() async {
     if (_submitting) return;
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedEquipmentId == null) {
+    if (!_isOtherEquipment && _selectedEquipmentId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select equipment first')),
       );
       return;
     }
-    if (_selectedService == null) {
+    if (_isOtherEquipment && _otherEquipmentController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter equipment name')),
+      );
+      return;
+    }
+    if (!_isOtherService && _selectedService == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select a service first')),
+      );
+      return;
+    }
+    if (_isOtherService && _otherServiceController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter service name')),
       );
       return;
     }
     setState(() => _submitting = true);
     try {
       final repo = ref.read(freeEstimatesRepositoryProvider);
-      final equipmentId = int.tryParse(_selectedEquipmentId!) ?? 0;
+      final equipmentId = _isOtherEquipment
+          ? null
+          : int.tryParse(_selectedEquipmentId ?? '');
+      final firstEquipmentId = _equipment.isNotEmpty
+          ? int.tryParse('${_equipment.first['id']}')
+          : null;
+      final firstService =
+          _services.isNotEmpty ? _serviceLabel(_services.first) : 'Repair';
+      final serviceValue = _isOtherService
+          ? _otherServiceController.text.trim()
+          : _selectedService!.trim();
       final reference = await repo.submit(
         equipmentId: equipmentId,
-        service: _selectedService.toString(),
+        customEquipment: _isOtherEquipment
+            ? _otherEquipmentController.text.trim()
+            : null,
+        service: serviceValue,
+        isCustomService: _isOtherService,
+        fallbackEquipmentId: firstEquipmentId,
+        fallbackService: firstService,
         problemDescription: _problemController.text.trim(),
         customerName: _nameController.text.trim(),
         phoneNumber: _phoneController.text.trim(),
@@ -216,34 +260,95 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
                   ],
                 ),
               ),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _selectedEquipmentId,
-              decoration: _decoration('Choose equipment'),
-              items: _equipment
-                  .map((e) => DropdownMenuItem<String>(
-                        value: '${e['id']}',
-                        child: Text('${e['name'] ?? e['equipment'] ?? e['id']}'),
-                      ),)
-                  .toList(),
-              onChanged: (value) => setState(() => _selectedEquipmentId = value),
-              validator: (value) => value == null ? 'Equipment is required' : null,
+            SearchableOptionPicker<String>(
+              fieldKey: const ValueKey('get-estimate-equipment-picker'),
+              searchFieldKey:
+                  const ValueKey('get-estimate-equipment-search'),
+              otherFieldKey: const ValueKey('get-estimate-equipment-other'),
+              options: [
+                for (final e in _equipment)
+                  SearchablePickerOption<String>(
+                    value: '${e['id']}',
+                    label: '${e['name'] ?? e['equipment'] ?? e['id']}',
+                  ),
+              ],
+              value: _selectedEquipmentId,
+              isOtherSelected: _isOtherEquipment,
+              otherController: _otherEquipmentController,
+              hintText: 'Choose equipment',
+              searchHintText: 'Search equipment...',
+              otherHintText: 'Enter equipment name',
+              prefixIcon: Icons.kitchen_outlined,
+              borderRadius: 12,
+              borderColor: const Color(0xFFD7E6DA),
+              focusedBorderColor: LandingColors.borderActive,
+              errorBorderColor: Theme.of(context).colorScheme.error,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
+              validator: () => !_isOtherEquipment && _selectedEquipmentId == null
+                  ? 'Equipment is required'
+                  : null,
+              otherValidator: (v) =>
+                  _isOtherEquipment && (v == null || v.trim().isEmpty)
+                      ? 'Equipment is required'
+                      : null,
+              onSelected: (value) => setState(() {
+                _isOtherEquipment = false;
+                _otherEquipmentController.clear();
+                _selectedEquipmentId = value;
+              }),
+              onOtherSelected: () => setState(() {
+                _isOtherEquipment = true;
+                _selectedEquipmentId = null;
+              }),
             ),
             const SizedBox(height: 18),
             _sectionTitle('Select Service'),
             const SizedBox(height: 8),
-            DropdownButtonFormField<dynamic>(
-              isExpanded: true,
-              initialValue: _selectedService,
-              decoration: _decoration('Choose a service'),
-              items: _services
-                  .map((s) => DropdownMenuItem<dynamic>(
-                        value: s,
-                        child: Text(_serviceLabel(s)),
-                      ),)
-                  .toList(),
-              onChanged: (value) => setState(() => _selectedService = value),
-              validator: (value) => value == null ? 'Service is required' : null,
+            SearchableOptionPicker<String>(
+              fieldKey: const ValueKey('get-estimate-service-picker'),
+              searchFieldKey: const ValueKey('get-estimate-service-search'),
+              otherFieldKey: const ValueKey('get-estimate-service-other'),
+              options: [
+                for (final s in _services)
+                  SearchablePickerOption<String>(
+                    value: _serviceLabel(s),
+                    label: _serviceLabel(s),
+                  ),
+              ],
+              value: _selectedService,
+              isOtherSelected: _isOtherService,
+              otherController: _otherServiceController,
+              hintText: 'Choose a service',
+              searchHintText: 'Search service...',
+              otherHintText: 'Enter service name',
+              prefixIcon: Icons.build_outlined,
+              borderRadius: 12,
+              borderColor: const Color(0xFFD7E6DA),
+              focusedBorderColor: LandingColors.borderActive,
+              errorBorderColor: Theme.of(context).colorScheme.error,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
+              validator: () => !_isOtherService && _selectedService == null
+                  ? 'Service is required'
+                  : null,
+              otherValidator: (v) =>
+                  _isOtherService && (v == null || v.trim().isEmpty)
+                      ? 'Service is required'
+                      : null,
+              onSelected: (value) => setState(() {
+                _isOtherService = false;
+                _otherServiceController.clear();
+                _selectedService = value;
+              }),
+              onOtherSelected: () => setState(() {
+                _isOtherService = true;
+                _selectedService = null;
+              }),
             ),
           ],
           const SizedBox(height: 18),
