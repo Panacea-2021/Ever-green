@@ -71,7 +71,8 @@ abstract interface class GuestRepairBookingsRepository {
     required String name,
     required String phone,
     required String email,
-    required int equipmentId,
+    int? equipmentId,
+    String? equipmentName,
     required String service,
     required String idempotencyKey,
   });
@@ -140,10 +141,12 @@ class ApiGuestRepairBookingsRepository
     required String name,
     required String phone,
     required String email,
-    required int equipmentId,
+    int? equipmentId,
+    String? equipmentName,
     required String service,
     required String idempotencyKey,
   }) async {
+    final trimmedEquipment = equipmentName?.trim() ?? '';
     final envelope = unwrap(
       await api.post<dynamic>(
         _createPath,
@@ -151,8 +154,11 @@ class ApiGuestRepairBookingsRepository
           'name': name.trim(),
           'phone': phone.trim(),
           if (email.trim().isNotEmpty) 'email': email.trim(),
-          'equipmentId': equipmentId,
-          'service': service,
+          if (equipmentId != null && equipmentId > 0) 'equipmentId': equipmentId,
+          if ((equipmentId == null || equipmentId <= 0) &&
+              trimmedEquipment.isNotEmpty)
+            'equipment': trimmedEquipment,
+          'service': service.trim(),
         },
         options: Options(headers: {'Idempotency-Key': idempotencyKey}),
       ),

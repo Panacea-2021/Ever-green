@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../data/guest_repair_bookings_repository.dart';
+import 'searchable_option_picker.dart';
 
 /// Shows a "Book a Repair" dialog.
 ///
@@ -199,6 +200,8 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
+  final _otherEquipmentController = TextEditingController();
+  final _otherServiceController = TextEditingController();
   final _nameFocusNode = FocusNode();
   final _phoneFocusNode = FocusNode();
   final _emailFocusNode = FocusNode();
@@ -207,6 +210,8 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
   List<String> _services = const [];
   GuestRepairEquipment? _selectedEquipment;
   String? _selectedService;
+  bool _isOtherEquipment = false;
+  bool _isOtherService = false;
   String? _reference;
   String? _idempotencyKey;
   String? _equipmentError;
@@ -227,6 +232,8 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
     _nameController.dispose();
     _phoneController.dispose();
     _emailController.dispose();
+    _otherEquipmentController.dispose();
+    _otherServiceController.dispose();
     _nameFocusNode.dispose();
     _phoneFocusNode.dispose();
     _emailFocusNode.dispose();
@@ -239,8 +246,13 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
       _equipmentError = null;
     });
     try {
-      final equipment =
+      final rawEquipment =
           await ref.read(guestRepairBookingsRepositoryProvider).getEquipment();
+      final seenNames = <String>{};
+      final equipment = <GuestRepairEquipment>[
+        for (final item in rawEquipment)
+          if (seenNames.add(item.name.trim().toLowerCase())) item,
+      ];
       if (!mounted) return;
       setState(() {
         _equipment = equipment;
@@ -315,9 +327,27 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
     ).join();
   }
 
+  String get _effectiveEquipmentName => _isOtherEquipment
+      ? _otherEquipmentController.text.trim()
+      : (_selectedEquipment?.name ?? '');
+
+  String get _effectiveService => _isOtherService
+      ? _otherServiceController.text.trim()
+      : (_selectedService ?? '');
+
   Future<void> _submitEnquiry() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedEquipment == null) {
+    if (_isOtherEquipment && _otherEquipmentController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter equipment name'),
+          backgroundColor: _Styles.errorRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    if (!_isOtherEquipment && _selectedEquipment == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please select equipment first'),
@@ -327,7 +357,17 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
       );
       return;
     }
-    if (_selectedService == null) {
+    if (_isOtherService && _otherServiceController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter service type'),
+          backgroundColor: _Styles.errorRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    if (!_isOtherService && _selectedService == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please select a service first'),
@@ -349,8 +389,11 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
                 name: _nameController.text,
                 phone: _phoneController.text,
                 email: _emailController.text,
-                equipmentId: _selectedEquipment!.id,
-                service: _selectedService!,
+                equipmentId: _isOtherEquipment ? null : _selectedEquipment!.id,
+                equipmentName: _isOtherEquipment
+                    ? _otherEquipmentController.text.trim()
+                    : null,
+                service: _effectiveService,
                 idempotencyKey: idempotencyKey,
               );
       if (!mounted) return;
@@ -612,7 +655,7 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
               ),
               const SizedBox(height: 18),
 
-              // Equipment dropdown
+              // Equipment searchable dropdown with Other option
               _buildDropdownSection(
                 label: 'Select Equipment',
                 isLoading: _loadingEquipment,
@@ -620,55 +663,73 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
                 retryTooltip: 'Retry equipment loading',
                 onRetry: _loadEquipment,
                 isEmpty: _equipment.isEmpty,
-                child: DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  initialValue: _selectedEquipment?.id,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                  decoration: InputDecoration(
-                    hintText: _loadingEquipment
-                        ? 'Loading equipment...'
-                        : _equipmentError != null
-                            ? 'Equipment unavailable'
-                            : _equipment.isEmpty
-                                ? 'No equipment available'
-                                : 'Choose equipment',
-                    hintStyle: _Styles.fieldHint,
-                    prefixIcon: const Icon(Icons.kitchen_outlined, size: 20),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(
-                      vertical: 16,
-                      horizontal: 16,
-                    ),
-                    border: _Styles.fieldBorderOf(_Styles.fieldBorder),
-                    enabledBorder: _Styles.fieldBorderOf(_Styles.fieldBorder),
-                    focusedBorder: _Styles.fieldBorderOf(_Styles.green, 1.5),
+                child: SearchableOptionPicker<int>(
+                  fieldKey: const ValueKey('book-repair-equipment-picker'),
+                  searchFieldKey:
+                      const ValueKey('book-repair-equipment-search'),
+                  otherFieldKey:
+                      const ValueKey('book-repair-equipment-other'),
+                  options: [
+                    for (final e in _equipment)
+                      SearchablePickerOption<int>(value: e.id, label: e.name),
+                  ],
+                  value: _selectedEquipment?.id,
+                  isOtherSelected: _isOtherEquipment,
+                  otherController: _otherEquipmentController,
+                  enabled: !_loadingEquipment && _equipmentError == null,
+                  hintText: _loadingEquipment
+                      ? 'Loading equipment...'
+                      : _equipmentError != null
+                          ? 'Equipment unavailable'
+                          : 'Choose equipment',
+                  searchHintText: 'Search equipment...',
+                  otherHintText: 'Enter equipment name',
+                  prefixIcon: Icons.kitchen_outlined,
+                  borderRadius: _Styles.fieldRadius,
+                  borderColor: _Styles.fieldBorder,
+                  focusedBorderColor: _Styles.green,
+                  errorBorderColor: _Styles.errorRed,
+                  textStyle: _Styles.fieldText,
+                  hintStyle: _Styles.fieldHint,
+                  contentPadding: const EdgeInsets.symmetric(
+                    vertical: 16,
+                    horizontal: 16,
                   ),
-                  items: _equipment
-                      .map(
-                        (e) => DropdownMenuItem<int>(
-                          value: e.id,
-                          child: Text(e.name, style: _Styles.fieldText),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: _loadingEquipment ||
-                          _equipmentError != null ||
-                          _equipment.isEmpty
-                      ? null
-                      : (id) {
-                          final selected = _equipment.where((e) => e.id == id);
-                          setState(() {
-                            _selectedEquipment =
-                                selected.isEmpty ? null : selected.first;
-                            _idempotencyKey = null;
-                          });
-                        },
+                  validator: () {
+                    if (!_isOtherEquipment && _selectedEquipment == null) {
+                      return 'Please select equipment';
+                    }
+                    return null;
+                  },
+                  otherValidator: (v) {
+                    if (_isOtherEquipment && (v == null || v.trim().isEmpty)) {
+                      return 'Please enter equipment name';
+                    }
+                    return null;
+                  },
+                  onOtherTextChanged: (_) => _idempotencyKey = null,
+                  onSelected: (id) {
+                    final selected = _equipment.where((e) => e.id == id);
+                    setState(() {
+                      _isOtherEquipment = false;
+                      _otherEquipmentController.clear();
+                      _selectedEquipment =
+                          selected.isEmpty ? null : selected.first;
+                      _idempotencyKey = null;
+                    });
+                  },
+                  onOtherSelected: () {
+                    setState(() {
+                      _isOtherEquipment = true;
+                      _selectedEquipment = null;
+                      _idempotencyKey = null;
+                    });
+                  },
                 ),
               ),
               const SizedBox(height: 14),
 
-              // Service dropdown
+              // Service searchable dropdown with Other option
               _buildDropdownSection(
                 label: 'Select Service',
                 isLoading: _loadingServices,
@@ -676,46 +737,61 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
                 retryTooltip: 'Retry services loading',
                 onRetry: _loadServices,
                 isEmpty: _services.isEmpty,
-                child: DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: _selectedService,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                  decoration: InputDecoration(
-                    hintText: _loadingServices
-                        ? 'Loading services...'
-                        : _servicesError != null
-                            ? 'Services unavailable'
-                            : _services.isEmpty
-                                ? 'No services available'
-                                : 'Choose a service',
-                    hintStyle: _Styles.fieldHint,
-                    prefixIcon: const Icon(Icons.build_outlined, size: 20),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(
-                      vertical: 16,
-                      horizontal: 16,
-                    ),
-                    border: _Styles.fieldBorderOf(_Styles.fieldBorder),
-                    enabledBorder: _Styles.fieldBorderOf(_Styles.fieldBorder),
-                    focusedBorder: _Styles.fieldBorderOf(_Styles.green, 1.5),
+                child: SearchableOptionPicker<String>(
+                  fieldKey: const ValueKey('book-repair-service-picker'),
+                  searchFieldKey:
+                      const ValueKey('book-repair-service-search'),
+                  otherFieldKey: const ValueKey('book-repair-service-other'),
+                  options: [
+                    for (final s in _services)
+                      SearchablePickerOption<String>(value: s, label: s),
+                  ],
+                  value: _selectedService,
+                  isOtherSelected: _isOtherService,
+                  otherController: _otherServiceController,
+                  enabled: !_loadingServices && _servicesError == null,
+                  hintText: _loadingServices
+                      ? 'Loading services...'
+                      : _servicesError != null
+                          ? 'Services unavailable'
+                          : 'Choose a service',
+                  searchHintText: 'Search service...',
+                  otherHintText: 'Enter service name',
+                  prefixIcon: Icons.build_outlined,
+                  borderRadius: _Styles.fieldRadius,
+                  borderColor: _Styles.fieldBorder,
+                  focusedBorderColor: _Styles.green,
+                  errorBorderColor: _Styles.errorRed,
+                  textStyle: _Styles.fieldText,
+                  hintStyle: _Styles.fieldHint,
+                  contentPadding: const EdgeInsets.symmetric(
+                    vertical: 16,
+                    horizontal: 16,
                   ),
-                  items: _services
-                      .map(
-                        (s) => DropdownMenuItem<String>(
-                          value: s,
-                          child: Text(s, style: _Styles.fieldText),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: _loadingServices ||
-                          _servicesError != null ||
-                          _services.isEmpty
-                      ? null
-                      : (v) => setState(() {
-                            _selectedService = v;
-                            _idempotencyKey = null;
-                          }),
+                  validator: () {
+                    if (!_isOtherService && _selectedService == null) {
+                      return 'Please select a service';
+                    }
+                    return null;
+                  },
+                  otherValidator: (v) {
+                    if (_isOtherService && (v == null || v.trim().isEmpty)) {
+                      return 'Please enter service name';
+                    }
+                    return null;
+                  },
+                  onOtherTextChanged: (_) => _idempotencyKey = null,
+                  onSelected: (v) => setState(() {
+                    _isOtherService = false;
+                    _otherServiceController.clear();
+                    _selectedService = v;
+                    _idempotencyKey = null;
+                  }),
+                  onOtherSelected: () => setState(() {
+                    _isOtherService = true;
+                    _selectedService = null;
+                    _idempotencyKey = null;
+                  }),
                 ),
               ),
               const SizedBox(height: 24),
@@ -881,10 +957,10 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
                   const SizedBox(height: 8),
                   _buildInfoRow(
                     Icons.kitchen_outlined,
-                    _selectedEquipment?.name ?? '',
+                    _effectiveEquipmentName,
                   ),
                   const SizedBox(height: 8),
-                  _buildInfoRow(Icons.build_outlined, _selectedService ?? ''),
+                  _buildInfoRow(Icons.build_outlined, _effectiveService),
                 ],
               ),
             ),

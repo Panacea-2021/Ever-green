@@ -9,8 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   testWidgets(
-    'loads API choices, submits selected equipment ID with an idempotency key, '
-    'and displays the returned reference',
+    'loads API choices, searches equipment & service, submits selected equipment ID with an idempotency key',
     (tester) async {
       final repository = _FakeGuestRepairBookingsRepository();
       final equipmentResponse = Completer<List<GuestRepairEquipment>>();
@@ -22,20 +21,40 @@ void main() {
 
       expect(find.text('Loading equipment...'), findsOneWidget);
       equipmentResponse.complete(const [
+        GuestRepairEquipment(id: 41, name: 'Walk-in Cooler'),
         GuestRepairEquipment(id: 42, name: 'Live API Oven'),
       ]);
       await tester.pumpAndSettle();
 
-      await _choose(
-        tester,
-        find.byType(DropdownButtonFormField<int>),
-        'Live API Oven',
+      // Open equipment picker, search for "Oven", verify filtering, and select.
+      final eqPicker =
+          find.byKey(const ValueKey('book-repair-equipment-picker'));
+      await tester.ensureVisible(eqPicker);
+      await tester.tap(eqPicker);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('book-repair-equipment-search')),
+        'Oven',
       );
-      await _choose(
-        tester,
-        find.byType(DropdownButtonFormField<String>),
-        'Live API Repair',
+      await tester.pumpAndSettle();
+      expect(find.text('Walk-in Cooler'), findsNothing);
+      await tester.tap(find.text('Live API Oven').last);
+      await tester.pumpAndSettle();
+
+      // Open service picker, search for "Repair", and select.
+      final svcPicker =
+          find.byKey(const ValueKey('book-repair-service-picker'));
+      await tester.ensureVisible(svcPicker);
+      await tester.tap(svcPicker);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('book-repair-service-search')),
+        'Repair',
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Live API Repair').last);
+      await tester.pumpAndSettle();
+
       await tester.enterText(find.byType(TextFormField).at(0), 'Jordan Lee');
       await tester.enterText(find.byType(TextFormField).at(1), '+14155550123');
       await tester.enterText(
@@ -47,6 +66,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(repository.submittedEquipmentId, 42);
+      expect(repository.submittedEquipmentName, isNull);
       expect(repository.submittedService, 'Live API Repair');
       expect(repository.submittedEmail, 'jordan@example.com');
       expect(
@@ -55,6 +75,67 @@ void main() {
       );
       expect(find.text('EG-0123456789ABCDEF'), findsOneWidget);
       expect(find.text('Request Submitted!'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Other option for Equipment and Service shows typable inputs and submits custom values',
+    (tester) async {
+      final repository = _FakeGuestRepairBookingsRepository();
+      await tester.pumpWidget(_app(repository));
+      await tester.tap(find.text('Open Book a Repair'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextFormField).at(0), 'Alex Rivera');
+      await tester.enterText(find.byType(TextFormField).at(1), '9876543210');
+
+      // Pick Other for Equipment.
+      final eqPicker =
+          find.byKey(const ValueKey('book-repair-equipment-picker'));
+      await tester.ensureVisible(eqPicker);
+      await tester.tap(eqPicker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Other').last);
+      await tester.pumpAndSettle();
+
+      // Pick Other for Service.
+      final svcPicker =
+          find.byKey(const ValueKey('book-repair-service-picker'));
+      await tester.ensureVisible(svcPicker);
+      await tester.tap(svcPicker);
+      await tester.pumpAndSettle();
+      final otherServiceOpt = find.text('Other').last;
+      await tester.ensureVisible(otherServiceOpt);
+      await tester.tap(otherServiceOpt);
+      await tester.pumpAndSettle();
+
+      // Empty Other fields fail validation.
+      await tester.ensureVisible(find.text('Submit Request'));
+      await tester.tap(find.text('Submit Request'));
+      await tester.pumpAndSettle();
+      expect(find.text('Please enter equipment name'), findsOneWidget);
+      expect(find.text('Please enter service name'), findsOneWidget);
+      expect(repository.submittedService, isNull);
+
+      // Type custom equipment & service and submit.
+      await tester.enterText(
+        find.byKey(const ValueKey('book-repair-equipment-other')),
+        'Blast Chiller Pro',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('book-repair-service-other')),
+        'Gas Refill',
+      );
+      await tester.ensureVisible(find.text('Submit Request'));
+      await tester.tap(find.text('Submit Request'));
+      await tester.pumpAndSettle();
+
+      expect(repository.submittedEquipmentId, isNull);
+      expect(repository.submittedEquipmentName, 'Blast Chiller Pro');
+      expect(repository.submittedService, 'Gas Refill');
+      expect(find.text('Request Submitted!'), findsOneWidget);
+      expect(find.text('Blast Chiller Pro'), findsOneWidget);
+      expect(find.text('Gas Refill'), findsOneWidget);
     },
   );
 
@@ -74,9 +155,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repository.equipmentCalls, 2);
-    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    final eqPicker =
+        find.byKey(const ValueKey('book-repair-equipment-picker'));
+    await tester.ensureVisible(eqPicker);
+    await tester.tap(eqPicker);
     await tester.pumpAndSettle();
     expect(find.text('Live API Oven'), findsOneWidget);
+    expect(find.text('Other'), findsOneWidget);
   });
 }
 
@@ -98,23 +183,13 @@ Widget _app(_FakeGuestRepairBookingsRepository repository) {
   );
 }
 
-Future<void> _choose(
-  WidgetTester tester,
-  Finder dropdown,
-  String option,
-) async {
-  await tester.tap(dropdown);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(option).last);
-  await tester.pumpAndSettle();
-}
-
 class _FakeGuestRepairBookingsRepository
     implements GuestRepairBookingsRepository {
   int equipmentCalls = 0;
   int equipmentFailuresRemaining = 0;
   Future<List<GuestRepairEquipment>>? equipmentResponse;
   int? submittedEquipmentId;
+  String? submittedEquipmentName;
   String? submittedEmail;
   String? submittedIdempotencyKey;
   String? submittedService;
@@ -132,18 +207,21 @@ class _FakeGuestRepairBookingsRepository
   }
 
   @override
-  Future<List<String>> getServices() async => const ['Live API Repair'];
+  Future<List<String>> getServices() async =>
+      const ['Live API Repair', 'Maintenance'];
 
   @override
   Future<GuestRepairBookingResponse> submitBooking({
     required String name,
     required String phone,
     required String email,
-    required int equipmentId,
+    int? equipmentId,
+    String? equipmentName,
     required String service,
     required String idempotencyKey,
   }) async {
     submittedEquipmentId = equipmentId;
+    submittedEquipmentName = equipmentName;
     submittedEmail = email;
     submittedIdempotencyKey = idempotencyKey;
     submittedService = service;

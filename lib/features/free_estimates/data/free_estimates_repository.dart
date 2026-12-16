@@ -69,51 +69,122 @@ class FreeEstimatesRepository {
   /// Submits a free estimate. Returns the reference/token if provided.
   ///
   /// Sends JSON when [photos] is empty, otherwise multipart/form-data with
-  /// repeated field name `photos` (max 5).
+  /// repeated field name `photos` (max 5). When custom ("Other") equipment or
+  /// service values are submitted, it first sends the typed values and falls
+  /// back to embedding them in `problem_description` if the backend requires an
+  /// existing `equipment_id >= 1` or preset `service`.
   Future<String?> submit({
-    required int equipmentId,
+    int? equipmentId,
+    String? customEquipment,
     required String service,
+    bool isCustomService = false,
+    int? fallbackEquipmentId,
+    String? fallbackService,
     required String problemDescription,
     required String customerName,
     required String phoneNumber,
     List<PlatformFile> photos = const [],
   }) async {
     final limited = photos.take(5).toList();
-    if (limited.isEmpty) {
-      final res = await _dio.post<dynamic>(
-        '/free-estimates',
-        data: {
-          'equipment_id': equipmentId,
-          'service': service,
-          'problem_description': problemDescription,
-          'customer_name': customerName,
-          'phone_number': phoneNumber,
-        },
-      );
+    final trimmedCustomEquipment = customEquipment?.trim() ?? '';
+    final trimmedService = service.trim();
+    final isCustomEquipment =
+        (equipmentId == null || equipmentId <= 0) &&
+        trimmedCustomEquipment.isNotEmpty;
+
+    Future<String?> send({
+      required int? resolvedEquipmentId,
+      String? resolvedCustomEquipment,
+      required String resolvedService,
+      required String resolvedDescription,
+    }) async {
+      if (limited.isEmpty) {
+        final res = await _dio.post<dynamic>(
+          '/free-estimates',
+          data: {
+            if (resolvedEquipmentId != null && resolvedEquipmentId > 0)
+              'equipment_id': resolvedEquipmentId,
+            if ((resolvedEquipmentId == null || resolvedEquipmentId <= 0) &&
+                (resolvedCustomEquipment?.isNotEmpty ?? false))
+              'equipment_name': resolvedCustomEquipment,
+            'service': resolvedService,
+            'problem_description': resolvedDescription,
+            'customer_name': customerName,
+            'phone_number': phoneNumber,
+          },
+        );
+        return _extractReference(res.data);
+      }
+
+      final form = FormData();
+      if (resolvedEquipmentId != null && resolvedEquipmentId > 0) {
+        form.fields.add(MapEntry('equipment_id', '$resolvedEquipmentId'));
+      } else if (resolvedCustomEquipment?.isNotEmpty ?? false) {
+        form.fields.add(MapEntry('equipment_name', resolvedCustomEquipment!));
+      }
+      form.fields.add(MapEntry('service', resolvedService));
+      form.fields.add(MapEntry('problem_description', resolvedDescription));
+      form.fields.add(MapEntry('customer_name', customerName));
+      form.fields.add(MapEntry('phone_number', phoneNumber));
+      for (final photo in limited) {
+        if (photo.bytes != null) {
+          form.files.add(
+            MapEntry(
+              'photos',
+              MultipartFile.fromBytes(
+                photo.bytes!,
+                filename: photo.name.isEmpty ? 'photo.jpg' : photo.name,
+              ),
+            ),
+          );
+        } else if (photo.path != null && photo.path!.isNotEmpty) {
+          form.files.add(
+            MapEntry(
+              'photos',
+              await MultipartFile.fromFile(photo.path!, filename: photo.name),
+            ),
+          );
+        }
+      }
+      final res = await _dio.post<dynamic>('/free-estimates', data: form);
       return _extractReference(res.data);
     }
 
-    final form = FormData();
-    form.fields.add(MapEntry('equipment_id', '$equipmentId'));
-    form.fields.add(MapEntry('service', service));
-    form.fields.add(MapEntry('problem_description', problemDescription));
-    form.fields.add(MapEntry('customer_name', customerName));
-    form.fields.add(MapEntry('phone_number', phoneNumber));
-    for (final photo in limited) {
-      if (photo.bytes != null) {
-        form.files.add(MapEntry(
-          'photos',
-          MultipartFile.fromBytes(
-            photo.bytes!,
-            filename: photo.name.isEmpty ? 'photo.jpg' : photo.name,
-          ),
-        ),);
-      } else if (photo.path != null && photo.path!.isNotEmpty) {
-        form.files.add(MapEntry('photos', await MultipartFile.fromFile(photo.path!, filename: photo.name)));
+    try {
+      return await send(
+        resolvedEquipmentId: equipmentId,
+        resolvedCustomEquipment: trimmedCustomEquipment,
+        resolvedService: trimmedService,
+        resolvedDescription: problemDescription,
+      );
+    } on DioException catch (e) {
+      final code = e.response?.statusCode ?? 0;
+      if ((code == 400 || code == 422) &&
+          (isCustomEquipment || isCustomService)) {
+        final notes = <String>[
+          if (isCustomEquipment) 'Other Equipment: $trimmedCustomEquipment',
+          if (isCustomService) 'Other Service: $trimmedService',
+          problemDescription,
+        ];
+        final resolvedId =
+            (equipmentId != null && equipmentId > 0)
+                ? equipmentId
+                : (fallbackEquipmentId != null && fallbackEquipmentId > 0)
+                    ? fallbackEquipmentId
+                    : 1;
+        final resolvedSvc = isCustomService
+            ? ((fallbackService?.trim().isNotEmpty ?? false)
+                ? fallbackService!.trim()
+                : 'Repair')
+            : trimmedService;
+        return await send(
+          resolvedEquipmentId: resolvedId,
+          resolvedService: resolvedSvc,
+          resolvedDescription: notes.join('\n'),
+        );
       }
+      rethrow;
     }
-    final res = await _dio.post<dynamic>('/free-estimates', data: form);
-    return _extractReference(res.data);
   }
 
   String? _extractReference(dynamic data) {
