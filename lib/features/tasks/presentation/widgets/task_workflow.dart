@@ -142,8 +142,13 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
 
   final isOwnClientTask =
       t.clientId != null && t.clientId == user?.backendId;
-  final rates = (role == UserRole.clientAdmin ||
-          (role == UserRole.client && isOwnClientTask)) &&
+  // Client Admin, the POC who owns the task, EG Manager, and Super Admin
+  // can leave a rating. Task details shows that rating to every role.
+  final canRate = role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin ||
+      (role == UserRole.client && isOwnClientTask);
+  final rates = canRate &&
       t.approval == ApprovalState.completed &&
       t.rating == null;
   if (rates) add(TaskAction.rate, TaskButtonKind.filled);
