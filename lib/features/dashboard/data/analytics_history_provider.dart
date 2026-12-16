@@ -1,8 +1,8 @@
-import '../../amcs/domain/models/amc_contract.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
+import '../../amcs/domain/models/amc_contract.dart';
 import '../../auth/domain/models/user_model.dart';
 import 'dashboard_repository.dart';
 
@@ -90,10 +90,13 @@ class Trend {
 const int analyticsYearsBack = 2;
 
 DateTime? _createdAt(Map<String, dynamic> raw) =>
-    DateTime.tryParse('${raw['created_at'] ?? ''}')?.toLocal();
+    DateTime.tryParse('${raw['created_at'] ?? raw['createdAt'] ?? ''}')
+        ?.toLocal();
 
-bool _sameMonth(DateTime? d, DateTime month) =>
-    d != null && d.year == month.year && d.month == month.month;
+bool _sameMonth(DateTime? d, DateTime month) {
+  final local = d?.toLocal();
+  return local != null && local.year == month.year && local.month == month.month;
+}
 
 /// Builds monthly snapshots from January [analyticsYearsBack] years ago up to
 /// the current month. Every source is optional: one that the role can't read
@@ -107,14 +110,21 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
   List<Equipment>? equipment,
 }) {
   final out = <AnalyticsSnapshot>[];
-  final amcCompanies =
-      (companies ?? const <Company>[]).where((c) => c.isAmc).toList();
+  final activeAmcs = activeAmcCompanies(companies ?? const <Company>[]);
+  final seenTaskIds = <int>{};
+  final distinctTasks = tasks == null
+      ? null
+      : <ServiceTask>[
+          for (final t in tasks)
+            if (t.deletedAt == null && (t.id <= 0 || seenTaskIds.add(t.id))) t,
+        ];
 
   for (var m = DateTime(now.year - analyticsYearsBack);
       !m.isAfter(DateTime(now.year, now.month));
       m = DateTime(m.year, m.month + 1)) {
     final end = DateTime(m.year, m.month + 1);
-    bool existed(DateTime? created) => created == null || created.isBefore(end);
+    bool existed(DateTime? created) =>
+        created == null || created.toLocal().isBefore(end);
 
     final alive = (users ?? const <User>[]).where((u) => existed(u.createdAt));
     int roles(bool Function(UserRole) test) =>
@@ -123,23 +133,20 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
     var opened = 0;
     var closed = 0;
     final stats = monthlyStats?.of(m);
-    if (tasks != null) {
-      // Derive from the distinct task records so each task is counted once.
-      // Open = tasks created in this month that are still open (open/hold/
-      // in progress); Closed = tasks closed in this month.
-      for (final t in tasks) {
-        if (_sameMonth(t.createdAt, m) &&
-            (t.status == TaskStatus.open ||
-                t.status == TaskStatus.hold ||
-                t.status == TaskStatus.inProgress)) {
+    if (distinctTasks != null) {
+      // Derive throughput from distinct active task records so each task is
+      // counted once: Open = tasks created in this month that are currently
+      // Open; Closed = tasks currently Closed (Confirmed) whose closing
+      // timestamp falls in this month.
+      for (final t in distinctTasks) {
+        if (t.status == TaskStatus.open && _sameMonth(t.createdAt, m)) {
           opened++;
         }
-        final closedAt = t.closedAt ??
-            t.resolvedAt ??
-            (t.status == TaskStatus.closed || t.status == TaskStatus.completed
-                ? t.updatedAt
-                : null);
-        if (_sameMonth(closedAt, m)) closed++;
+        if (t.status == TaskStatus.closed) {
+          final closedAt =
+              t.closedAt ?? t.resolvedAt ?? t.updatedAt ?? t.createdAt;
+          if (_sameMonth(closedAt, m)) closed++;
+        }
       }
     } else if (stats != null) {
       opened = stats.tasksCreated;
@@ -155,7 +162,7 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
         technicians: roles((r) => r.isTechnicianLevel),
         openTasks: opened,
         closedTasks: closed,
-        amcs: amcCompanies
+        amcs: activeAmcs
             .where((c) => existed(_createdAt(c.raw) ?? c.startDate))
             .length,
         equipment: (equipment ?? const <Equipment>[])

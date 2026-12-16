@@ -1,5 +1,5 @@
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -16,6 +16,7 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../amcs/data/amc_provider.dart';
+import '../../../amcs/domain/models/amc_contract.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../notifications/data/notifications_provider.dart';
 import '../../../tasks/data/task_provider.dart';
@@ -625,8 +626,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final role = ref.watch(currentUserRoleProvider);
     if (!Permissions.canViewOrgOverview(role)) return _buildMyTasksSummaryBar();
     final users = _userStats?.total ?? _users?.length;
+    final companies = ref.watch(companiesProvider).valueOrNull;
     final amcs =
-        ref.watch(companiesProvider).valueOrNull?.length;
+        companies == null ? null : activeAmcCompanies(companies).length;
     final tasks = _counts?.total;
 
     return _summaryCard([
@@ -656,8 +658,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ]);
   }
 
-  /// `getAllTasksCount` is already scoped to the caller's own tickets (service
-  /// engineers) or their companies' tickets (client roles).
+  /// Counts derived from the caller's scoped task list (matching My Tasks).
   Widget _buildMyTasksSummaryBar() {
     final counts = _counts;
     final role = ref.watch(currentUserRoleProvider);
@@ -907,8 +908,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!role.isTechnicianLevel && !role.isClientSide) {
       return const SizedBox.shrink();
     }
-    // `getAllTasksCount` is already scoped to the technician's own tickets or
-    // the client's companies.
     final openCount = !kIsWeb && role == UserRole.technician
         ? (_technicianOpenCount() ?? 0)
         : !kIsWeb && role == UserRole.client
@@ -1291,7 +1290,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildKpiGrid() {
     final openTasks = _counts?.of(TaskStatus.open) ?? 0;
-    final closedTasks = _counts?.done ?? 0;
+    final closedTasks = _counts?.of(TaskStatus.closed) ?? 0;
 
     final openTrend = ref.watch(trendProvider(TrendMetric.openTasks));
     final closedTrend = ref.watch(trendProvider(TrendMetric.closedTasks));

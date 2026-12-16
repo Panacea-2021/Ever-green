@@ -316,7 +316,7 @@ List<TaskMenuItem> taskMenuFor(UserRole role) {
     if (isManagerial) TaskMenuItem.assign,
     if (isManagerial) TaskMenuItem.status,
     if (isManagerial) TaskMenuItem.edit,
-    if (isManagerial) TaskMenuItem.delete,
+    if (role == UserRole.superAdmin) TaskMenuItem.delete,
   ];
 }
 
@@ -336,6 +336,10 @@ List<TaskButton> taskDetailButtonsFor(TaskItem t, User? user) {
 /// The backend only deletes tickets that are still open (raised or
 /// assigned, work not started).
 bool canDeleteTask(TaskItem t) => t.serviceStatus == ServiceStatus.open;
+
+/// Only Super Admin may delete open tasks (EG Manager cannot delete anything).
+bool canRoleDeleteTask(TaskItem t, UserRole role) =>
+    role == UserRole.superAdmin && canDeleteTask(t);
 
 /// Just the actions of [taskDetailButtonsFor].
 List<TaskAction> taskDetailActionsFor(TaskItem t, User? user) =>
@@ -1351,6 +1355,108 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Opens a full-size swipeable/zoomable viewer for attached task images.
+void showTaskImageViewer(
+  BuildContext context,
+  List<String> images, {
+  int initial = 0,
+}) {
+  final valid = images.map((u) => u.trim()).where((u) => u.isNotEmpty).toList();
+  if (valid.isEmpty) return;
+  showDialog<void>(
+    context: context,
+    barrierColor: Colors.black87,
+    builder: (_) => _TaskImageViewer(images: valid, initial: initial),
+  );
+}
+
+class _TaskImageViewer extends StatefulWidget {
+  final List<String> images;
+  final int initial;
+
+  const _TaskImageViewer({required this.images, this.initial = 0});
+
+  @override
+  State<_TaskImageViewer> createState() => _TaskImageViewerState();
+}
+
+class _TaskImageViewerState extends State<_TaskImageViewer> {
+  late final PageController _page;
+  late int _index;
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.initial.clamp(0, widget.images.length - 1);
+    _page = PageController(initialPage: _index);
+  }
+
+  @override
+  void dispose() {
+    _page.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: kIsWeb ? 48 : 12,
+        vertical: kIsWeb ? 32 : 16,
+      ),
+      child: SizedBox(
+        width: kIsWeb ? 860 : size.width,
+        height: kIsWeb ? size.height * 0.82 : size.height * 0.88,
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Text(
+                  '${_index + 1} of ${widget.images.length}',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close, color: Colors.white),
+                  tooltip: 'Close',
+                ),
+              ],
+            ),
+            Expanded(
+              child: PageView.builder(
+                controller: _page,
+                itemCount: widget.images.length,
+                onPageChanged: (i) => setState(() => _index = i),
+                itemBuilder: (context, index) => InteractiveViewer(
+                  child: Center(
+                    child: Image.network(
+                      mediaUrl(widget.images[index]),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.white70,
+                        size: 48,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

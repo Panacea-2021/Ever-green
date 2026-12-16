@@ -1,8 +1,7 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../domain/models/task_item.dart';
-import 'task_workflow.dart' show taskImage;
+import 'task_workflow.dart' show showTaskImageViewer, taskImage;
 
 /// Task Board card from the new design: large image, title,
 /// location / status row, Equipment / Company / Ticket ID rows, Created At, and
@@ -58,7 +57,7 @@ class TaskBoardCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _image(t),
+                _image(context, t),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -113,6 +112,46 @@ class TaskBoardCard extends StatelessWidget {
                           if (t.isIndividual) _pill('Individual', dot: false),
                           _pill(t.lifecycleLabel),
                           _priorityPill(t.priority),
+                          if (t.hasTechnicianScreenshots)
+                            GestureDetector(
+                              key: ValueKey('board-card-screenshot-pill-${t.id}'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => showTaskImageViewer(
+                                context,
+                                t.technicianScreenshots,
+                              ),
+                              child: Container(
+                                height: 25,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEAF3FB),
+                                  borderRadius: BorderRadius.circular(48),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.screenshot_monitor_outlined,
+                                      size: 13,
+                                      color: Color(0xFF1565C0),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      t.technicianScreenshots.length == 1
+                                          ? 'Screenshot'
+                                          : 'Screenshots (${t.technicianScreenshots.length})',
+                                      style: const TextStyle(
+                                        fontFamily: 'Montserrat',
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF1565C0),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 10),
@@ -198,7 +237,7 @@ class TaskBoardCard extends StatelessWidget {
     );
   }
 
-  Widget _image(TaskItem t) {
+  Widget _image(BuildContext context, TaskItem t) {
     final fallback = Image.asset(
       _fallbackImage,
       width: 108,
@@ -209,15 +248,67 @@ class TaskBoardCard extends StatelessWidget {
         child: Icon(Icons.build, size: 40, color: Colors.grey.shade400),
       ),
     );
+    final allMedia = t.allMediaImages;
     final url = t.imageUrl;
     final isPhoto = url.startsWith('http://') || url.startsWith('https://');
-    return ClipRRect(
+    final displayUrl = isPhoto
+        ? url
+        : (allMedia.isNotEmpty ? allMedia.first : url);
+    final showPhoto =
+        displayUrl.startsWith('http://') || displayUrl.startsWith('https://');
+    final thumb = ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: SizedBox(
         width: 108,
         height: 135,
-        child: isPhoto ? taskImage(url, fallback: fallback) : fallback,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            showPhoto ? taskImage(displayUrl, fallback: fallback) : fallback,
+            if (allMedia.isNotEmpty)
+              Positioned(
+                right: 6,
+                bottom: 6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.photo_library_outlined,
+                        size: 11,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '${allMedia.length}',
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
+    );
+    if (allMedia.isEmpty) return thumb;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showTaskImageViewer(context, allMedia),
+      child: thumb,
     );
   }
 

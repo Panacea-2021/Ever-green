@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/permissions.dart';
 import '../../../core/data/evergreen_repository.dart';
+import '../../../core/models/backend_models.dart' show Company;
 import '../../../core/router/routes.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
@@ -18,6 +19,26 @@ bool _canQueryUsers(UserRole role) =>
 
 bool canDeleteUsers(UserRole role) => role == UserRole.superAdmin;
 
+/// Roles an actor is allowed to assign when creating or editing a user.
+/// - Only Super Admin may create another Super Admin (on Web).
+/// - EG Manager cannot create or promote users to EG Manager or Super Admin.
+/// - Company Manager (client admin) may only create Company POCs.
+List<UserRole> creatableUserRolesFor(
+  UserRole actor, {
+  bool allowSuperAdmin = false,
+}) =>
+    UserRole.values.where((r) {
+      if (r == UserRole.superAdmin && !(allowSuperAdmin && actor == UserRole.superAdmin)) {
+        return false;
+      }
+      if (actor == UserRole.manager &&
+          (r == UserRole.manager || r == UserRole.superAdmin)) {
+        return false;
+      }
+      if (actor == UserRole.clientAdmin) return r == UserRole.client;
+      return true;
+    }).toList();
+
 /// Users visible to the signed-in admin (backend-scoped for client admins).
 /// Empty for roles the backend refuses.
 final usersListProvider = FutureProvider.autoDispose<List<User>>((ref) {
@@ -29,6 +50,60 @@ final usersListProvider = FutureProvider.autoDispose<List<User>>((ref) {
   final accessLevel = role == UserRole.clientAdmin ? 'client' : null;
   return ref.watch(evergreenRepositoryProvider).getUsers(accessLevel: accessLevel);
 });
+
+/// Returns the existing Company Manager's display name for [company] if one is
+/// already assigned (excluding [excludeUserId] when editing that user), or null
+/// when the company has no Company Manager.
+String? existingCompanyManagerName({
+  required Company company,
+  required List<User> users,
+  bool usersLoaded = true,
+  String? excludeUserId,
+}) {
+  for (final u in users) {
+    if (u.role != UserRole.clientAdmin) continue;
+    if (excludeUserId != null && u.id == excludeUserId) continue;
+    if (u.companies.any((c) => c.id == company.id)) {
+      final name = u.name.trim();
+      if (name.isNotEmpty) return name;
+      final email = u.email.trim();
+      return email.isNotEmpty ? email : 'Assigned';
+    }
+  }
+  if (!usersLoaded &&
+      (company.managerCount > 0 ||
+          company.managerName.trim().isNotEmpty ||
+          company.poc != null)) {
+    final pocId = company.poc?.id.toString();
+    if (excludeUserId != null && pocId == excludeUserId) return null;
+    if (company.managerName.trim().isNotEmpty) return company.managerName.trim();
+    if (company.poc != null && company.poc!.name.trim().isNotEmpty) {
+      return company.poc!.name.trim();
+    }
+    return 'Assigned';
+  }
+  return null;
+}
+
+/// Maps `companyId -> existing Company Manager name` across [companies].
+Map<int, String> existingCompanyManagersByCompany({
+  required List<Company> companies,
+  required List<User> users,
+  bool usersLoaded = true,
+  String? excludeUserId,
+}) {
+  final map = <int, String>{};
+  for (final c in companies) {
+    final name = existingCompanyManagerName(
+      company: c,
+      users: users,
+      usersLoaded: usersLoaded,
+      excludeUserId: excludeUserId,
+    );
+    if (name != null) map[c.id] = name;
+  }
+  return map;
+}
 
 /// A managed application user (distinct from the logged-in auth [User]).
 class AppUser {

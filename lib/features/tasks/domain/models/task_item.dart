@@ -326,7 +326,8 @@ class TaskItem {
       rating: t.rating,
       feedback: t.feedback,
       attachments: images,
-      screenshotUrls: t.outImages,
+      screenshotUrls:
+          t.outImages.map(mediaUrl).where((u) => u.isNotEmpty).toList(),
       imageUrl: images.isNotEmpty
           ? images.first
           : equipmentImage.isNotEmpty
@@ -426,6 +427,49 @@ class TaskItem {
   String get description => source?.description ?? '';
   String? get escalationReason => source?.escalationReason;
   String? get rejectionReason => source?.rejectionReason;
+
+  /// Non-empty image URLs uploaded when the task was created/updated
+  /// (excludes fallback equipment/asset images).
+  List<String> get attachedImages => attachments
+      .map((u) => u.trim())
+      .where((u) => u.isNotEmpty)
+      .toList();
+
+  bool get hasAttachedImages => attachedImages.isNotEmpty;
+
+  /// Normalized, deduplicated technician screenshot URLs (`out_images` and any
+  /// hold-reason images added while servicing the task).
+  List<String> get technicianScreenshots {
+    final seen = <String>{};
+    final result = <String>[];
+    void addNormalized(String? raw) {
+      final url = mediaUrl(raw);
+      if (url.isNotEmpty && seen.add(url)) {
+        result.add(url);
+      }
+    }
+
+    for (final u in screenshotUrls) {
+      addNormalized(u);
+    }
+    for (final h in source?.holdReasons ?? const <backend.HoldReason>[]) {
+      addNormalized(h.image);
+    }
+    return result;
+  }
+
+  bool get hasTechnicianScreenshots => technicianScreenshots.isNotEmpty;
+
+  /// All task images (creation attachments followed by technician screenshots),
+  /// deduplicated for card thumbnails and viewers.
+  List<String> get allMediaImages {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final url in [...attachedImages, ...technicianScreenshots]) {
+      if (seen.add(url)) result.add(url);
+    }
+    return result;
+  }
 
   /// Work done, awaiting confirmation (backend `completed`).
   bool get isCompleted => serviceStatus == ServiceStatus.completed;
@@ -631,6 +675,7 @@ class TaskItem {
     int? rating,
     String? feedback,
     List<String>? attachments,
+    List<String>? screenshotUrls,
     String? imageUrl,
     String? resolutionNotes,
     DateTime? startedAt,
@@ -673,6 +718,7 @@ class TaskItem {
       rating: rating ?? this.rating,
       feedback: feedback ?? this.feedback,
       attachments: attachments ?? this.attachments,
+      screenshotUrls: screenshotUrls ?? this.screenshotUrls,
       imageUrl: imageUrl ?? this.imageUrl,
       resolutionNotes: clearResolutionNotes
           ? null
@@ -713,6 +759,7 @@ class TaskItem {
         'rating': rating,
         'feedback': feedback,
         'attachments': attachments,
+        'screenshotUrls': screenshotUrls,
         'imageUrl': imageUrl,
         'resolutionNotes': resolutionNotes,
         'startedAt': startedAt?.toIso8601String(),
@@ -753,6 +800,8 @@ class TaskItem {
       feedback: json['feedback'] as String?,
       attachments:
           (json['attachments'] as List<dynamic>?)?.cast<String>() ?? const [],
+      screenshotUrls:
+          (json['screenshotUrls'] as List<dynamic>?)?.cast<String>() ?? const [],
       imageUrl: json['imageUrl'] as String? ?? 'assets/images/login_bg.png',
       resolutionNotes: json['resolutionNotes'] as String?,
       startedAt: date('startedAt'),

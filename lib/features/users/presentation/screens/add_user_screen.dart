@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,17 +11,21 @@ import '../../../../core/data/evergreen_repository.dart' as repo;
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/errors/failures.dart';
+import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../../features/users/data/user_provider.dart';
 import '../../data/users_repository.dart';
 
 class AddUserScreen extends ConsumerStatefulWidget {
-  const AddUserScreen({super.key});
+  const AddUserScreen({super.key, @visibleForTesting this.isWebOverride});
+
+  /// Test-only override to exercise the Web layout and Web-only rules on VM.
+  final bool? isWebOverride;
 
   @override
   ConsumerState<AddUserScreen> createState() => _AddUserScreenState();
@@ -54,8 +60,18 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   static const Color _green = Color(0xFF106220);
 
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
+
+  Timer? _pollTimer;
+
+  void _cancelPollTimer() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
   @override
   void dispose() {
+    _cancelPollTimer();
     _nameController.dispose();
     _mobileController.dispose();
     _emailController.dispose();
@@ -92,6 +108,36 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         );
       }
     });
+  }
+
+  bool _isSingleManagerActor(UserRole actor) =>
+      actor == UserRole.superAdmin || actor == UserRole.manager;
+
+  String _companyManagerConflictMessage(String managerName) =>
+      'This company already has a Company Manager ($managerName). Only one Company Manager is allowed per company.';
+
+  String? _existingManagerForCompany(Company company) {
+    final usersAsync = ref.read(usersListProvider);
+    return existingCompanyManagerName(
+      company: company,
+      users: usersAsync.valueOrNull ?? const <User>[],
+      usersLoaded: usersAsync.hasValue,
+    );
+  }
+
+  String? _existingManagerForCompanyId(int companyId) {
+    final companies =
+        ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    Company? target;
+    for (final c in companies) {
+      if (c.id == companyId) {
+        target = c;
+        break;
+      }
+    }
+    return _existingManagerForCompany(
+      target ?? Company(id: companyId, name: _companyController.text.trim()),
+    );
   }
 
   /// Keeps both the display name and the backend company id in the form state
@@ -167,7 +213,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               GestureDetector(
-                onTap: kIsWeb ? _toggleAccessTypePicker : null,
+                onTap: _isWeb ? _toggleAccessTypePicker : null,
                 behavior: HitTestBehavior.opaque,
                 child: AbsorbPointer(
                   child: TextFormField(
@@ -208,39 +254,42 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                   ),
                 ),
               ),
-              if (kIsWeb && _accessTypePickerOpen) ...[
+              if (_isWeb && _accessTypePickerOpen) ...[
                 const Divider(height: 1, color: Color(0xFFE6EDE7)),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 240),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    itemCount: options.length,
-                    itemBuilder: (context, index) {
-                      final role = options[index];
-                      final isSelected = role == _selectedRole;
-                      return ListTile(
-                        dense: true,
-                        selected: isSelected,
-                        selectedTileColor: _green.withValues(alpha: 0.06),
-                        title: Text(
-                          role.label,
-                          style: const TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemCount: options.length,
+                      itemBuilder: (context, index) {
+                        final role = options[index];
+                        final isSelected = role == _selectedRole;
+                        return ListTile(
+                          dense: true,
+                          selected: isSelected,
+                          selectedTileColor: _green.withValues(alpha: 0.06),
+                          title: Text(
+                            role.label,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
-                        trailing: isSelected
-                            ? const Icon(
-                                Icons.check_circle,
-                                color: _green,
-                                size: 18,
-                              )
-                            : null,
-                        onTap: () => _selectAccessType(role),
-                      );
-                    },
+                          trailing: isSelected
+                              ? const Icon(
+                                  Icons.check_circle,
+                                  color: _green,
+                                  size: 18,
+                                )
+                              : null,
+                          onTap: () => _selectAccessType(role),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -251,17 +300,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     );
   }
 
-  /// Only a super admin may create another super admin; client admins only
-  /// manage their own company's client users.
-  List<UserRole> _creatableRoles(UserRole actor) => UserRole.values.where((r) {
-        if (r == UserRole.superAdmin) return false;
-        // EG Manager must not be able to assign/create another EG Manager.
-        if (actor == UserRole.manager && r == UserRole.manager) {
-          return false;
-        }
-        if (actor == UserRole.clientAdmin) return r == UserRole.client;
-        return true;
-      }).toList();
+  /// Only a super admin may create another super admin; EG Manager cannot
+  /// create another EG Manager; client admins only manage their company's POCs.
+  List<UserRole> _creatableRoles(UserRole actor) => creatableUserRolesFor(actor);
 
   /// Company Manager (client admin) may only create POCs for their own company.
   bool get _isClientAdminActor =>
@@ -363,12 +404,36 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       (_selectedRole?.isTechnicianLevel ?? false);
 
   Future<void> _handleSave() async {
-    if (_isSaving || !(_formKey.currentState?.validate() ?? false)) return;
+    if (_isSaving) return;
+    final actor = ref.read(currentUserRoleProvider);
     final role = _selectedRole ?? UserRole.client;
-    if (role == UserRole.superAdmin) {
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      if (_isWeb &&
+          role == UserRole.clientAdmin &&
+          _isSingleManagerActor(actor) &&
+          _selectedCompanyId != null) {
+        final existingManager = _existingManagerForCompanyId(_selectedCompanyId!);
+        if (existingManager != null) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(_companyManagerConflictMessage(existingManager)),
+                backgroundColor: AppColors.error,
+              ),
+            );
+        }
+      }
+      return;
+    }
+    if (role == UserRole.superAdmin || !_creatableRoles(actor).contains(role)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Super Admin cannot be created from this form.'),
+        SnackBar(
+          content: Text(
+            role == UserRole.superAdmin
+                ? 'Super Admin cannot be created from this form.'
+                : 'You are not allowed to create a ${role.label} user.',
+          ),
           backgroundColor: AppColors.error,
         ),
       );
@@ -385,106 +450,177 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       return;
     }
 
-    final actor = ref.read(currentUserRoleProvider);
-    final isClientAdminPocCreate =
-        actor == UserRole.clientAdmin && role == UserRole.client;
-
-    setState(() => _isSaving = true);
-
-    var resolved = false;
-    void resolvePocSuccess() {
-      if (resolved || !mounted) return;
-      resolved = true;
-      ref.invalidate(usersListProvider);
-      setState(() => _isSaving = false);
-      context.pop('poc_created');
-    }
-
-    // For Company Manager POC creation, confirm success by observing the created
-    // user in the list (backend may create successfully but respond slowly).
-    Future<void> pollForCreatedPoc() async {
-      final email = _emailController.text.trim().toLowerCase();
-      for (var i = 0; i < 20; i++) {
-        await Future.delayed(const Duration(seconds: 4));
-        if (resolved || !mounted) return;
+    if (_isWeb &&
+        role == UserRole.clientAdmin &&
+        _isSingleManagerActor(actor) &&
+        _selectedCompanyId != null) {
+      final usersAsync = ref.read(usersListProvider);
+      var users = usersAsync.valueOrNull ?? const <User>[];
+      var usersLoaded = usersAsync.hasValue;
+      if (!usersLoaded) {
         try {
-          ref.invalidate(usersListProvider);
-          final users = await ref.read(usersListProvider.future);
-          final found = users.any((u) => u.email.trim().toLowerCase() == email);
-          if (found) {
-            resolvePocSuccess();
-            return;
-          }
+          users = await ref.read(usersListProvider.future);
+          usersLoaded = true;
         } catch (_) {}
+      }
+      if (!mounted) return;
+      final companies =
+          ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+      Company? selectedCompany;
+      for (final c in companies) {
+        if (c.id == _selectedCompanyId) {
+          selectedCompany = c;
+          break;
+        }
+      }
+      final existingManager = existingCompanyManagerName(
+        company: selectedCompany ??
+            Company(id: _selectedCompanyId!, name: _companyController.text.trim()),
+        users: users,
+        usersLoaded: usersLoaded,
+      );
+      if (existingManager != null) {
+        _formKey.currentState?.validate();
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(_companyManagerConflictMessage(existingManager)),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        return;
       }
     }
 
-    if (isClientAdminPocCreate) {
-      // Fire-and-forget poll; it only resolves when the user actually exists.
-      // ignore: unawaited_futures
-      pollForCreatedPoc();
+    final isClientAdminPocCreate =
+        actor == UserRole.clientAdmin && role == UserRole.client;
+    final submittedEmail = _emailController.text.trim().toLowerCase();
+    final cachedUsers = ref.read(usersListProvider).valueOrNull;
+    final existedBefore = cachedUsers != null &&
+        cachedUsers.any((u) => u.email.trim().toLowerCase() == submittedEmail);
+
+    _cancelPollTimer();
+    setState(() => _isSaving = true);
+
+    var resolved = false;
+
+    String successMessageFor(String resultCode) {
+      if (resultCode == 'poc_created') return 'POC created successfully.';
+      if (resultCode == 'email_failed') {
+        return 'User created successfully! The login email could not be sent.';
+      }
+      return 'User created successfully!';
     }
 
-    final result = await ref.read(usersRepositoryProvider).createUser(
-          name: _nameController.text.trim(),
-          phone: _mobileController.text.trim(),
-          email: _emailController.text.trim(),
-          password: _passwordController.text,
-          role: role,
-          companyIds: _needsCompany && _selectedCompanyId != null
-              ? [_selectedCompanyId!]
-              : const [],
-          sendCredentials: _sendCredentials,
-          designation: null,
-        );
-    if (resolved) return; // Poll already confirmed success.
-    if (!mounted) return;
-    setState(() => _isSaving = false);
+    void completeCreateSuccess(String resultCode) {
+      if (resolved || !mounted) return;
+      resolved = true;
+      _cancelPollTimer();
+      ref.invalidate(usersListProvider);
+      if (role.isTechnicianLevel) ref.invalidate(repo.techniciansProvider);
+      setState(() => _isSaving = false);
 
-    await result.fold(
-      (failure) async {
-        // A slow response can time out after the server already created the
-        // user; check the list so that still ends in a success message.
-        if (failure is TimeoutFailure) {
-          try {
-            ref.invalidate(usersListProvider);
-            final users = await ref.read(usersListProvider.future);
-            final createdEmail = _emailController.text.trim().toLowerCase();
-            final found = users.any((u) => u.email.trim().toLowerCase() == createdEmail);
-            if (found && context.mounted) {
-              if (role.isTechnicianLevel) ref.invalidate(repo.techniciansProvider);
-              context.pop(isClientAdminPocCreate ? 'poc_created' : 'created');
-              return;
-            }
-          } catch (_) {
-            // Fall through to show the real error.
-          }
+      final message = successMessageFor(resultCode);
+      if (kIsWeb) {
+        showWebSuccessToast(context, message);
+      }
+
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        if (router.canPop()) {
+          router.pop(resultCode);
+        } else {
+          router.go(Routes.usersList);
         }
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(failure.displayMessage),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      },
-      (message) async {
-        ref.invalidate(usersListProvider);
-        if (role.isTechnicianLevel) ref.invalidate(repo.techniciansProvider);
-        final emailFailed = message.contains('could not be sent');
-        if (!context.mounted) return;
-        if (isClientAdminPocCreate) {
-          context.pop('poc_created');
-          return;
-        }
-        context.pop(emailFailed ? 'email_failed' : 'created');
-      },
-    );
+        return;
+      }
+
+      final navigator = Navigator.of(context);
+      if (navigator.canPop()) {
+        navigator.pop(resultCode);
+        return;
+      }
+
+      if (!kIsWeb) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(message),
+              backgroundColor: _green,
+            ),
+          );
+      }
+    }
+
+    final pollResultCode = isClientAdminPocCreate ? 'poc_created' : 'created';
+    try {
+      final resultCode = await runWithCreateConfirmationPoll<String>(
+        alreadyExisted: existedBefore,
+        canContinue: () => mounted && !resolved,
+        onTimerChanged: (t) => _pollTimer = t,
+        submit: () async {
+          final res = await ref.read(usersRepositoryProvider).createUser(
+                name: _nameController.text.trim(),
+                phone: _mobileController.text.trim(),
+                email: _emailController.text.trim(),
+                password: _passwordController.text,
+                role: role,
+                companyIds: _needsCompany && _selectedCompanyId != null
+                    ? [_selectedCompanyId!]
+                    : const [],
+                sendCredentials: _sendCredentials,
+                designation: null,
+              );
+          return res.fold(
+            (failure) => throw repo.FailureException(failure),
+            (message) {
+              if (isClientAdminPocCreate) return 'poc_created';
+              return message.contains('could not be sent')
+                  ? 'email_failed'
+                  : 'created';
+            },
+          );
+        },
+        checkCreated: () async {
+          ref.invalidate(usersListProvider);
+          final users = await ref.read(usersListProvider.future);
+          final found = users.any(
+            (u) => u.email.trim().toLowerCase() == submittedEmail,
+          );
+          return found ? pollResultCode : null;
+        },
+      );
+      completeCreateSuccess(resultCode);
+    } on repo.FailureException catch (e) {
+      resolved = true;
+      _cancelPollTimer();
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.failure.displayMessage),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } catch (e) {
+      resolved = true;
+      _cancelPollTimer();
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$e'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) return _buildWebScaffold();
+    if (_isWeb) return _buildWebScaffold();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF6F9F6),
@@ -563,6 +699,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final user = ref.watch(currentUserProvider);
     final companies =
         ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    if (_isWeb && _isSingleManagerActor(actorRole)) {
+      ref.watch(usersListProvider);
+    }
     if (actorRole == UserRole.clientAdmin) {
       _applyClientAdminDefaults(user: user, companies: companies);
     }
@@ -751,23 +890,26 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     },
                   ),
                   const SizedBox(height: 10),
-                  CheckboxListTile(
-                    key: const Key('sendCredentialsCheckbox'),
-                    value: _sendCredentials,
-                    onChanged: (v) =>
-                        setState(() => _sendCredentials = v ?? false),
-                    activeColor: _green,
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: const Text(
-                      'Send the user these login details by email',
-                      style: TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.black87,
+                  Material(
+                    type: MaterialType.transparency,
+                    child: CheckboxListTile(
+                      key: const Key('sendCredentialsCheckbox'),
+                      value: _sendCredentials,
+                      onChanged: (v) =>
+                          setState(() => _sendCredentials = v ?? false),
+                      activeColor: _green,
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text(
+                        'Send the user these login details by email',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.black87,
+                        ),
                       ),
                     ),
                   ),
@@ -1336,6 +1478,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final user = ref.watch(currentUserProvider);
     final companies =
         ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    if (_isWeb && _isSingleManagerActor(actorRole)) {
+      ref.watch(usersListProvider);
+    }
     if (actorRole == UserRole.clientAdmin) {
       _applyClientAdminDefaults(user: user, companies: companies);
     }
@@ -1533,7 +1678,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                           ],
                         ),
                         const SizedBox(height: 6),
-                        if (kIsWeb)
+                        if (_isWeb)
                           _buildTextField(
                             controller: _passwordController,
                             hintText: 'Password',
@@ -1554,16 +1699,19 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                 ],
               ),
               const SizedBox(height: 8),
-              CheckboxListTile(
-                key: const Key('sendCredentialsCheckbox'),
-                value: _sendCredentials,
-                onChanged: (v) => setState(() => _sendCredentials = v ?? false),
-                activeColor: _green,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: const Text(
-                  'Send the user these login details by email',
-                  style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  key: const Key('sendCredentialsCheckbox'),
+                  value: _sendCredentials,
+                  onChanged: (v) => setState(() => _sendCredentials = v ?? false),
+                  activeColor: _green,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'Send the user these login details by email',
+                    style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -1636,6 +1784,15 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final companiesAsync = ref.watch(repo.companiesProvider);
     final companies = [...companiesAsync.valueOrNull ?? const <Company>[]]
       ..sort((a, b) => a.displayName.compareTo(b.displayName));
+    final actorRole = ref.watch(currentUserRoleProvider);
+    final enforceSingleManager = _isWeb &&
+        _selectedRole == UserRole.clientAdmin &&
+        _isSingleManagerActor(actorRole);
+    // Warm up the users list while the form is open so clicking Create can
+    // validate existing Company Managers immediately.
+    if (enforceSingleManager) {
+      ref.watch(usersListProvider);
+    }
     final isTech = _selectedRole?.isTechnicianLevel == true;
 
     return Column(
@@ -1656,10 +1813,10 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               GestureDetector(
-                onTap: (kIsWeb && !_amcPickerOpen) ? _toggleAmcPicker : null,
+                onTap: (_isWeb && !_amcPickerOpen) ? _toggleAmcPicker : null,
                 behavior: HitTestBehavior.opaque,
                 child: AbsorbPointer(
-                  absorbing: !kIsWeb || !_amcPickerOpen,
+                  absorbing: !_isWeb || !_amcPickerOpen,
                   child: TextFormField(
                     controller: _amcPickerOpen
                         ? _amcSearchController
@@ -1668,9 +1825,22 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     onChanged: _amcPickerOpen
                         ? (v) => setState(() => _amcQuery = v)
                         : null,
-                    validator: (v) => _needsCompany && _selectedCompanyId == null
-                        ? 'Please select a company.'
-                        : null,
+                    validator: (v) {
+                      if (_needsCompany && _selectedCompanyId == null) {
+                        return 'Please select a company.';
+                      }
+                      if (enforceSingleManager && _selectedCompanyId != null) {
+                        final existingManager = _existingManagerForCompanyId(
+                          _selectedCompanyId!,
+                        );
+                        if (existingManager != null) {
+                          return _companyManagerConflictMessage(
+                            existingManager,
+                          );
+                        }
+                      }
+                      return null;
+                    },
                     style: const TextStyle(
                       fontFamily: 'Montserrat',
                       fontSize: 14,
@@ -1692,7 +1862,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                       prefixIcon: _amcPickerOpen
                           ? const Icon(Icons.search, color: _green, size: 20)
                           : null,
-                      suffixIcon: kIsWeb
+                      suffixIcon: _isWeb
                           ? (_amcPickerOpen
                               ? IconButton(
                                   tooltip: 'Close search',
@@ -1722,7 +1892,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                   ),
                 ),
               ),
-              if (kIsWeb && _amcPickerOpen) ...[
+              if (_isWeb && _amcPickerOpen) ...[
                 const Divider(height: 1, color: Color(0xFFE6EDE7)),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 300),
@@ -1751,50 +1921,53 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                           ),
                         );
                       }
-                      return ListView.builder(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          final c = filtered[index];
-                          final location = c.location ?? '';
-                          final isSelected = c.id == _selectedCompanyId;
-                          return ListTile(
-                            dense: true,
-                            selected: isSelected,
-                            selectedTileColor:
-                                _green.withValues(alpha: 0.06),
-                            title: Text(
-                              c.displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: 'Montserrat',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
+                      return Material(
+                        type: MaterialType.transparency,
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final c = filtered[index];
+                            final location = c.location ?? '';
+                            final isSelected = c.id == _selectedCompanyId;
+                            return ListTile(
+                              dense: true,
+                              selected: isSelected,
+                              selectedTileColor:
+                                  _green.withValues(alpha: 0.06),
+                              title: Text(
+                                c.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
-                            ),
-                            subtitle: location.isNotEmpty
-                                ? Text(
-                                    location,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontFamily: 'Montserrat',
-                                      fontSize: 12,
-                                    ),
-                                  )
-                                : null,
-                            trailing: isSelected
-                                ? const Icon(
-                                    Icons.check_circle,
-                                    color: _green,
-                                    size: 18,
-                                  )
-                                : null,
-                            onTap: () => _selectCompany(c),
-                          );
-                        },
+                              subtitle: location.isNotEmpty
+                                  ? Text(
+                                      location,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontFamily: 'Montserrat',
+                                        fontSize: 12,
+                                      ),
+                                    )
+                                  : null,
+                              trailing: isSelected
+                                  ? const Icon(
+                                      Icons.check_circle,
+                                      color: _green,
+                                      size: 18,
+                                    )
+                                  : null,
+                              onTap: () => _selectCompany(c),
+                            );
+                          },
+                        ),
                       );
                     },
                   ),

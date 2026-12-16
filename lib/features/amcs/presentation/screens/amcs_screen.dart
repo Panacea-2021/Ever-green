@@ -298,7 +298,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
 
   Future<void> _editCompany(Company company) async {
     await context.push<Object?>(
-      Routes.createAmc,
+      '${Routes.createAmc}?companyId=${company.id}',
       extra: <String, dynamic>{'companyId': company.id, 'company': company},
     );
   }

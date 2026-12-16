@@ -119,6 +119,10 @@ class TaskActionHandler {
               : '${t.title} moved to completed',
         );
       case TaskAction.delete:
+        if (ref.read(currentUserRoleProvider) != UserRole.superAdmin) {
+          _snack('Only Super Admin can delete tasks');
+          return;
+        }
         final reason = await askTaskDeleteReason(context, t);
         if (reason == null || !context.mounted) return;
         final deleted = await runTaskAction(
@@ -237,12 +241,29 @@ class TaskActionHandler {
     }
     if (bytes != null) return bytes;
     var events = const <TaskEvent>[];
+    var localScreenshots = <({String name, Uint8List bytes})>[];
     if (t.taskId > 0) {
       try {
         events = await ref.read(taskTimelineProvider(t.taskId).future);
       } catch (_) {}
     }
-    return ServiceReportService.build(t, events: events);
+    final staged = ref.read(pendingScreenshotsProvider)[t.id] ?? const [];
+    for (final file in staged) {
+      try {
+        final fileBytes = await file.readAsBytes();
+        if (fileBytes.isNotEmpty) {
+          localScreenshots.add((
+            name: file.name.isEmpty ? 'screenshot.png' : file.name,
+            bytes: fileBytes,
+          ));
+        }
+      } catch (_) {}
+    }
+    return ServiceReportService.build(
+      t,
+      events: events,
+      localScreenshots: localScreenshots,
+    );
   }
 
   /// Admins get the backend-generated report; everyone else (and admins when
@@ -1212,7 +1233,7 @@ class TaskActionHandler {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '${t.attachments.length + pending.length} '
+                      '${t.technicianScreenshots.length + pending.length} '
                       'screenshot(s) attached',
                       style: TextStyle(
                         fontFamily: 'Montserrat',
@@ -1307,7 +1328,7 @@ class TaskActionHandler {
       backgroundColor: Colors.white,
       shape: _sheetShape,
       builder: (_) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
+        builder: (ctx, setSheet) => SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(20, 20, 20, _inset(ctx) + 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1321,6 +1342,11 @@ class TaskActionHandler {
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              if (t.hasTechnicianScreenshots ||
+                  (t.resolutionNotes?.trim().isNotEmpty ?? false)) ...[
+                const SizedBox(height: 12),
+                _TechnicianWorkPreview(task: t),
+              ],
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -1424,37 +1450,47 @@ class TaskActionHandler {
             ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Confirm that the work on "${t.title}" (Ticket ${t.ticketNo}) '
-              'has been completed satisfactorily?\n\n'
-              'This will close the task and notify all parties.',
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 13.5,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: noteController,
-              minLines: 2,
-              maxLines: 4,
-              maxLength: 300,
-              textCapitalization: TextCapitalization.sentences,
-              style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-              decoration: InputDecoration(
-                labelText: 'Confirmation note (optional)',
-                hintText: 'Any remarks about the completed work...',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Confirm that the work on "${t.title}" (Ticket ${t.ticketNo}) '
+                  'has been completed satisfactorily?\n\n'
+                  'This will close the task and notify all parties.',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13.5,
+                    height: 1.5,
+                  ),
                 ),
-              ),
+                if (t.hasTechnicianScreenshots ||
+                    (t.resolutionNotes?.trim().isNotEmpty ?? false)) ...[
+                  const SizedBox(height: 14),
+                  _TechnicianWorkPreview(task: t),
+                ],
+                const SizedBox(height: 16),
+                TextField(
+                  controller: noteController,
+                  minLines: 2,
+                  maxLines: 4,
+                  maxLength: 300,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                  decoration: InputDecoration(
+                    labelText: 'Confirmation note (optional)',
+                    hintText: 'Any remarks about the completed work...',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
         actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
         actions: [
@@ -1740,6 +1776,105 @@ class _WebReportDialog extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Shows the technician's completion notes and uploaded screenshots inside
+/// confirmation/rating dialogs so `client_admin` / POC can review them.
+class _TechnicianWorkPreview extends StatelessWidget {
+  const _TechnicianWorkPreview({required this.task});
+
+  final TaskItem task;
+
+  @override
+  Widget build(BuildContext context) {
+    final notes = task.resolutionNotes?.trim() ?? '';
+    final screenshots = task.technicianScreenshots;
+    if (notes.isEmpty && screenshots.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF6F9F6),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE0E8E1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (notes.isNotEmpty) ...[
+            const Text(
+              'Work Done',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF4B5A50),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              notes,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 13,
+                color: Color(0xFF14201A),
+              ),
+            ),
+          ],
+          if (notes.isNotEmpty && screenshots.isNotEmpty)
+            const SizedBox(height: 10),
+          if (screenshots.isNotEmpty) ...[
+            Text(
+              screenshots.length == 1
+                  ? 'Technician Screenshot'
+                  : 'Technician Screenshots (${screenshots.length})',
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF4B5A50),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var i = 0; i < screenshots.length; i++)
+                  InkWell(
+                    key: ValueKey('confirm-screenshot-${task.id}-$i'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => showTaskImageViewer(
+                      context,
+                      screenshots,
+                      initial: i,
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        width: 68,
+                        height: 68,
+                        color: const Color(0xFFE4ECE5),
+                        child: Image.network(
+                          screenshots[i],
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Icon(
+                            Icons.broken_image_outlined,
+                            color: Color(0xFF8A988E),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }

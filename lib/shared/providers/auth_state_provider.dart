@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/data/evergreen_repository.dart';
+import '../../core/push/notification_permission.dart';
 import '../../core/push/push_service.dart';
 import '../../core/storage/token_storage.dart';
 import '../../features/admin/data/admin_provider.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/auth/data/repositories/auth_repository_impl.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
+import '../../features/notifications/data/notifications_provider.dart';
+import '../../shared/widgets/notification_popup_host.dart';
 
 /// Tracks whether the app has finished checking persisted session on startup.
 enum AuthStatus { unknown, authenticated, unauthenticated }
@@ -89,6 +92,7 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
           isLoading: false,
           user: cachedUser,
         );
+        unawaited(_registerPushIfEnabled());
       }
       // Refresh the user from the backend (validates the token).
       final result = await repo.getCurrentUser();
@@ -115,6 +119,7 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
             isLoading: false,
             user: User.fromJson(cached),
           );
+          unawaited(_registerPushIfEnabled());
           return;
         } catch (_) {}
       }
@@ -137,6 +142,8 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
     _ref.invalidate(equipmentsProvider);
     _ref.invalidate(techniciansProvider);
     _ref.invalidate(taskCountsProvider);
+    _ref.invalidate(notificationsControllerProvider);
+    _ref.invalidate(unreadNotificationsCountProvider);
     _ref.invalidate(myPermissionsProvider); // Clear permission cache
   }
 
@@ -160,12 +167,13 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
   Future<void> _registerPushIfEnabled() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final webKey = state.user?.id.trim();
-      final enabled = kIsWeb
-          ? webKey != null &&
-              webKey.isNotEmpty &&
-              prefs.getBool('push_notifications_enabled_web_$webKey') == true
-          : prefs.getBool('push_notifications_enabled') == true;
+      final key = pushPrefKeyForUser(state.user);
+      var enabled = key != null && prefs.getBool(key) == true;
+      if (kIsWeb && enabled && browserNotificationPermission() != 'granted') {
+        enabled = false;
+        await prefs.setBool(key, false);
+      }
+      _ref.read(pushNotificationsEnabledProvider.notifier).state = enabled;
       if (!enabled) return;
       await _ref.read(pushServiceProvider).registerForUser();
     } catch (_) {
@@ -175,6 +183,8 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
 
   void setUnauthenticated([String? errorMessage]) {
     _clearSessionScopedCaches();
+    _ref.read(pushNotificationsEnabledProvider.notifier).state = false;
+    dismissNotificationPopup();
     state = AuthState(
       status: AuthStatus.unauthenticated,
       isLoading: false,
@@ -189,6 +199,8 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
 
   void logout() {
     _clearSessionScopedCaches();
+    _ref.read(pushNotificationsEnabledProvider.notifier).state = false;
+    dismissNotificationPopup();
     state = const AuthState(status: AuthStatus.unauthenticated);
   }
 

@@ -106,8 +106,12 @@ class TaskDetailsScreen extends ConsumerWidget {
         equipment?.location ??
         '';
     final stat = status ?? task?.lifecycleLabel ?? 'Not Started';
-    final img =
-        imageUrl ?? (taskImg.startsWith('http') ? taskImg : _defaultImage);
+    final img = imageUrl ??
+        (taskImg.startsWith('http')
+            ? taskImg
+            : (task != null && task.technicianScreenshots.isNotEmpty
+                ? task.technicianScreenshots.first
+                : _defaultImage));
     final company = companyName ?? task?.companyName ?? '';
     final companyContact = task?.source?.company?.poc;
     final hasCompany = task?.source?.company != null;
@@ -213,7 +217,15 @@ class TaskDetailsScreen extends ConsumerWidget {
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildHeroHeader(context, img),
+        _buildHeroHeader(
+          context,
+          img,
+          viewerImages: task != null && task.allMediaImages.isNotEmpty
+              ? task.allMediaImages
+              : (img.startsWith('http://') || img.startsWith('https://')
+                  ? [img]
+                  : const []),
+        ),
         if (task != null) _buildImagesRow(context, task),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -249,6 +261,10 @@ class TaskDetailsScreen extends ConsumerWidget {
               ),
               const SizedBox(width: 12),
               _buildStatusBadge(stat),
+              if (task?.rating != null && task!.rating! > 0) ...[
+                const SizedBox(width: 8),
+                _buildHeaderRatingBadge(task.rating!),
+              ],
             ],
           ),
         ),
@@ -280,9 +296,14 @@ class TaskDetailsScreen extends ConsumerWidget {
           task?.source?.equipment?.serviceType?.name,
           equipmentImageUrl: task?.source?.equipment?.imageUrl,
           priority: task?.priority.label,
+          workDone: task?.resolutionNotes,
           rating: task?.rating,
           feedback: task?.feedback,
         ),
+        if (task?.rating != null && task!.rating! > 0) ...[
+          const SizedBox(height: kIsWeb ? 14 : 20),
+          _buildClientRatingCard(task.rating!, task.feedback),
+        ],
         if (task != null && actions.isNotEmpty) ...[
           const SizedBox(height: kIsWeb ? 14 : 20),
           _buildActionsCard(context, ref, task, actions),
@@ -303,34 +324,6 @@ class TaskDetailsScreen extends ConsumerWidget {
     // single "Task Details" heading (the frame's) with the Edit button on the
     // right, instead of a duplicate heading inside the page.
     if (kIsWeb && canEdit && task != null) {
-      void editTask() {
-        if (task.isIndividual) {
-          showEditTaskSheet(context, task);
-          return;
-        }
-        context.push(
-          '${Routes.addTask}/edit?taskId=$taskId',
-          extra: {
-            'isEdit': true,
-            'companyName': company,
-            'editTask': {
-              'taskId': taskId,
-              'taskTitle': title,
-              'location': loc,
-              'status': stat,
-              'companyName': company,
-              'clientName': client,
-              'mobile': mob,
-              'technician': tech,
-              'technicianMobile': techMob,
-              'createdOn': created,
-              'serialNumber': sNo,
-              'description': desc,
-            },
-          },
-        );
-      }
-
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
         if (ModalRoute.of(context)?.isCurrent != true) return;
@@ -339,7 +332,21 @@ class TaskDetailsScreen extends ConsumerWidget {
             label: 'Edit',
             icon: Icons.edit,
             isPrimary: true,
-            onPressed: editTask,
+            onPressed: () => _openEditTask(
+              context,
+              task,
+              title: title,
+              loc: loc,
+              stat: stat,
+              company: company,
+              client: client,
+              mob: mob,
+              tech: tech,
+              techMob: techMob,
+              created: created,
+              sNo: sNo,
+              desc: desc,
+            ),
           ),
         ]);
       });
@@ -367,14 +374,18 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildHeroHeader(BuildContext context, String img) {
+  Widget _buildHeroHeader(
+    BuildContext context,
+    String img, {
+    List<String> viewerImages = const [],
+  }) {
     final fallback = Container(
       color: const Color(0xFF87CEEB),
       child: const Center(
         child: Icon(Icons.build, size: 80, color: Colors.white54),
       ),
     );
-    return SizedBox(
+    final hero = SizedBox(
       height: kIsWeb ? 200 : 220,
       child: Stack(
         children: [
@@ -403,6 +414,41 @@ class TaskDetailsScreen extends ConsumerWidget {
               ),
             ),
           ),
+
+          if (viewerImages.isNotEmpty)
+            Positioned(
+              right: 12,
+              bottom: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.photo_library_outlined,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      viewerImages.length == 1
+                          ? 'View Image'
+                          : 'View ${viewerImages.length} Images',
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           if (!kIsWeb)
             SafeArea(
@@ -446,31 +492,25 @@ class TaskDetailsScreen extends ConsumerWidget {
         ],
       ),
     );
+    if (viewerImages.isEmpty) return hero;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showTaskImageViewer(context, viewerImages),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: hero,
+      ),
+    );
   }
 
   Widget _buildImagesRow(BuildContext context, TaskItem task) {
-    final mainImage = task.imageUrl;
-    final hasMainImage = mainImage.isNotEmpty &&
-        (mainImage.startsWith('http://') ||
-            mainImage.startsWith('https://') ||
-            mainImage.startsWith('uploads/'));
-    final all = task.attachments.where((u) => u.isNotEmpty).toList();
-    // Original task image(s) uploaded when task was created.
-    final originalImages = hasMainImage ? <String>[mainImage] : <String>[];
-    // Prefer explicit screenshot/out_images from backend; fallback to attachments
-    // excluding the original main image (merged upload path).
-    final explicitScreens = task.screenshotUrls.where((url) {
-      final value = url.trim();
-      return value.isNotEmpty &&
-          (value.startsWith('http://') ||
-              value.startsWith('https://') ||
-              value.startsWith('uploads/') ||
-              value.startsWith('/uploads/') ||
-              value.contains('/'));
-    }).toList();
-    final screenshots = explicitScreens.isNotEmpty
-        ? explicitScreens
-        : all.where((u) => u != mainImage).toList();
+    // Normalized screenshot/out_images + hold photos uploaded by the technician.
+    final screenshots = task.technicianScreenshots;
+    final screenSet = screenshots.toSet();
+    // Original task image(s) uploaded when the task was created.
+    final originalImages = task.attachedImages
+        .where((u) => !screenSet.contains(mediaUrl(u)))
+        .toList();
 
     if (originalImages.isEmpty && screenshots.isEmpty) {
       return const SizedBox.shrink();
@@ -478,27 +518,30 @@ class TaskDetailsScreen extends ConsumerWidget {
 
     Widget thumb(String url, List<String> all, int index) {
       return GestureDetector(
-        onTap: () => _openTaskImages(context, all, initial: index),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            color: const Color(0xFFE4ECE5),
-            height: 100,
-            width: 100,
-            alignment: Alignment.centerLeft,
-            child: Image.network(
-              mediaUrl(url),
+        onTap: () => showTaskImageViewer(context, all, initial: index),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              color: const Color(0xFFE4ECE5),
               height: 100,
               width: 100,
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => Container(
-                width: 100,
+              alignment: Alignment.centerLeft,
+              child: Image.network(
+                mediaUrl(url),
                 height: 100,
-                color: const Color(0xFFE4ECE5),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.broken_image_outlined,
-                  color: Color(0xFF9A9A9A),
+                width: 100,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => Container(
+                  width: 100,
+                  height: 100,
+                  color: const Color(0xFFE4ECE5),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.broken_image_outlined,
+                    color: Color(0xFF9A9A9A),
+                  ),
                 ),
               ),
             ),
@@ -537,21 +580,176 @@ class TaskDetailsScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (originalImages.isNotEmpty) section('Image', originalImages),
+          if (originalImages.isNotEmpty)
+            section(
+              originalImages.length == 1 ? 'Image' : 'Images',
+              originalImages,
+            ),
           if (originalImages.isNotEmpty && screenshots.isNotEmpty)
             const SizedBox(height: 12),
-          if (screenshots.isNotEmpty) section('Screenshot', screenshots),
+          if (screenshots.isNotEmpty)
+            section(
+              screenshots.length == 1 ? 'Screenshot' : 'Screenshots',
+              screenshots,
+            ),
         ],
       ),
     );
   }
 
-  void _openTaskImages(BuildContext context, List<String> images,
-      {int initial = 0}) {
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black87,
-      builder: (context) => _TaskImageViewer(images: images, initial: initial),
+  Widget _buildHeaderRatingBadge(int rating) {
+    final safeRating = rating.clamp(1, 5);
+    return Container(
+      key: const ValueKey('task-details-header-rating'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8E1),
+        borderRadius: BorderRadius.circular(48),
+        border: Border.all(color: const Color(0xFFFFE082)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.star_rounded, size: 15, color: Color(0xFFF9A825)),
+          const SizedBox(width: 4),
+          Text(
+            '$safeRating / 5',
+            style: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFFB26A00),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClientRatingCard(int rating, String? feedback) {
+    final safeRating = rating.clamp(1, 5);
+    final comment = feedback?.trim() ?? '';
+    return Container(
+      key: const ValueKey('task-details-rating-card'),
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(horizontal: 11),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFE0D9EE).withValues(alpha: 0.75),
+            blurRadius: 32,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.star_rounded,
+                  color: Color(0xFFF9A825),
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'Client Rating',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: _blueTitle,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E1),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '$safeRating / 5',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFB26A00),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (var i = 1; i <= 5; i++) ...[
+                Icon(
+                  i <= safeRating
+                      ? Icons.star_rounded
+                      : Icons.star_outline_rounded,
+                  size: 24,
+                  color: i <= safeRating
+                      ? const Color(0xFFF9A825)
+                      : Colors.grey.shade400,
+                ),
+                if (i < 5) const SizedBox(width: 4),
+              ],
+            ],
+          ),
+          if (comment.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF7FAF7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE4ECE5)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Client Feedback',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    comment,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1154,6 +1352,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     String? serviceType, {
     String? equipmentImageUrl,
     String? priority,
+    String? workDone,
     int? rating,
     String? feedback,
   }) {
@@ -1280,6 +1479,13 @@ class TaskDetailsScreen extends ConsumerWidget {
                             description.isEmpty ? '-' : description,
                           ),
                         ),
+                        if (workDone != null && workDone.trim().isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Work Done', workDone.trim()),
+                          ),
+                        ],
                         if (rating != null) ...[
                           const SizedBox(height: 12),
                           Align(
@@ -1436,9 +1642,13 @@ class TaskDetailsScreen extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      if (rating != null) ...[
+                      if (workDone != null && workDone.trim().isNotEmpty) ...[
                         const SizedBox(height: 10),
-                        _ratingField(rating),
+                        _mobileDetailRow('Work Done', workDone.trim()),
+                      ],
+                      if (rating != null && rating > 0) ...[
+                        const SizedBox(height: 10),
+                        _mobileRatingRow(rating),
                       ],
                       if (feedback != null && feedback.trim().isNotEmpty) ...[
                         const SizedBox(height: 10),
@@ -1628,6 +1838,57 @@ class TaskDetailsScreen extends ConsumerWidget {
     return kIsWeb ? Text.rich(span) : RichText(text: span);
   }
 
+  Widget _mobileRatingRow(int rating) {
+    final safeRating = rating.clamp(0, 5);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 126,
+            child: Text(
+              'Rating',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Colors.black.withValues(alpha: 0.48),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                for (var i = 1; i <= 5; i++)
+                  Icon(
+                    i <= safeRating
+                        ? Icons.star_rounded
+                        : Icons.star_outline_rounded,
+                    size: 17,
+                    color: i <= safeRating
+                        ? const Color(0xFFF9A825)
+                        : Colors.grey.shade400,
+                  ),
+                const SizedBox(width: 6),
+                Text(
+                  '$safeRating / 5',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black87,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _ratingField(int rating) {
     final safeRating = rating.clamp(0, 5);
     return Row(
@@ -1665,6 +1926,51 @@ class TaskDetailsScreen extends ConsumerWidget {
     );
   }
 
+  void _openEditTask(
+    BuildContext context,
+    TaskItem? task, {
+    required String title,
+    required String loc,
+    required String stat,
+    required String company,
+    required String client,
+    required String mob,
+    required String tech,
+    required String techMob,
+    required String created,
+    required String sNo,
+    required String desc,
+  }) {
+    if (task != null && task.isIndividual) {
+      context.push(
+        '${Routes.createIndividualTask}?taskId=${task.id}',
+        extra: {'isEdit': true, 'task': task},
+      );
+      return;
+    }
+    context.push(
+      '${Routes.addTask}/edit?taskId=$taskId',
+      extra: {
+        'isEdit': true,
+        'companyName': company,
+        'editTask': {
+          'taskId': taskId,
+          'taskTitle': title,
+          'location': loc,
+          'status': stat,
+          'companyName': company,
+          'clientName': client,
+          'mobile': mob,
+          'technician': tech,
+          'technicianMobile': techMob,
+          'createdOn': created,
+          'serialNumber': sNo,
+          'description': desc,
+        },
+      },
+    );
+  }
+
   Widget _webEditButton(
     BuildContext context,
     WidgetRef ref,
@@ -1681,41 +1987,27 @@ class TaskDetailsScreen extends ConsumerWidget {
     String sNo,
     String desc,
   ) {
-    void editTask() {
-      if (task != null && task.isIndividual) {
-        showEditTaskSheet(context, task);
-        return;
-      }
-      context.push(
-        '${Routes.addTask}/edit?taskId=$taskId',
-        extra: {
-          'isEdit': true,
-          'companyName': company,
-          'editTask': {
-            'taskId': taskId,
-            'taskTitle': title,
-            'location': loc,
-            'status': stat,
-            'companyName': company,
-            'clientName': client,
-            'mobile': mob,
-            'technician': tech,
-            'technicianMobile': techMob,
-            'createdOn': created,
-            'serialNumber': sNo,
-            'description': desc,
-          },
-        },
-      );
-    }
-
     return Material(
       color: _green,
       borderRadius: BorderRadius.circular(12),
       elevation: 2,
       shadowColor: _green.withValues(alpha: 0.4),
       child: InkWell(
-        onTap: editTask,
+        onTap: () => _openEditTask(
+          context,
+          task,
+          title: title,
+          loc: loc,
+          stat: stat,
+          company: company,
+          client: client,
+          mob: mob,
+          tech: tech,
+          techMob: techMob,
+          created: created,
+          sNo: sNo,
+          desc: desc,
+        ),
         borderRadius: BorderRadius.circular(12),
         hoverColor: Colors.white.withValues(alpha: 0.12),
         splashColor: Colors.white.withValues(alpha: 0.2),
@@ -1760,41 +2052,28 @@ class TaskDetailsScreen extends ConsumerWidget {
     String sNo,
     String desc,
   ) {
-    void editTask() {
-      if (task != null && task.isIndividual) {
-        showEditTaskSheet(context, task);
-        return;
-      }
-      context.push(
-        '${Routes.addTask}/edit?taskId=$taskId',
-        extra: {
-          'isEdit': true,
-          'companyName': company,
-          'editTask': {
-            'taskId': taskId,
-            'taskTitle': title,
-            'location': loc,
-            'status': stat,
-            'companyName': company,
-            'clientName': client,
-            'mobile': mob,
-            'technician': tech,
-            'technicianMobile': techMob,
-            'createdOn': created,
-            'serialNumber': sNo,
-            'description': desc,
-          },
-        },
-      );
-    }
-
     final button = Material(
       color: _green,
       borderRadius: BorderRadius.circular(12),
       elevation: 2,
       shadowColor: _green.withValues(alpha: 0.4),
       child: InkWell(
-        onTap: editTask,
+        key: const ValueKey('task-details-edit-button'),
+        onTap: () => _openEditTask(
+          context,
+          task,
+          title: title,
+          loc: loc,
+          stat: stat,
+          company: company,
+          client: client,
+          mob: mob,
+          tech: tech,
+          techMob: techMob,
+          created: created,
+          sNo: sNo,
+          desc: desc,
+        ),
         borderRadius: BorderRadius.circular(12),
         hoverColor: Colors.white.withValues(alpha: 0.12),
         splashColor: Colors.white.withValues(alpha: 0.2),
@@ -1868,94 +2147,6 @@ class TaskDetailsScreen extends ConsumerWidget {
         child: Row(
           children: [
             Expanded(child: button),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Full-size viewer for the photos attached when a task was created.
-class _TaskImageViewer extends StatefulWidget {
-  final List<String> images;
-  final int initial;
-
-  const _TaskImageViewer({required this.images, this.initial = 0});
-
-  @override
-  State<_TaskImageViewer> createState() => _TaskImageViewerState();
-}
-
-class _TaskImageViewerState extends State<_TaskImageViewer> {
-  late final PageController _page;
-  late int _index;
-
-  @override
-  void initState() {
-    super.initState();
-    _index = widget.initial.clamp(0, widget.images.length - 1);
-    _page = PageController(initialPage: _index);
-  }
-
-  @override
-  void dispose() {
-    _page.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: kIsWeb ? 48 : 12,
-        vertical: kIsWeb ? 32 : 16,
-      ),
-      child: SizedBox(
-        width: kIsWeb ? 860 : size.width,
-        height: kIsWeb ? size.height * 0.82 : size.height * 0.88,
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Text(
-                  '${_index + 1} of ${widget.images.length}',
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, color: Colors.white),
-                  tooltip: 'Close',
-                ),
-              ],
-            ),
-            Expanded(
-              child: PageView.builder(
-                controller: _page,
-                itemCount: widget.images.length,
-                onPageChanged: (i) => setState(() => _index = i),
-                itemBuilder: (context, index) => InteractiveViewer(
-                  child: Center(
-                    child: Image.network(
-                      mediaUrl(widget.images[index]),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.broken_image_outlined,
-                        color: Colors.white70,
-                        size: 48,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
           ],
         ),
       ),

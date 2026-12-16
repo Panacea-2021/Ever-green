@@ -145,8 +145,12 @@ Future<void> _fillRequiredFields(WidgetTester tester) async {
   // manager mobile, manager email, manager password.
   expect(fields, findsWidgets);
   await tester.enterText(fields.at(0), 'New Test Company');
+  await tester.enterText(fields.at(1), 'Hyderabad');
   await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
   await tester.enterText(fields.at(4), 'Hitech City, Hyderabad');
+  await tester.enterText(fields.at(5), 'Priya');
+  await tester.enterText(fields.at(6), '9876543210');
+  await tester.enterText(fields.at(7), 'priya@newtest.com');
   await tester.pump();
 }
 

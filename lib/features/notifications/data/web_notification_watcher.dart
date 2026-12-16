@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/push/notification_permission.dart';
 import '../../../core/push/push_service.dart';
 import '../../../shared/providers/auth_state_provider.dart';
-import '../../settings/data/notification_permission.dart';
 import 'notifications_provider.dart';
 
 /// Keeps the website's notification list live while the site is open.
@@ -99,10 +99,9 @@ class WebNotificationWatcher {
           override(title, n.description, tag, n.taskId);
           continue;
         }
-        showBrowserNotificationPopup(
-          title: title,
+        showBrowserNotification(
+          title,
           body: n.description,
-          tag: tag,
           onClick: () => PushService.openTask(n.taskId),
         );
       }

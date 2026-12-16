@@ -1544,19 +1544,12 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     // Super Admin may set a new password for any user. Stored passwords are
     // bcrypt hashes and cannot be shown, so the field starts empty: leaving it
     // empty keeps the current password, typing or generating one replaces it.
-    final viewerIsSuperAdmin =
-        ref.read(currentUserRoleProvider) == UserRole.superAdmin;
-    final roleChoices = viewerIsSuperAdmin
-        ? UserRole.values
-            .where((role) => kIsWeb || role != UserRole.superAdmin)
-            .toList()
-        : const [
-            UserRole.technician,
-            UserRole.seniorTechnician,
-            UserRole.coldRoomTechnician,
-            UserRole.clientAdmin,
-            UserRole.client,
-          ];
+    final actorRole = ref.read(currentUserRoleProvider);
+    final viewerIsSuperAdmin = actorRole == UserRole.superAdmin;
+    final roleChoices = creatableUserRolesFor(
+      actorRole,
+      allowSuperAdmin: kIsWeb && viewerIsSuperAdmin,
+    );
     final selectedCompanies = user.companies.map((c) => c.id).toSet();
     List<backend.Company> companies;
     try {
@@ -1566,6 +1559,17 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
       return;
     }
     if (!mounted) return;
+    final usersAsync = ref.read(usersListProvider);
+    final enforceSingleManager = kIsWeb &&
+        (actorRole == UserRole.superAdmin || actorRole == UserRole.manager);
+    final existingManagersByCompany = enforceSingleManager
+        ? existingCompanyManagersByCompany(
+            companies: companies,
+            users: usersAsync.valueOrNull ?? const <User>[],
+            usersLoaded: usersAsync.hasValue,
+            excludeUserId: user.id,
+          )
+        : const <int, String>{};
     final edit = await showDialog<EditUserDialogResult>(
       context: context,
       builder: (dialogContext) => EditUserDialog(
@@ -1577,6 +1581,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         companies: companies,
         initialCompanyIds: selectedCompanies,
         showPassword: viewerIsSuperAdmin,
+        existingManagersByCompany: existingManagersByCompany,
       ),
     );
     if (edit == null || !mounted) return;

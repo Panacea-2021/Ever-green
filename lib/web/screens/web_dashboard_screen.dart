@@ -10,7 +10,6 @@ import '../../core/data/evergreen_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../core/router/routes.dart';
 import '../../features/amcs/data/amc_provider.dart';
-import '../../features/tasks/data/task_provider.dart';
 import '../../features/tasks/domain/models/task_item.dart';
 import '../../features/amcs/domain/models/amc_contract.dart';
 import '../../features/auth/domain/models/user_model.dart';
@@ -50,7 +49,9 @@ class WebDashboardScreen extends ConsumerWidget {
         Permissions.canViewOrgOverview(role);
     final companiesAsync = needsCompanies ? ref.watch(companiesProvider) : null;
     final companiesLoading = companiesAsync != null && pending(companiesAsync);
-    final amcCount = companiesAsync?.valueOrNull?.length;
+    final companies = companiesAsync?.valueOrNull;
+    final amcCount =
+        companies == null ? null : activeAmcCompanies(companies).length;
 
     // Pre-cache technicians for roles that can access Search, so the Search
     // module's Service Engineers card resolves instantly instead of fetching
@@ -100,7 +101,10 @@ class WebDashboardScreen extends ConsumerWidget {
                     if (taskCountsAsync.hasError) ...[
                       _DashboardDataError(
                         message: l10n?.taskTotalsCouldNotBeLoaded ?? 'Task totals could not be loaded.',
-                        onRetry: () => ref.invalidate(taskCountsProvider),
+                        onRetry: () {
+                          ref.invalidate(tasksProvider);
+                          ref.invalidate(taskCountsProvider);
+                        },
                       ),
                       const SizedBox(height: 20),
                     ],
@@ -108,6 +112,7 @@ class WebDashboardScreen extends ConsumerWidget {
                     if (Permissions.canViewOrgOverview(role)) ...[
                       _WebOrganizationSections(
                         amcCount: amcCount,
+                        taskCount: taskCounts?.total,
                         onOpenUsers: open(Routes.usersList),
                         onOpenPocs: open(Routes.usersList, extra: {'tab': 4}),
                         onOpenCompanyManagers:
@@ -152,6 +157,7 @@ class WebDashboardScreen extends ConsumerWidget {
 class _WebOrganizationSections extends ConsumerWidget {
   const _WebOrganizationSections({
     required this.amcCount,
+    this.taskCount,
     required this.onOpenUsers,
     required this.onOpenPocs,
     required this.onOpenCompanyManagers,
@@ -162,6 +168,7 @@ class _WebOrganizationSections extends ConsumerWidget {
   });
 
   final int? amcCount;
+  final int? taskCount;
   final VoidCallback? onOpenUsers;
   final VoidCallback? onOpenPocs;
   final VoidCallback? onOpenCompanyManagers;
@@ -213,7 +220,7 @@ class _WebOrganizationSections extends ConsumerWidget {
             ),
             _WebDashboardMetricCard(
               title: l10n?.totalAmcs ?? 'AMCs',
-              value: amcCount ?? data?.totalAmcs ?? 0,
+              value: amcCount ?? data?.amcsByStatus[AmcHealth.active] ?? 0,
               subtitle: l10n?.serviceContracts ?? 'Service contracts',
               icon: Icons.verified_outlined,
               color: WebDashboardScreen._green,
@@ -222,7 +229,7 @@ class _WebOrganizationSections extends ConsumerWidget {
             ),
             _WebDashboardMetricCard(
               title: l10n?.totalTasks ?? 'Tasks',
-              value: data?.totalTasks ?? 0,
+              value: taskCount ?? data?.totalTasks ?? 0,
               subtitle: l10n?.allStatuses ?? 'All statuses',
               icon: Icons.checklist_rtl_outlined,
               color: WebDashboardScreen._purple,
@@ -741,9 +748,9 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
         ? const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
         : reportSnapshots.map(snapshotMonthLabel).toList();
     final labelsForLegend = _legendLabels;
-    final tasks = ref.watch(taskProvider);
-    final openCount = tasks.where((t) => t.status == TaskStatus.open).length;
-    final closedCount = tasks.where((t) => t.status == TaskStatus.closed).length;
+    final taskCounts = ref.watch(taskCountsProvider).valueOrNull;
+    final openCount = taskCounts?.of(ServiceStatus.open) ?? 0;
+    final closedCount = taskCounts?.of(ServiceStatus.closed) ?? 0;
     return _DashboardPanelCard(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -848,7 +855,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
           const SizedBox(height: 20),
           SizedBox(
             height: 300,
-            child: _buildCombinedChart(bars, line, labels),
+            child: _buildCombinedChart(bars, line, labels, labelsForLegend),
           ),
         ],
       ),
@@ -859,6 +866,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
     List<double> bars,
     List<double> line,
     List<String> labels,
+    (String, String) legend,
   ) {
     final maxValue = [...bars, ...line, 1.0].reduce((a, b) => a > b ? a : b);
     final maxY = (maxValue * 1.25).ceilToDouble();
@@ -875,14 +883,18 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
             barTouchData: BarTouchData(
               touchTooltipData: BarTouchTooltipData(
                 getTooltipColor: (_) => const Color(0xFF1A1A1A),
-                getTooltipItem: (group, _, rod, __) => BarTooltipItem(
-                  '${labels[group.x]}\n${rod.toY.round()}',
-                  const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                getTooltipItem: (group, _, rod, __) {
+                  final lineVal =
+                      group.x < line.length ? line[group.x].round() : 0;
+                  return BarTooltipItem(
+                    '${labels[group.x]}\n${legend.$1}: ${rod.toY.round()}\n${legend.$2}: $lineVal',
+                    const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  );
+                },
               ),
             ),
             titlesData: FlTitlesData(

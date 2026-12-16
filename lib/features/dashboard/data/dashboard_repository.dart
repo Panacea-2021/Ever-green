@@ -5,6 +5,8 @@ import '../../../core/models/backend_models.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
 import '../../notifications/data/notifications_provider.dart';
+import '../../tasks/data/task_provider.dart';
+import '../../tasks/domain/models/task_item.dart' as ti;
 import '../domain/models/dashboard_data.dart';
 
 /// Task counts by status from `getAllTasksCount` (scoped to the caller like
@@ -198,9 +200,21 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
   return DashboardRepository(ref.watch(evergreenRepositoryProvider));
 });
 
-final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) {
+/// Task counts by status derived from `tasksProvider` (`user/getAllTasks`)
+/// using the exact same [scopeTasksForRoleBoard] and status-counting rules as
+/// My Tasks / Task Board, so Dashboard counts always match My Tasks for every
+/// role.
+final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) async {
   cacheFor(ref, listCacheDuration);
-  return ref.watch(dashboardRepositoryProvider).getTaskCounts();
+  final serviceTasks = await ref.watch(tasksProvider.future);
+  final role = ref.watch(currentUserRoleProvider);
+  final user = ref.watch(currentUserProvider);
+  final scoped = scopeTasksForRoleBoard(
+    serviceTasks.map(ti.TaskItem.fromService),
+    role: role,
+    userId: user?.backendId ?? 0,
+  );
+  return TaskCounts(countByServiceStatus(scoped));
 });
 
 /// Admin-only: watch it only for Super Admin / Manager.

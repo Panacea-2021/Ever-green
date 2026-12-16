@@ -134,6 +134,125 @@ void main() {
       expect(h.last.closedTasks, 4);
       expect(h[h.length - 2].openTasks, 5);
     });
+
+    test('distinct tasks drive Task Throughput open/closed counts accurately', () {
+      final h = buildAnalyticsHistory(
+        now: now,
+        tasks: [
+          // Created in Sep, closed in Oct -> no longer counted in Sep Open, counts in Oct Closed.
+          ServiceTask(
+            id: 1,
+            ticketNo: 'TK-1',
+            status: TaskStatus.closed,
+            createdAt: DateTime(2026, 9, 10),
+            closedAt: DateTime(2026, 10, 4),
+          ),
+          // Created in Sep, still Open -> counts in Sep Open.
+          ServiceTask(
+            id: 4,
+            ticketNo: 'TK-4',
+            status: TaskStatus.open,
+            createdAt: DateTime(2026, 9, 15),
+          ),
+          // Duplicate row for TK-4 -> deduplicated.
+          ServiceTask(
+            id: 4,
+            ticketNo: 'TK-4',
+            status: TaskStatus.open,
+            createdAt: DateTime(2026, 9, 15),
+          ),
+          // Soft-deleted Open task in Oct -> excluded.
+          ServiceTask(
+            id: 5,
+            ticketNo: 'TK-5',
+            status: TaskStatus.open,
+            createdAt: DateTime(2026, 10, 5),
+            deletedAt: DateTime(2026, 10, 7),
+          ),
+          // Created in Oct, awaiting confirmation (completed) -> neither Open nor Closed.
+          ServiceTask(
+            id: 2,
+            ticketNo: 'TK-2',
+            status: TaskStatus.completed,
+            createdAt: DateTime(2026, 10, 6),
+            resolvedAt: DateTime(2026, 10, 8),
+          ),
+          // Created in Oct, currently open -> opened in Oct, not closed even if resolvedAt exists.
+          ServiceTask(
+            id: 3,
+            ticketNo: 'TK-3',
+            status: TaskStatus.open,
+            createdAt: DateTime(2026, 10, 12),
+            resolvedAt: DateTime(2026, 10, 13),
+          ),
+        ],
+      );
+      final sep = h[h.length - 2];
+      final oct = h.last;
+      expect(sep.openTasks, 1);
+      expect(sep.closedTasks, 0);
+      expect(oct.openTasks, 1);
+      expect(oct.closedTasks, 1);
+    });
+
+    test('AMC history counts only active non-expired AMC companies', () {
+      final h = buildAnalyticsHistory(
+        now: now,
+        companies: [
+          Company(
+            id: 1,
+            name: 'Alpha Active AMC',
+            serviceType: CompanyServiceType.amc,
+            endDate: DateTime(2027, 1, 1),
+            raw: {'created_at': '2026-09-05T10:00:00Z'},
+          ),
+          Company(
+            id: 2,
+            name: 'Beta Regular',
+            serviceType: CompanyServiceType.regular,
+            raw: {'createdAt': '2026-10-02T10:00:00Z'},
+          ),
+          Company(
+            id: 3,
+            name: 'Gamma Non-AMC',
+            serviceType: CompanyServiceType.nonAmc,
+            raw: {'created_at': '2026-10-08T10:00:00Z'},
+          ),
+          Company(
+            id: 4,
+            name: 'Delta Expired AMC',
+            serviceType: CompanyServiceType.amc,
+            endDate: DateTime(2026, 1, 1),
+            raw: {'created_at': '2026-10-01T10:00:00Z'},
+          ),
+          Company(
+            id: 5,
+            name: 'Epsilon Inactive AMC',
+            serviceType: CompanyServiceType.amc,
+            isActive: false,
+            endDate: DateTime(2027, 1, 1),
+            raw: {'created_at': '2026-10-03T10:00:00Z'},
+          ),
+          Company(
+            id: 6,
+            name: 'Zeta Active AMC',
+            serviceType: CompanyServiceType.amc,
+            endDate: DateTime(2027, 2, 1),
+            raw: {'created_at': '2026-10-04T10:00:00Z'},
+          ),
+          Company(
+            id: 7,
+            name: 'Eta Legacy AMC Type',
+            amcType: AmcType.cAmc,
+            raw: {'created_at': '2026-10-06T10:00:00Z'},
+          ),
+        ],
+      );
+      final sep = h[h.length - 2];
+      final oct = h.last;
+      expect(sep.amcs, 1);
+      expect(oct.amcs, 3);
+    });
   });
 
   group('Trend', () {

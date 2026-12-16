@@ -446,4 +446,67 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  for (final role in const [UserRole.superAdmin, UserRole.manager]) {
+    testWidgets(
+        '$role Business Summary & Reports show active AMCs, all-status Tasks, and Confirmed-only Closed Tasks',
+        (tester) async {
+      await tester.pumpWidget(
+        _dashboard(
+          role,
+          onAnalyticsRequested: (_) {},
+          companies: [
+            model.Company(
+              id: 1,
+              name: 'Active AMC',
+              serviceType: model.CompanyServiceType.amc,
+              endDate: DateTime.now().add(const Duration(days: 60)),
+            ),
+            const model.Company(
+              id: 2,
+              name: 'Regular Co',
+              serviceType: model.CompanyServiceType.regular,
+            ),
+            const model.Company(
+              id: 3,
+              name: 'Non-AMC Co',
+              serviceType: model.CompanyServiceType.nonAmc,
+            ),
+            model.Company(
+              id: 4,
+              name: 'Inactive AMC',
+              serviceType: model.CompanyServiceType.amc,
+              isActive: false,
+              endDate: DateTime.now().add(const Duration(days: 60)),
+            ),
+            model.Company(
+              id: 5,
+              name: 'Expired AMC',
+              serviceType: model.CompanyServiceType.amc,
+              endDate: DateTime.now().subtract(const Duration(days: 5)),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Only 1 active non-expired AMC company in Business Summary AMCs card.
+      final amcCard =
+          find.ancestor(of: find.text('AMCs').first, matching: find.byType(InkWell)).first;
+      expect(find.descendant(of: amcCard, matching: find.text('1')), findsOneWidget);
+
+      // 12 tasks total (2+1+3+4+2) from live taskCountsProvider.
+      final tasksCard =
+          find.ancestor(of: find.text('Tasks').first, matching: find.byType(InkWell)).first;
+      expect(find.descendant(of: tasksCard, matching: find.text('12')), findsOneWidget);
+
+      // Reports Open Tasks = 2 (open only); Closed Tasks = 2 (Confirmed/Closed only, NOT 4+2=6).
+      final openReport =
+          tester.widget<Text>(find.byKey(const ValueKey('web-report-open-tasks-count')));
+      final closedReport =
+          tester.widget<Text>(find.byKey(const ValueKey('web-report-closed-tasks-count')));
+      expect(openReport.data, '2');
+      expect(closedReport.data, '2');
+    });
+  }
 }

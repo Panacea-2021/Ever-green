@@ -21,6 +21,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/notification_popup_host.dart';
 import '../../data/notification_permission.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
@@ -45,23 +46,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   String? _loadedWebPushKey;
   int _pushPrefEpoch = 0;
 
-  String? _webPushPrefKey(User? user) {
-    final id = user?.id.trim();
-    if (id != null && id.isNotEmpty) {
-      return 'push_notifications_enabled_web_$id';
-    }
-    final email = user?.email.trim().toLowerCase();
-    if (email != null && email.isNotEmpty) {
-      return 'push_notifications_enabled_web_$email';
-    }
-    return null;
-  }
+  String? _webPushPrefKey(User? user) => pushPrefKeyForUser(user);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadPushPreference();
+  }
+
+  void _syncPushProvider(bool enabled) {
+    ref.read(pushNotificationsEnabledProvider.notifier).state = enabled;
   }
 
   Future<void> _loadPushPreference({User? userOverride}) async {
@@ -74,6 +69,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       // Default OFF until this specific user explicitly enables push on web.
       final saved = key != null ? (prefs.getBool(key) ?? false) : false;
       if (!saved) {
+        _syncPushProvider(false);
         if (mounted && epoch == _pushPrefEpoch) {
           setState(() => _pushNotifications = false);
         }
@@ -83,6 +79,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       final permission = browserNotificationPermission();
       final granted =
           browserNotificationsSupported && permission == 'granted';
+      _syncPushProvider(granted);
       if (mounted && epoch == _pushPrefEpoch) {
         setState(() => _pushNotifications = granted);
       }
@@ -94,6 +91,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     // Default OFF until the user explicitly enables push in Settings.
     final saved = prefs.getBool('push_notifications_enabled') ?? false;
     if (!saved) {
+      _syncPushProvider(false);
       if (mounted && epoch == _pushPrefEpoch) {
         setState(() => _pushNotifications = false);
       }
@@ -102,6 +100,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     // Preference is on — mirror OS permission; if revoked, turn preference off.
     await _refreshPushStatus(epoch: epoch);
     if (!mounted || epoch != _pushPrefEpoch) return;
+    _syncPushProvider(_pushNotifications);
     if (!_pushNotifications) {
       await prefs.setBool('push_notifications_enabled', false);
     }
@@ -160,8 +159,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     await prefs.setBool('push_notifications_enabled', value);
   }
 
-  /// Turning on asks for permission and registers this device's token.
-  /// Turning off deletes that token so the server stops sending pushes.
+  /// Turning on asks for permission, shows a live notification popup, and
+  /// registers this device's token when configured.
+  /// Turning off persists disabled state immediately, dismisses popups, and
+  /// unregisters the device token.
   Future<void> _setPushNotifications(bool value) async {
     // Prevent rapid taps from racing and leaving inconsistent state.
     if (_pushBusy) return;
@@ -172,9 +173,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       final push = ref.read(pushServiceProvider);
       if (!value) {
         await _savePushPref(prefs, false);
-        await push.unregisterForUser();
+        _syncPushProvider(false);
+        dismissNotificationPopup();
         if (!mounted || epoch != _pushPrefEpoch) return;
         setState(() => _pushNotifications = false);
+        // Unregister in the background with a bounded timeout so disabling
+        // never freezes the switch if FCM token deletion/network is slow.
+        unawaited(
+          push.unregisterForUser().timeout(
+                const Duration(seconds: 5),
+                onTimeout: () {},
+              ),
+        );
         _toast(
           kIsWeb
               ? 'Push notifications turned off for this browser'
@@ -188,6 +198,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       if (kIsWeb) {
         if (!browserNotificationsSupported) {
           await _savePushPref(prefs, false);
+          _syncPushProvider(false);
           if (!mounted || epoch != _pushPrefEpoch) return;
           setState(() => _pushNotifications = false);
           _toast(
@@ -200,24 +211,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         final permission = await requestBrowserNotificationPermission();
         if (!mounted || epoch != _pushPrefEpoch) return;
         if (permission == 'granted') {
-          // Permission granted. Save preference only after actual grant.
           await _savePushPref(prefs, true);
-          // Also subscribe this browser for pushes while the tab is in the
-          // background. Popups while the site is open work without it.
-          unawaited(push.registerForUser());
+          _syncPushProvider(true);
           if (!mounted || epoch != _pushPrefEpoch) return;
           setState(() => _pushNotifications = true);
+          // Register web FCM token if Firebase Web + VAPID key are configured.
+          unawaited(push.registerForUser());
+          showBrowserNotification(
+            'EverGreen Notifications Enabled',
+            body: 'You will now receive live ticket and service alerts.',
+            onClick: () {
+              if (mounted) context.push(Routes.notifications);
+            },
+          );
+          showNotificationPopup(
+            title: 'Push Notifications Enabled',
+            body: 'You will now receive live ticket and service alerts.',
+            onTap: () {
+              if (mounted) context.push(Routes.notifications);
+            },
+          );
           _toast('Push notifications turned on');
           return;
         }
 
         await _savePushPref(prefs, false);
+        _syncPushProvider(false);
         setState(() => _pushNotifications = false);
         if (permission == 'denied') {
-          _toast(
-            'Notification permission was denied. Allow notifications for this site in browser settings, then try again.',
-            error: true,
-          );
+          _showPermissionBlockedDialog();
         } else {
           _toast(
             'Push notifications were not enabled.',
@@ -231,6 +253,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       if (!mounted || epoch != _pushPrefEpoch) return;
       if (!registered) {
         await _savePushPref(prefs, false);
+        _syncPushProvider(false);
         setState(() => _pushNotifications = false);
         _toast(
           'Allow notifications for EverGreen in your phone\'s Settings',
@@ -239,11 +262,54 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         return;
       }
       await _savePushPref(prefs, true);
+      _syncPushProvider(true);
       setState(() => _pushNotifications = true);
+      showNotificationPopup(
+        title: 'Push Notifications Enabled',
+        body: 'You will now receive live ticket and service alerts.',
+        onTap: () {
+          if (mounted) context.push(Routes.notifications);
+        },
+      );
       _toast('Push notifications turned on');
     } finally {
       _pushBusy = false;
     }
+  }
+
+  void _showPermissionBlockedDialog() {
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Notifications Blocked',
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: const Text(
+          'Notification permission is currently blocked for this site in your browser.\n\n'
+          'To see notification popups, click the site settings icon in your browser address bar, set Notifications to "Allow", and toggle Push Notifications on again.',
+          style: TextStyle(fontFamily: 'Montserrat', fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'OK',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontWeight: FontWeight.w600,
+                color: _green,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -553,6 +619,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         l10n?.pushNotifications ?? 'Push Notifications',
         _pushNotifications,
         _setPushNotifications,
+        switchKey: const ValueKey('push-notifications-switch'),
       ),
       _divider(),
       _navTile(
@@ -773,8 +840,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     IconData icon,
     String title,
     bool value,
-    ValueChanged<bool> onChanged,
-  ) {
+    ValueChanged<bool> onChanged, {
+    Key? switchKey,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Row(
@@ -793,6 +861,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
           ),
           Switch(
+            key: switchKey,
             value: value,
             onChanged: onChanged,
             activeThumbColor: Colors.white,

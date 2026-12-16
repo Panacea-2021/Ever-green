@@ -329,8 +329,28 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   static const _inactiveCompanyMessage =
       'This company is inactive. Task and Equipment creation is not allowed.';
 
-  /// Company status is already on the selected company. Creating a task does
-  /// not download the company list again.
+  Future<List<Company>> _cachedOrFetchCompanies() async {
+    final cached = ref.read(companiesProvider).valueOrNull;
+    if (cached != null) return cached;
+    try {
+      return await ref.read(companiesProvider.future);
+    } catch (_) {
+      return const <Company>[];
+    }
+  }
+
+  /// Company status from [companiesProvider] (using cached data when loaded to
+  /// avoid an extra full-catalog round-trip before every create).
+  Future<bool> _mobileCreateBlockedForInactiveCompany() async {
+    if (kIsWeb || _isEdit || _companyId == null) return false;
+    final latest = await _cachedOrFetchCompanies();
+    if (!mounted) return true;
+    for (final company in latest) {
+      if (company.id == _companyId) return !company.hasActiveStatus;
+    }
+    return false;
+  }
+
   Future<void> _saveTask(
     TaskItem? editing,
     List<IssueType> issueTypes,
@@ -340,12 +360,26 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final l10n = AppLocalizations.of(context);
     if (_companyName == null) return _snack(l10n?.pleaseSelectCompany ?? 'Please select a company');
     if (_companyId == null) return _snack(l10n?.pleaseSelectBranch ?? 'Please select a branch');
-    if (!_isEdit && _selectedCompany != null && !_selectedCompany!.hasActiveStatus) {
-      _snack(
-        kIsWeb
-            ? 'Cannot create a task for an inactive company. Please select an active company.'
-            : _inactiveCompanyMessage,
-      );
+    if (kIsWeb && !_isEdit) {
+      final latestCompanies = await _cachedOrFetchCompanies();
+      if (!mounted) return;
+      Company? matched;
+      for (final c in latestCompanies) {
+        if (c.id == _companyId) {
+          matched = c;
+          break;
+        }
+      }
+      if (matched != null && !matched.hasActiveStatus) {
+        _snack(
+          'Cannot create a task for an inactive company. Please select an active company.',
+        );
+        return;
+      }
+    }
+    if (await _mobileCreateBlockedForInactiveCompany()) {
+      if (!mounted) return;
+      _snack(_inactiveCompanyMessage);
       return;
     }
     if (_equipmentId == null) return _snack(l10n?.pleaseSelectEquipment ?? 'Please select equipment');

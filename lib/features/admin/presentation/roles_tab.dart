@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../shared/providers/auth_state_provider.dart';
+import '../../auth/domain/models/user_model.dart';
 import '../data/admin_provider.dart';
 import '../domain/models/permission_models.dart';
 import 'role_form_dialog.dart';
@@ -139,7 +141,9 @@ class _RoleCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final canUpdate = ref.watch(hasPermissionProvider('admin.roles.update'));
-    final canDelete = ref.watch(hasPermissionProvider('admin.roles.delete'));
+    final canDelete =
+        ref.watch(currentUserRoleProvider) == UserRole.superAdmin &&
+            ref.watch(hasPermissionProvider('admin.roles.delete'));
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),

@@ -196,18 +196,24 @@ void main() {
       expect(a, isNot(contains(TaskAction.hold)));
     });
 
-    test('task details keep every card action and add Delete for managers on open tasks', () {
+    test('task details keep every card action and add Delete only for superAdmin on open tasks', () {
       final open = item(row(technician: tech));
-      final manager = user(UserRole.manager, 1);
+      final superAdmin = user(UserRole.superAdmin, 1);
       expect(
-        taskDetailActionsFor(open, manager),
-        [...taskActionsFor(open, manager), TaskAction.delete],
+        taskDetailActionsFor(open, superAdmin),
+        [...taskActionsFor(open, superAdmin), TaskAction.delete],
       );
-      for (final role in [UserRole.seniorTechnician, UserRole.technician, UserRole.clientAdmin, UserRole.client]) {
+      for (final role in [
+        UserRole.manager,
+        UserRole.seniorTechnician,
+        UserRole.technician,
+        UserRole.clientAdmin,
+        UserRole.client,
+      ]) {
         expect(taskDetailActionsFor(open, user(role, 4)), isNot(contains(TaskAction.delete)), reason: '$role');
       }
       final started = item(row(status: 'in_progress', technician: tech));
-      expect(taskDetailActionsFor(started, manager), isNot(contains(TaskAction.delete)));
+      expect(taskDetailActionsFor(started, superAdmin), isNot(contains(TaskAction.delete)));
     });
 
     test('task details expose the technician workflow to the assignee', () {
@@ -260,7 +266,11 @@ void main() {
     });
 
     test('menu items follow the role', () {
-      expect(taskMenuFor(UserRole.manager), TaskMenuItem.values);
+      expect(taskMenuFor(UserRole.superAdmin), TaskMenuItem.values);
+      expect(
+        taskMenuFor(UserRole.manager),
+        [TaskMenuItem.assign, TaskMenuItem.status, TaskMenuItem.edit],
+      );
       expect(taskMenuFor(UserRole.seniorTechnician), isEmpty);
       expect(taskMenuFor(UserRole.client), isEmpty);
     });

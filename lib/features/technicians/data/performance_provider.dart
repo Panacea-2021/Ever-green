@@ -107,6 +107,11 @@ class PerformanceStats {
   final double avgResolutionHours; // over completed-in-range
   final double avgRating; // over completed-in-range
   final double slaCompliance; // % of completed-in-range closed within SLA
+  final int slaMetCount;
+  final double totalResolutionHours;
+  final int resolutionCount;
+  final int totalRating;
+  final int ratingCount;
 
   const PerformanceStats({
     required this.name,
@@ -118,14 +123,116 @@ class PerformanceStats {
     required this.avgResolutionHours,
     required this.avgRating,
     required this.slaCompliance,
+    this.slaMetCount = 0,
+    this.totalResolutionHours = 0,
+    this.resolutionCount = 0,
+    this.totalRating = 0,
+    this.ratingCount = 0,
   });
 
+  /// Total distinct workload for the selected window (completed in range plus
+  /// currently active jobs; these two sets are mutually exclusive).
+  int get totalJobs => completed + active;
+
+  double get completionRate =>
+      totalJobs > 0 ? (completed / totalJobs) * 100 : 0.0;
+
   bool get isOverloaded => active >= 3;
+}
+
+/// Weighted team-level aggregates across [PerformanceStats] entries.
+class PerformanceSummary {
+  final int totalJobs;
+  final int completed;
+  final int activeJobs;
+  final int overdueJobs;
+  final int slaMetCount;
+  final double avgResolutionHours;
+  final bool hasResolution;
+  final double avgRating;
+  final int ratingCount;
+  final double completionRate;
+  final double slaCompliance;
+  final int totalPeople;
+  final int onDuty;
+
+  const PerformanceSummary({
+    required this.totalJobs,
+    required this.completed,
+    required this.activeJobs,
+    required this.overdueJobs,
+    required this.slaMetCount,
+    required this.avgResolutionHours,
+    required this.hasResolution,
+    required this.avgRating,
+    required this.ratingCount,
+    required this.completionRate,
+    required this.slaCompliance,
+    required this.totalPeople,
+    required this.onDuty,
+  });
+
+  factory PerformanceSummary.fromStats(List<PerformanceStats> stats) {
+    var completed = 0;
+    var activeJobs = 0;
+    var overdueJobs = 0;
+    var slaMet = 0;
+    var totalResolution = 0.0;
+    var resolutionCount = 0;
+    var totalRating = 0;
+    var ratingCount = 0;
+    var onDuty = 0;
+
+    for (final s in stats) {
+      completed += s.completed;
+      activeJobs += s.active;
+      overdueJobs += s.overdue;
+      slaMet += s.slaMetCount;
+      totalResolution += s.totalResolutionHours;
+      resolutionCount += s.resolutionCount;
+      totalRating += s.totalRating;
+      ratingCount += s.ratingCount;
+      if (s.active > 0) onDuty++;
+    }
+
+    final totalJobs = completed + activeJobs;
+    return PerformanceSummary(
+      totalJobs: totalJobs,
+      completed: completed,
+      activeJobs: activeJobs,
+      overdueJobs: overdueJobs,
+      slaMetCount: slaMet,
+      avgResolutionHours:
+          resolutionCount > 0 ? totalResolution / resolutionCount : 0.0,
+      hasResolution: resolutionCount > 0,
+      avgRating: ratingCount > 0 ? totalRating / ratingCount : 0.0,
+      ratingCount: ratingCount,
+      completionRate: totalJobs > 0 ? (completed / totalJobs) * 100 : 0.0,
+      slaCompliance: completed > 0 ? (slaMet / completed) * 100 : 0.0,
+      totalPeople: stats.length,
+      onDuty: onDuty,
+    );
+  }
 }
 
 bool _closedWithinSla(TaskItem t) {
   if (t.closedAt == null) return false;
   return !t.closedAt!.isAfter(t.slaDeadline);
+}
+
+double? _resolutionHoursExact(TaskItem t) {
+  final closed = t.closedAt;
+  if (closed == null) return null;
+  final mins = closed.difference(t.createdAt).inMinutes;
+  return mins <= 0 ? 0.0 : mins / 60.0;
+}
+
+List<TaskItem> _distinctActiveTasks(List<TaskItem> tasks) {
+  final seen = <int>{};
+  return [
+    for (final t in tasks)
+      if (!t.isDeleted && (t.taskId <= 0 || seen.add(t.taskId))) t,
+  ];
 }
 
 PerformanceStats _computeFor(
@@ -141,10 +248,17 @@ PerformanceStats _computeFor(
   final active = all.where((t) => !t.isClosed).length;
   final overdue = all.where((t) => t.isOverdue()).length;
 
-  final resolutions =
-      completedInRange.map((t) => t.resolutionHours).whereType<int>().toList();
-  final ratings =
-      completedInRange.map((t) => t.rating).whereType<int>().toList();
+  final resolutions = completedInRange
+      .map(_resolutionHoursExact)
+      .whereType<double>()
+      .toList();
+  final totalResolution = resolutions.fold<double>(0.0, (a, b) => a + b);
+  final ratings = completedInRange
+      .map((t) => t.rating)
+      .whereType<int>()
+      .where((r) => r > 0)
+      .toList();
+  final totalRating = ratings.fold<int>(0, (a, b) => a + b);
   final withinSla = completedInRange.where(_closedWithinSla).length;
 
   return PerformanceStats(
@@ -154,32 +268,47 @@ PerformanceStats _computeFor(
     completed: completedInRange.length,
     active: active,
     overdue: overdue,
-    avgResolutionHours: resolutions.isEmpty
-        ? 0
-        : resolutions.reduce((a, b) => a + b) / resolutions.length,
-    avgRating:
-        ratings.isEmpty ? 0 : ratings.reduce((a, b) => a + b) / ratings.length,
+    avgResolutionHours:
+        resolutions.isEmpty ? 0.0 : totalResolution / resolutions.length,
+    avgRating: ratings.isEmpty ? 0.0 : totalRating / ratings.length,
     slaCompliance: completedInRange.isEmpty
-        ? 0
+        ? 0.0
         : (withinSla / completedInRange.length) * 100,
+    slaMetCount: withinSla,
+    totalResolutionHours: totalResolution,
+    resolutionCount: resolutions.length,
+    totalRating: totalRating,
+    ratingCount: ratings.length,
   );
 }
 
-/// Technician performance for the selected range, grouped by technician id.
+/// Technician performance for the selected range, grouped by owning/assigned
+/// technician id.
 final technicianPerformanceProvider =
     Provider.autoDispose<List<PerformanceStats>>((ref) {
-  final tasks = ref.watch(taskProvider);
+  final tasks = _distinctActiveTasks(ref.watch(taskProvider));
   final range = ref.watch(performanceRangeProvider);
   final byTech = <int, List<TaskItem>>{};
   for (final t in tasks) {
-    final id = t.technicianId;
-    if (id == null || !t.hasAssignee) continue;
+    final id = t.ownerId ?? t.technicianId;
+    final hasName = t.hasAssignee || (t.acceptedByName?.trim().isNotEmpty ?? false);
+    if (id == null || !hasName) continue;
     byTech.putIfAbsent(id, () => []).add(t);
   }
-  final stats = byTech.entries
-      .map((e) => _computeFor(e.value.first.assignee, e.key, e.value, range))
-      .toList()
-    ..sort((a, b) => b.completed.compareTo(a.completed));
+  final stats = byTech.entries.map((e) {
+    final first = e.value.first;
+    final label = first.hasAssignee
+        ? first.assignee
+        : (first.acceptedByName ?? 'Service Engineer #${e.key}');
+    return _computeFor(label, e.key, e.value, range);
+  }).toList()
+    ..sort((a, b) {
+      final byCompleted = b.completed.compareTo(a.completed);
+      if (byCompleted != 0) return byCompleted;
+      final byActive = b.active.compareTo(a.active);
+      if (byActive != 0) return byActive;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
   return stats;
 });
 
@@ -187,12 +316,12 @@ final technicianPerformanceProvider =
 /// by the ticket's manager.
 final managerPerformanceProvider =
     Provider.autoDispose<List<PerformanceStats>>((ref) {
-  final tasks = ref.watch(taskProvider);
+  final tasks = _distinctActiveTasks(ref.watch(taskProvider));
   final range = ref.watch(performanceRangeProvider);
   final byMgr = <String, List<TaskItem>>{};
   for (final t in tasks) {
-    if (t.managerName.isEmpty) continue;
-    final key = t.managerId?.toString() ?? t.managerName;
+    if (t.managerName.trim().isEmpty) continue;
+    final key = t.managerId?.toString() ?? t.managerName.trim().toLowerCase();
     byMgr.putIfAbsent(key, () => []).add(t);
   }
   final stats = byMgr.values
@@ -205,6 +334,12 @@ final managerPerformanceProvider =
         ),
       )
       .toList()
-    ..sort((a, b) => b.completed.compareTo(a.completed));
+    ..sort((a, b) {
+      final byCompleted = b.completed.compareTo(a.completed);
+      if (byCompleted != 0) return byCompleted;
+      final byActive = b.active.compareTo(a.active);
+      if (byActive != 0) return byActive;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
   return stats;
 });

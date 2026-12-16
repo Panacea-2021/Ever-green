@@ -13,7 +13,12 @@ import '../../data/performance_provider.dart';
 /// Super Admin / Manager performance report for both technicians and
 /// managers, filterable by Today / This Week / This Month / Custom range.
 class TechnicianPerformanceScreen extends ConsumerStatefulWidget {
-  const TechnicianPerformanceScreen({super.key});
+  const TechnicianPerformanceScreen({
+    super.key,
+    @visibleForTesting this.isWebOverride,
+  });
+
+  final bool? isWebOverride;
 
   @override
   ConsumerState<TechnicianPerformanceScreen> createState() =>
@@ -26,10 +31,12 @@ class _TechnicianPerformanceScreenState
   static const Color _green = Color(0xFF106220);
   int _tab = 0; // 0 = Technicians, 1 = Managers
 
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
+
   @override
   Widget build(BuildContext context) {
     // Set header action for Export Report on web
-    if (kIsWeb) {
+    if (_isWeb) {
       setHeaderActions([
         WebHeaderAction(
           label: 'Export Report',
@@ -46,7 +53,7 @@ class _TechnicianPerformanceScreenState
         ? ref.watch(technicianPerformanceProvider)
         : ref.watch(managerPerformanceProvider);
 
-    if (kIsWeb) return _webBuild(range, async, stats);
+    if (_isWeb) return _webBuild(range, async, stats);
     return Scaffold(
       backgroundColor: const Color(0xFFF7F9F7),
       body: Stack(
@@ -122,34 +129,7 @@ class _TechnicianPerformanceScreenState
     AsyncValue<Object?> async,
     List<PerformanceStats> stats,
   ) {
-    // Compute aggregate stats
-    int totalJobs = 0, completed = 0, activeJobs = 0, overdueJobs = 0;
-    double totalResolution = 0, totalRating = 0;
-    int resolutionCount = 0, ratingCount = 0;
-    int onDuty = 0;
-
-    for (final s in stats) {
-      totalJobs += s.created + s.active;
-      completed += s.completed;
-      activeJobs += s.active;
-      overdueJobs += s.overdue;
-      if (s.avgResolutionHours > 0) {
-        totalResolution += s.avgResolutionHours;
-        resolutionCount++;
-      }
-      if (s.avgRating > 0) {
-        totalRating += s.avgRating;
-        ratingCount++;
-      }
-      if (s.active > 0) onDuty++;
-    }
-
-    final avgResolution = resolutionCount > 0 ? totalResolution / resolutionCount : 0.0;
-    final avgRating = ratingCount > 0 ? totalRating / ratingCount : 0.0;
-    final completionRate = totalJobs > 0 ? (completed / totalJobs) * 100 : 0.0;
-    final avgSla = stats.isEmpty
-        ? 0.0
-        : stats.map((s) => s.slaCompliance).reduce((a, b) => a + b) / stats.length;
+    final summary = PerformanceSummary.fromStats(stats);
 
     Widget body;
     if (!async.hasValue && async.isLoading) {
@@ -161,16 +141,7 @@ class _TechnicianPerformanceScreenState
     } else {
       body = _webDashboard(
         stats: stats,
-        totalJobs: totalJobs,
-        completed: completed,
-        activeJobs: activeJobs,
-        overdueJobs: overdueJobs,
-        avgResolution: avgResolution,
-        avgRating: avgRating,
-        completionRate: completionRate,
-        avgSla: avgSla,
-        totalEngineers: stats.length,
-        onDuty: onDuty,
+        summary: summary,
         range: range,
       );
     }
@@ -188,16 +159,7 @@ class _TechnicianPerformanceScreenState
 
   Widget _webDashboard({
     required List<PerformanceStats> stats,
-    required int totalJobs,
-    required int completed,
-    required int activeJobs,
-    required int overdueJobs,
-    required double avgResolution,
-    required double avgRating,
-    required double completionRate,
-    required double avgSla,
-    required int totalEngineers,
-    required int onDuty,
+    required PerformanceSummary summary,
     required DateRange range,
   }) {
     return RefreshIndicator(
@@ -215,13 +177,8 @@ class _TechnicianPerformanceScreenState
             children: [
               // Summary stat cards
               _webSummaryCards(
-                totalJobs: totalJobs,
-                completed: completed,
-                activeJobs: activeJobs,
-                overdueJobs: overdueJobs,
-                avgResolution: avgResolution,
-                avgRating: avgRating,
-                completionRate: completionRate,
+                summary: summary,
+                isWide: isWide,
               ),
               const SizedBox(height: 20),
               // Main content: left panel + right sidebar
@@ -234,12 +191,7 @@ class _TechnicianPerformanceScreenState
                         flex: 7,
                         child: Column(
                           children: [
-                            _webPerformanceOverview(
-                              completionRate: completionRate,
-                              avgSla: avgSla,
-                              totalEngineers: totalEngineers,
-                              onDuty: onDuty,
-                            ),
+                            _webPerformanceOverview(summary),
                             const SizedBox(height: 20),
                             _webEngineerTable(stats),
                           ],
@@ -251,10 +203,10 @@ class _TechnicianPerformanceScreenState
                         child: Column(
                           children: [
                             _webJobDistribution(
-                              completed: completed,
-                              active: activeJobs,
-                              overdue: overdueJobs,
-                              total: totalJobs,
+                              completed: summary.completed,
+                              active: summary.activeJobs,
+                              overdue: summary.overdueJobs,
+                              total: summary.totalJobs,
                             ),
                             const SizedBox(height: 20),
                             _webTopPerformers(stats),
@@ -265,18 +217,13 @@ class _TechnicianPerformanceScreenState
                   ),
                 )
               else ...[
-                _webPerformanceOverview(
-                  completionRate: completionRate,
-                  avgSla: avgSla,
-                  totalEngineers: totalEngineers,
-                  onDuty: onDuty,
-                ),
+                _webPerformanceOverview(summary),
                 const SizedBox(height: 20),
                 _webJobDistribution(
-                  completed: completed,
-                  active: activeJobs,
-                  overdue: overdueJobs,
-                  total: totalJobs,
+                  completed: summary.completed,
+                  active: summary.activeJobs,
+                  overdue: summary.overdueJobs,
+                  total: summary.totalJobs,
                 ),
                 const SizedBox(height: 20),
                 _webTopPerformers(stats),
@@ -291,97 +238,115 @@ class _TechnicianPerformanceScreenState
   }
 
   Widget _webSummaryCards({
-    required int totalJobs,
-    required int completed,
-    required int activeJobs,
-    required int overdueJobs,
-    required double avgResolution,
-    required double avgRating,
-    required double completionRate,
+    required PerformanceSummary summary,
+    required bool isWide,
   }) {
-    return Row(
+    final cards = [
+      _webStatCard(
+        icon: Icons.work_outline,
+        iconBg: const Color(0xFFE8F5E9),
+        iconColor: _green,
+        title: 'Total Jobs',
+        value: '${summary.totalJobs}',
+        subtitle: '${summary.completed} done',
+        subtitleColor: _green,
+        subtitleSuffix: '· ${summary.activeJobs} active',
+        borderColor: const Color(0xFF1565C0),
+      ),
+      _webStatCard(
+        icon: Icons.check_circle_outline,
+        iconBg: const Color(0xFFE8F5E9),
+        iconColor: _green,
+        title: 'Completed',
+        value: '${summary.completed}',
+        subtitle: '${summary.completionRate.toStringAsFixed(1)}%',
+        subtitleColor: const Color(0xFF6B6B6B),
+        subtitleSuffix: 'completion rate',
+        borderColor: _green,
+      ),
+      _webStatCard(
+        icon: Icons.pending_actions_outlined,
+        iconBg: const Color(0xFFE3F2FD),
+        iconColor: const Color(0xFF1565C0),
+        title: 'Active Jobs',
+        value: '${summary.activeJobs}',
+        subtitle: summary.activeJobs > 0 ? '● Ongoing' : 'All clear',
+        subtitleColor: summary.activeJobs > 0 ? _green : const Color(0xFF6B6B6B),
+        borderColor: const Color(0xFF1565C0),
+      ),
+      _webStatCard(
+        icon: Icons.warning_amber_outlined,
+        iconBg: const Color(0xFFFFEBEE),
+        iconColor: const Color(0xFFD32F2F),
+        title: 'Overdue SLA',
+        value: '${summary.overdueJobs}',
+        subtitle: summary.overdueJobs > 0 ? 'Action Req' : 'On track',
+        subtitleColor: summary.overdueJobs > 0 ? const Color(0xFFD32F2F) : _green,
+        subtitleSuffix:
+            summary.overdueJobs > 0 ? 'Requires supervisor' : 'Within SLA',
+        isAlert: summary.overdueJobs > 0,
+        borderColor: const Color(0xFFD32F2F),
+      ),
+      _webStatCard(
+        icon: Icons.timer_outlined,
+        iconBg: const Color(0xFFE0F2F1),
+        iconColor: const Color(0xFF00897B),
+        title: 'Avg. Resolution',
+        value: summary.hasResolution
+            ? '${summary.avgResolutionHours.toStringAsFixed(1)}h'
+            : '-',
+        subtitle: 'Target < 5 hrs',
+        subtitleColor: const Color(0xFF6B6B6B),
+        borderColor: const Color(0xFF00897B),
+      ),
+      _webStatCard(
+        icon: Icons.star_outline_rounded,
+        iconBg: const Color(0xFFFFF8E1),
+        iconColor: const Color(0xFFFFB300),
+        title: 'Avg. Rating',
+        value: summary.ratingCount > 0
+            ? summary.avgRating.toStringAsFixed(1)
+            : '-',
+        subtitle: '/ 5.0',
+        subtitleColor: const Color(0xFF6B6B6B),
+        subtitleSuffix: summary.ratingCount > 0
+            ? '(${summary.ratingCount} review${summary.ratingCount == 1 ? '' : 's'})'
+            : 'No ratings yet',
+        borderColor: const Color(0xFFFFB300),
+      ),
+    ];
+
+    if (isWide) {
+      return Row(
+        children: [
+          for (var i = 0; i < cards.length; i++) ...[
+            if (i > 0) const SizedBox(width: 12),
+            Expanded(child: cards[i]),
+          ],
+        ],
+      );
+    }
+
+    return Column(
       children: [
-        Expanded(
-          child: _webStatCard(
-            icon: Icons.work_outline,
-            iconBg: const Color(0xFFE8F5E9),
-            iconColor: _green,
-            title: 'Total Jobs',
-            value: '$totalJobs',
-            subtitle: '▲ +12%',
-            subtitleColor: _green,
-            subtitleSuffix: 'vs last month',
-            borderColor: const Color(0xFF1565C0),
-          ),
+        Row(
+          children: [
+            Expanded(child: cards[0]),
+            const SizedBox(width: 12),
+            Expanded(child: cards[1]),
+            const SizedBox(width: 12),
+            Expanded(child: cards[2]),
+          ],
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _webStatCard(
-            icon: Icons.check_circle_outline,
-            iconBg: const Color(0xFFE8F5E9),
-            iconColor: _green,
-            title: 'Completed',
-            value: '$completed',
-            subtitle: '${completionRate.toStringAsFixed(1)}%',
-            subtitleColor: const Color(0xFF6B6B6B),
-            subtitleSuffix: 'completion rate',
-            borderColor: _green,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _webStatCard(
-            icon: Icons.pending_actions_outlined,
-            iconBg: const Color(0xFFE3F2FD),
-            iconColor: const Color(0xFF1565C0),
-            title: 'Active Jobs',
-            value: '$activeJobs',
-            subtitle: '● Ongoing',
-            subtitleColor: _green,
-            borderColor: const Color(0xFF1565C0),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _webStatCard(
-            icon: Icons.warning_amber_outlined,
-            iconBg: const Color(0xFFFFEBEE),
-            iconColor: const Color(0xFFD32F2F),
-            title: 'Overdue SLA',
-            value: '$overdueJobs',
-            subtitle: 'Action Req',
-            subtitleColor: const Color(0xFFD32F2F),
-            subtitleSuffix: 'Requires supervisor',
-            isAlert: overdueJobs > 0,
-            borderColor: const Color(0xFFD32F2F),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _webStatCard(
-            icon: Icons.timer_outlined,
-            iconBg: const Color(0xFFE0F2F1),
-            iconColor: const Color(0xFF00897B),
-            title: 'Avg. Resolution',
-            value: avgResolution > 0 ? '${avgResolution.toStringAsFixed(1)}h' : '-',
-            subtitle: 'Target < 5 hrs',
-            subtitleColor: const Color(0xFF6B6B6B),
-            borderColor: const Color(0xFF00897B),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _webStatCard(
-            icon: Icons.star_outline_rounded,
-            iconBg: const Color(0xFFFFF8E1),
-            iconColor: const Color(0xFFFFB300),
-            title: 'Avg. Rating',
-            value: avgRating > 0 ? avgRating.toStringAsFixed(1) : '-',
-            subtitle: '/ 5.0',
-            subtitleColor: const Color(0xFF6B6B6B),
-            subtitleSuffix: 'Based on reviews',
-            borderColor: const Color(0xFFFFB300),
-          ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(child: cards[3]),
+            const SizedBox(width: 12),
+            Expanded(child: cards[4]),
+            const SizedBox(width: 12),
+            Expanded(child: cards[5]),
+          ],
         ),
       ],
     );
@@ -493,12 +458,8 @@ class _TechnicianPerformanceScreenState
     );
   }
 
-  Widget _webPerformanceOverview({
-    required double completionRate,
-    required double avgSla,
-    required int totalEngineers,
-    required int onDuty,
-  }) {
+  Widget _webPerformanceOverview(PerformanceSummary summary) {
+    final totalLabel = _tab == 0 ? 'Total Engineers' : 'Total Managers';
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -537,33 +498,35 @@ class _TechnicianPerformanceScreenState
               Expanded(
                 child: _webCircularProgress(
                   label: 'Completion Rate',
-                  value: completionRate,
+                  value: summary.completionRate,
                   color: _green,
-                  subtitle: '▲ +2.6% vs last month',
+                  subtitle: '${summary.completed} of ${summary.totalJobs} jobs',
                 ),
               ),
               const SizedBox(width: 24),
               Expanded(
                 child: _webCircularProgress(
                   label: 'SLA Compliance',
-                  value: avgSla,
+                  value: summary.slaCompliance,
                   color: _green,
-                  subtitle: '▲ +3.2% vs last month',
+                  subtitle: summary.completed > 0
+                      ? '${summary.slaMetCount} of ${summary.completed} within SLA'
+                      : 'No completed jobs',
                 ),
               ),
               const SizedBox(width: 24),
               Expanded(
                 child: _webStatBox(
                   icon: Icons.groups_outlined,
-                  value: '$totalEngineers',
-                  label: 'Total Engineers',
+                  value: '${summary.totalPeople}',
+                  label: totalLabel,
                 ),
               ),
               const SizedBox(width: 24),
               Expanded(
                 child: _webStatBox(
                   icon: Icons.person_outline,
-                  value: '$onDuty',
+                  value: '${summary.onDuty}',
                   label: 'On Duty',
                 ),
               ),
@@ -658,27 +621,33 @@ class _TechnicianPerformanceScreenState
           child: Icon(icon, size: 24, color: _green),
         ),
         const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              value,
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: _webInk,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: _webInk,
+                ),
               ),
-            ),
-            Text(
-              label,
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 11,
-                color: Color(0xFF6B6B6B),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 11,
+                  color: Color(0xFF6B6B6B),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -827,7 +796,15 @@ class _TechnicianPerformanceScreenState
   }
 
   Widget _webTopPerformers(List<PerformanceStats> stats) {
-    final top = stats.take(3).toList();
+    final top = stats.where((s) => s.completed > 0).toList()
+      ..sort((a, b) {
+        final bySla = b.slaCompliance.compareTo(a.slaCompliance);
+        if (bySla != 0) return bySla;
+        final byDone = b.completed.compareTo(a.completed);
+        if (byDone != 0) return byDone;
+        return b.avgRating.compareTo(a.avgRating);
+      });
+    final leaders = top.take(3).toList();
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -861,10 +838,20 @@ class _TechnicianPerformanceScreenState
             ],
           ),
           const SizedBox(height: 16),
-          for (var i = 0; i < top.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
-            _webTopPerformerRow(i + 1, top[i]),
-          ],
+          if (leaders.isEmpty)
+            const Text(
+              'No completed jobs in this range',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12,
+                color: Color(0xFF6B6B6B),
+              ),
+            )
+          else
+            for (var i = 0; i < leaders.length; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              _webTopPerformerRow(i + 1, leaders[i]),
+            ],
         ],
       ),
     );
@@ -922,6 +909,9 @@ class _TechnicianPerformanceScreenState
   }
 
   Widget _webEngineerTable(List<PerformanceStats> stats) {
+    final isManagerTab = _tab == 1;
+    final tableTitle = isManagerTab ? 'Manager Performance' : 'Engineer Performance';
+    final nameHeader = isManagerTab ? 'Manager' : 'Engineer';
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -938,15 +928,21 @@ class _TechnicianPerformanceScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.all(20),
+          Padding(
+            padding: const EdgeInsets.all(20),
             child: Row(
               children: [
-                Icon(Icons.engineering_outlined, size: 20, color: _green),
-                SizedBox(width: 8),
+                Icon(
+                  isManagerTab
+                      ? Icons.manage_accounts_outlined
+                      : Icons.engineering_outlined,
+                  size: 20,
+                  color: _green,
+                ),
+                const SizedBox(width: 8),
                 Text(
-                  'Engineer Performance',
-                  style: TextStyle(
+                  tableTitle,
+                  style: const TextStyle(
                     fontFamily: 'Montserrat',
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -961,17 +957,17 @@ class _TechnicianPerformanceScreenState
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             color: const Color(0xFFF8FAF8),
-            child: const Row(
+            child: Row(
               children: [
-                SizedBox(width: 30, child: Text('#', style: _tableHeaderStyle)),
-                Expanded(flex: 3, child: Text('Engineer', style: _tableHeaderStyle)),
-                Expanded(flex: 2, child: Text('Completed', style: _tableHeaderStyle)),
-                Expanded(flex: 1, child: Text('Active', style: _tableHeaderStyle)),
-                Expanded(flex: 1, child: Text('Overdue', style: _tableHeaderStyle)),
-                Expanded(flex: 2, child: Text('Completion', style: _tableHeaderStyle)),
-                Expanded(flex: 1, child: Text('SLA', style: _tableHeaderStyle)),
-                Expanded(flex: 1, child: Text('Rating', style: _tableHeaderStyle)),
-                Expanded(flex: 1, child: Text('Status', style: _tableHeaderStyle)),
+                const SizedBox(width: 30, child: Text('#', style: _tableHeaderStyle)),
+                Expanded(flex: 3, child: Text(nameHeader, style: _tableHeaderStyle)),
+                const Expanded(flex: 2, child: Text('Completed', style: _tableHeaderStyle)),
+                const Expanded(flex: 1, child: Text('Active', style: _tableHeaderStyle)),
+                const Expanded(flex: 1, child: Text('Overdue', style: _tableHeaderStyle)),
+                const Expanded(flex: 2, child: Text('Completion', style: _tableHeaderStyle)),
+                const Expanded(flex: 1, child: Text('SLA', style: _tableHeaderStyle)),
+                const Expanded(flex: 1, child: Text('Rating', style: _tableHeaderStyle)),
+                const Expanded(flex: 1, child: Text('Status', style: _tableHeaderStyle)),
               ],
             ),
           ),
@@ -990,10 +986,13 @@ class _TechnicianPerformanceScreenState
   );
 
   Widget _webTableRow(int index, PerformanceStats s) {
-    final totalTasks = s.created + s.active;
-    final completionPct = totalTasks > 0 ? (s.completed / totalTasks * 100) : 0.0;
+    final completionPct = s.completionRate;
     final isOnDuty = s.active > 0;
-    final isOnBreak = s.active == 0 && s.completed == 0;
+    final statusLabel = s.isOverloaded
+        ? 'Overloaded'
+        : isOnDuty
+            ? 'On Duty'
+            : 'Available';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -1135,11 +1134,13 @@ class _TechnicianPerformanceScreenState
                 fontFamily: 'Montserrat',
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: s.slaCompliance >= 80
-                    ? _green
-                    : s.slaCompliance >= 50
-                        ? const Color(0xFFE08600)
-                        : const Color(0xFFD32F2F),
+                color: s.completed == 0
+                    ? const Color(0xFF6B6B6B)
+                    : s.slaCompliance >= 80
+                        ? _green
+                        : s.slaCompliance >= 50
+                            ? const Color(0xFFE08600)
+                            : const Color(0xFFD32F2F),
               ),
             ),
           ),
@@ -1150,7 +1151,7 @@ class _TechnicianPerformanceScreenState
                 const Icon(Icons.star, size: 14, color: Color(0xFFFFB300)),
                 const SizedBox(width: 4),
                 Text(
-                  s.avgRating == 0 ? '-' : s.avgRating.toStringAsFixed(1),
+                  s.ratingCount == 0 ? '-' : s.avgRating.toStringAsFixed(1),
                   style: const TextStyle(
                     fontFamily: 'Montserrat',
                     fontSize: 12,
@@ -1166,7 +1167,7 @@ class _TechnicianPerformanceScreenState
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: isOnBreak
+                color: s.isOverloaded
                     ? const Color(0xFFFFF8E1)
                     : isOnDuty
                         ? const Color(0xFFE8F5E9)
@@ -1174,13 +1175,13 @@ class _TechnicianPerformanceScreenState
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                isOnBreak ? 'On Break' : isOnDuty ? 'On Duty' : 'Available',
+                statusLabel,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: 'Montserrat',
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: isOnBreak
+                  color: s.isOverloaded
                       ? const Color(0xFFE08600)
                       : isOnDuty
                           ? _green
@@ -1389,32 +1390,7 @@ class _TechnicianPerformanceScreenState
       return;
     }
 
-    var totalJobs = 0;
-    var completed = 0;
-    var activeJobs = 0;
-    var overdueJobs = 0;
-    var totalResolution = 0.0;
-    var totalRating = 0.0;
-    var resolutionCount = 0;
-    var ratingCount = 0;
-    for (final stat in stats) {
-      totalJobs += stat.created + stat.active;
-      completed += stat.completed;
-      activeJobs += stat.active;
-      overdueJobs += stat.overdue;
-      if (stat.avgResolutionHours > 0) {
-        totalResolution += stat.avgResolutionHours;
-        resolutionCount++;
-      }
-      if (stat.avgRating > 0) {
-        totalRating += stat.avgRating;
-        ratingCount++;
-      }
-    }
-    final avgResolution =
-        resolutionCount > 0 ? totalResolution / resolutionCount : 0.0;
-    final avgRating = ratingCount > 0 ? totalRating / ratingCount : 0.0;
-    final completionRate = totalJobs > 0 ? (completed / totalJobs) * 100 : 0.0;
+    final summary = PerformanceSummary.fromStats(stats);
 
     String csv(String value) {
       if (value.contains(',') ||
@@ -1428,22 +1404,29 @@ class _TechnicianPerformanceScreenState
 
     final buffer = StringBuffer()
       ..writeln('Metric,Value')
-      ..writeln('Total Jobs,$totalJobs')
-      ..writeln('Completed,$completed')
-      ..writeln('Active Jobs,$activeJobs')
-      ..writeln('Overdue SLA,$overdueJobs')
-      ..writeln('Average Resolution (hrs),${avgResolution.toStringAsFixed(1)}')
-      ..writeln('Average Rating,${avgRating.toStringAsFixed(1)}')
-      ..writeln('Completion Rate (%),${completionRate.toStringAsFixed(1)}')
+      ..writeln('Total Jobs,${summary.totalJobs}')
+      ..writeln('Completed,${summary.completed}')
+      ..writeln('Active Jobs,${summary.activeJobs}')
+      ..writeln('Overdue SLA,${summary.overdueJobs}')
+      ..writeln(
+        'Average Resolution (hrs),${summary.hasResolution ? summary.avgResolutionHours.toStringAsFixed(1) : '-'}',
+      )
+      ..writeln(
+        'Average Rating,${summary.ratingCount > 0 ? summary.avgRating.toStringAsFixed(1) : '-'}',
+      )
+      ..writeln('Completion Rate (%),${summary.completionRate.toStringAsFixed(1)}')
+      ..writeln('SLA Compliance (%),${summary.slaCompliance.toStringAsFixed(1)}')
       ..writeln()
       ..writeln(
-        'Name,Created,Completed,Active,Overdue,Avg Resolution (hrs),Avg Rating,SLA %',
+        'Name,Created,Completed,Active,Overdue,Completion %,Avg Resolution (hrs),Avg Rating,SLA %',
       );
     for (final stat in stats) {
       buffer.writeln(
         '${csv(stat.name)},${stat.created},${stat.completed},${stat.active},'
-        '${stat.overdue},${stat.avgResolutionHours},${stat.avgRating},'
-        '${stat.slaCompliance}',
+        '${stat.overdue},${stat.completionRate.toStringAsFixed(1)},'
+        '${stat.resolutionCount > 0 ? stat.avgResolutionHours.toStringAsFixed(1) : '-'},'
+        '${stat.ratingCount > 0 ? stat.avgRating.toStringAsFixed(1) : '-'},'
+        '${stat.completed > 0 ? stat.slaCompliance.toStringAsFixed(1) : '-'}',
       );
     }
 
@@ -1789,9 +1772,9 @@ class _TechnicianPerformanceScreenState
             children: [
               _metric(
                 'Avg Resolve',
-                s.avgResolutionHours == 0
+                s.resolutionCount == 0
                     ? '-'
-                    : '${s.avgResolutionHours.toStringAsFixed(0)}h',
+                    : '${s.avgResolutionHours.toStringAsFixed(1)}h',
                 const Color(0xFF00897B),
               ),
               _metric(

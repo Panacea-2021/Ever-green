@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart' hide TaskStatus;
+import '../../../core/utils/create_confirmation_poll.dart';
+import '../../../shared/providers/auth_state_provider.dart';
+import '../../auth/domain/models/user_model.dart';
 import '../domain/models/task_event.dart';
 import '../domain/models/task_item.dart';
 
@@ -18,6 +22,62 @@ final taskItemsProvider =
       .watch(tasksProvider)
       .whenData((tasks) => tasks.map(TaskItem.fromService).toList());
 });
+
+/// Scopes [all] tasks to match the exact task list shown on the signed-in
+/// role's primary Tasks / My Tasks / My Service Tasks board.
+List<TaskItem> scopeTasksForRoleBoard(
+  Iterable<TaskItem> all, {
+  required UserRole role,
+  required int userId,
+  bool isWeb = kIsWeb,
+}) {
+  if (isWeb) {
+    if (role.isTechnicianLevel) {
+      return all.where((t) => t.visibleToTechnician(userId)).toList();
+    }
+    if (role == UserRole.client) {
+      return all
+          .where((t) => t.clientId != null && t.clientId == userId)
+          .toList();
+    }
+    return all.toList();
+  }
+
+  Iterable<TaskItem> scoped = all;
+  if (role == UserRole.seniorTechnician) {
+    final seen = <String>{};
+    scoped = all.where((t) {
+      if (!t.visibleToTechnician(userId)) return false;
+      final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
+      return seen.add(key);
+    });
+  } else if (role == UserRole.client) {
+    scoped = all.where(
+      (t) => t.clientId != null && t.clientId == userId && !t.isDeleted,
+    );
+  } else if (role == UserRole.coldRoomTechnician ||
+      role == UserRole.clientAdmin ||
+      role == UserRole.technician) {
+    scoped = all.where((t) => !t.isDeleted);
+  }
+  return scoped.toList();
+}
+
+/// Counts [tasks] across every backend [ServiceStatus] bucket so Dashboard and
+/// My Tasks status cards stay identical.
+Map<ServiceStatus, int> countByServiceStatus(Iterable<TaskItem> tasks) {
+  final counts = <ServiceStatus, int>{
+    ServiceStatus.open: 0,
+    ServiceStatus.hold: 0,
+    ServiceStatus.inProgress: 0,
+    ServiceStatus.completed: 0,
+    ServiceStatus.closed: 0,
+  };
+  for (final task in tasks) {
+    counts[task.serviceStatus] = (counts[task.serviceStatus] ?? 0) + 1;
+  }
+  return counts;
+}
 
 /// Single source of truth for tasks across the app's feature set (SLA,
 /// escalation, approvals, ratings, performance, search): the current ticket
@@ -192,11 +252,52 @@ class TaskActions {
   }
 
   Future<List<String>> _upload(List<XFile> files, String folder) async {
-    final urls = <String>[];
-    for (final file in files) {
-      urls.add(await _repo.uploadFile(file, folderName: folder));
+    if (files.isEmpty) return const [];
+    return Future.wait([
+      for (final file in files) _repo.uploadFile(file, folderName: folder),
+    ]);
+  }
+
+  /// Creates a task via `user/createTask` while concurrently polling
+  /// [tasksProvider] so slow notification/email delivery on the backend does
+  /// not hold up the UI once the ticket row exists.
+  Future<void> _createTaskWithPoll({
+    required Map<String, dynamic> body,
+    required bool alreadyExisted,
+    required bool Function(ServiceTask task) matchesCreated,
+    int? equipmentId,
+  }) async {
+    final startedAt = DateTime.now().toUtc();
+    final existing = _ref.read(tasksProvider).valueOrNull;
+    final baselineIds = existing?.map((t) => t.id).toSet();
+
+    await runWithCreateConfirmationPoll<bool>(
+      alreadyExisted: alreadyExisted,
+      submit: () async {
+        await _post('user/createTask', body);
+        return true;
+      },
+      checkCreated: () async {
+        _ref.invalidate(tasksProvider);
+        final tasks = await _ref.read(tasksProvider.future);
+        final found = tasks.any((t) {
+          if (baselineIds != null) {
+            if (baselineIds.contains(t.id)) return false;
+          } else if (t.createdAt != null &&
+              t.createdAt!.toUtc().isBefore(
+                    startedAt.subtract(const Duration(seconds: 30)),
+                  )) {
+            return false;
+          }
+          return matchesCreated(t);
+        });
+        return found ? true : null;
+      },
+    );
+    _ref.invalidate(tasksProvider);
+    if (equipmentId != null) {
+      _ref.invalidate(activeTaskForEquipmentProvider(equipmentId));
     }
-    return urls;
   }
 
   /// A due date is due by the end of that local day.
@@ -224,20 +325,33 @@ class TaskActions {
     List<XFile> imageFiles = const [],
   }) async {
     final images = await _upload(imageFiles, 'tasks');
-    await _post('user/createTask', {
-      'equipment_link': equipmentId,
-      'name': name,
-      'description': description,
-      ...issueTypeBody(issueType),
-      'client_link': clientId,
-      if (location != null && location.trim().isNotEmpty)
-        'location': location.trim(),
-      'images': images,
-      if (priority != null) 'priority': priority.key,
-      if (dueDate != null) 'due_date': _date(dueDate),
-    });
-    _ref.invalidate(tasksProvider);
-    _ref.invalidate(activeTaskForEquipmentProvider(equipmentId));
+    final normalizedName = name.trim().toLowerCase();
+    final existing = _ref.read(tasksProvider).valueOrNull;
+    final alreadyExisted = existing != null &&
+        existing.any(
+          (t) =>
+              t.equipment?.id == equipmentId &&
+              !TaskItem.fromService(t).isClosed,
+        );
+    await _createTaskWithPoll(
+      equipmentId: equipmentId,
+      alreadyExisted: alreadyExisted,
+      body: {
+        'equipment_link': equipmentId,
+        'name': name,
+        'description': description,
+        ...issueTypeBody(issueType),
+        'client_link': clientId,
+        if (location != null && location.trim().isNotEmpty)
+          'location': location.trim(),
+        'images': images,
+        if (priority != null) 'priority': priority.key,
+        if (dueDate != null) 'due_date': _date(dueDate),
+      },
+      matchesCreated: (t) =>
+          t.equipment?.id == equipmentId &&
+          t.name.trim().toLowerCase() == normalizedName,
+    );
   }
 
   /// Body of an individual ticket: no company or equipment, just the person
@@ -275,9 +389,16 @@ class TaskActions {
     List<XFile> imageFiles = const [],
   }) async {
     final images = await _upload(imageFiles, 'tasks');
-    await _post(
-      'user/createTask',
-      individualTaskBody(
+    final normalizedName = name.trim().toLowerCase();
+    final normalizedContactName = contactName.trim().toLowerCase();
+    final normalizedPhone = contactPhone.trim();
+    // Individual tickets can legitimately share subject/contact across new tickets
+    // when distinct by baselineIds, so pass alreadyExisted only when there is no
+    // baseline (to avoid matching older tickets on cold cache without baselineIds).
+    final existing = _ref.read(tasksProvider).valueOrNull;
+    await _createTaskWithPoll(
+      alreadyExisted: existing == null,
+      body: individualTaskBody(
         name: name,
         description: description,
         issueType: issueType,
@@ -287,8 +408,13 @@ class TaskActions {
         address: address,
         images: images,
       ),
+      matchesCreated: (t) =>
+          t.equipment == null &&
+          t.name.trim().toLowerCase() == normalizedName &&
+          ((t.contactPhone ?? '').trim() == normalizedPhone ||
+              (t.contactName ?? '').trim().toLowerCase() ==
+                  normalizedContactName),
     );
-    _ref.invalidate(tasksProvider);
   }
 
   Future<void> update(
@@ -329,6 +455,9 @@ class TaskActions {
 
   /// Soft-deletes an open ticket; [reason] is required by the backend.
   Future<void> delete(TaskItem t, String reason) async {
+    if (_ref.read(currentUserRoleProvider) != UserRole.superAdmin) {
+      throw const RepositoryException('Only Super Admin can delete tasks');
+    }
     await _post('user/deleteTask', {'task_link': t.taskId, 'reason': reason});
     _ref.invalidate(deletedTasksProvider);
   }
@@ -456,12 +585,18 @@ class TaskActions {
     required bool asTechnician,
   }) async {
     final images = await _upload(imageFiles, 'out_images');
+    // Preserve any existing out_images already saved on the task alongside newly
+    // uploaded technician screenshots.
+    final mergedOutImages = <String>{
+      ...?t.source?.outImages.where((u) => u.trim().isNotEmpty),
+      ...images,
+    }.toList();
     await _post('user/updateTaskFeedback', {
       'task_link': t.taskId,
       'action_taken': actionTaken,
       'req_details': requirementDetails,
       'follow_up': followUp,
-      'out_images': images,
+      'out_images': mergedOutImages,
     });
     if (!asTechnician) {
       await _post('user/updateTaskStatus', {
