@@ -16,7 +16,6 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../amcs/data/amc_provider.dart';
-import '../../../amcs/domain/models/amc_contract.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../notifications/data/notifications_provider.dart';
 import '../../../tasks/data/task_provider.dart';
@@ -627,8 +626,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!Permissions.canViewOrgOverview(role)) return _buildMyTasksSummaryBar();
     final users = _users?.length ?? _userStats?.total;
     final companies = ref.watch(companiesProvider).valueOrNull;
-    final amcs =
-        companies == null ? null : activeAmcCompanies(companies).length;
+    final companyCount = companies?.length;
     final tasks = _counts?.total;
 
     return _summaryCard([
@@ -641,9 +639,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       _summaryDivider(),
       _summaryCell(
-        Icons.verified_outlined,
-        'AMCs',
-        amcs,
+        Icons.apartment_outlined,
+        'Companies',
+        companyCount,
         _Palette.amber,
         onTap: _open(Routes.amcs),
       ),
