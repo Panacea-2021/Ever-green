@@ -337,8 +337,40 @@ class _EditUserDialogState extends State<EditUserDialog> {
                   },
                 ),
               ],
-              if (!_hidesCompanyAssignment) ...[
-                const SizedBox(height: 16),
+              const SizedBox(height: 16),
+              if (_hidesCompanyAssignment) ...[
+                Row(
+                  children: [
+                    _fieldLabel('Company'),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.lock_outline,
+                      size: 13,
+                      color: Colors.grey.shade500,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  key: ValueKey('locked-company-${_role.name}'),
+                  initialValue: _lockedCompanyLabel(),
+                  enabled: false,
+                  readOnly: true,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 14,
+                    color: Color(0xFF808080),
+                  ),
+                  decoration: _inputDecoration().copyWith(
+                    filled: true,
+                    fillColor: const Color(0xFFF3F4F6),
+                    disabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppColors.divider),
+                    ),
+                  ),
+                ),
+              ] else ...[
                 _fieldLabel('Assign to company / AMC'),
                 const SizedBox(height: 8),
                 _companyPicker(),

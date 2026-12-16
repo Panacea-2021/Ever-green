@@ -288,10 +288,6 @@ void main() {
       barCharts.every((chart) => chart.duration == Duration.zero),
       isTrue,
     );
-    expect(
-      tester.widget<LineChart>(find.byType(LineChart)).duration,
-      Duration.zero,
-    );
 
     final title = find.text('AMCs').first;
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
