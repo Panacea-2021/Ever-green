@@ -113,4 +113,28 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('full-width WebSearchBar filters companies and clears cleanly',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_screen());
+    await tester.pumpAndSettle();
+
+    final searchField = find.byType(TextField);
+    expect(searchField, findsOneWidget);
+    expect(tester.getSize(searchField).width, greaterThan(900));
+
+    await tester.enterText(searchField, 'Active Company');
+    await tester.pumpAndSettle();
+    expect(find.text('Active Company'), findsWidgets);
+    expect(find.text('Inactive One'), findsNothing);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Inactive One'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

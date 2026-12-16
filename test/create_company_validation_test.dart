@@ -334,6 +334,18 @@ void main() {
       expect(repo.lastInput?.address, 'Hitech City, Hyderabad');
       expect(repo.lastInput?.adminPassword, isEmpty);
 
+      // Edit mode also supports Generate New Password and submits the generated password.
+      final genBtn = find.byKey(const Key('webRegeneratePassword'));
+      expect(genBtn, findsOneWidget);
+      await tester.ensureVisible(genBtn);
+      await tester.tap(genBtn);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(updateBtn);
+      await tester.tap(updateBtn);
+      await tester.pumpAndSettle();
+      expect(repo.updateCalls, 2);
+      expect(repo.lastInput?.adminPassword, isNotEmpty);
+
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     });

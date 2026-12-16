@@ -696,48 +696,60 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
                               const SizedBox(height: 16),
 
-                              if (issueTypesAsync.hasError &&
-                                  issueTypes.isEmpty)
-                                _statusField(
-                                  'Couldn\'t load issue types — tap to retry',
-                                  onTap: () =>
-                                      ref.invalidate(issueTypesProvider),
-                                )
-                              else
-                                _buildInlineDropdownField<int>(
-                                  label: l10n?.issueType ?? 'Issue Type',
-                                  value: _issueTypeId,
-                                  items: [
-                                    for (final it in issueTypes)
-                                      (it.id, it.name),
-                                  ],
-                                  onChanged: (value) =>
-                                      setState(() => _issueTypeId = value),
-                                ),
+                              WebForm.labeledField(
+                                l10n?.issueType ?? 'Issue Type',
+                                issueTypesAsync.hasError &&
+                                        issueTypes.isEmpty
+                                    ? _statusField(
+                                        'Couldn\'t load issue types — tap to retry',
+                                        onTap: () =>
+                                            ref.invalidate(issueTypesProvider),
+                                      )
+                                    : _buildInlineDropdownField<int>(
+                                        label: l10n?.issueType ?? 'Issue Type',
+                                        value: _issueTypeId,
+                                        items: [
+                                          for (final it in issueTypes)
+                                            (it.id, it.name),
+                                        ],
+                                        onChanged: (value) =>
+                                            setState(() => _issueTypeId = value),
+                                      ),
+                              ),
 
                               const SizedBox(height: 16),
 
                               // Subject Field
-                              _buildTextField(
-                                label: 'Subject',
-                                controller: _subjectController,
-                                hintText: 'Enter subject',
+                              WebForm.labeledField(
+                                l10n?.subject ?? 'Subject',
+                                _buildTextField(
+                                  label: l10n?.subject ?? 'Subject',
+                                  controller: _subjectController,
+                                  hintText: l10n?.enterSubject ?? 'Enter subject',
+                                ),
                               ),
 
                               const SizedBox(height: 16),
 
                               // Description Field
-                              _buildTextField(
-                                label: 'Description',
-                                controller: _descriptionController,
-                                hintText: 'Enter description',
-                                maxLines: 4,
+                              WebForm.labeledField(
+                                l10n?.description ?? 'Description',
+                                _buildTextField(
+                                  label: l10n?.description ?? 'Description',
+                                  controller: _descriptionController,
+                                  hintText: l10n?.enterDescription ??
+                                      'Enter description',
+                                  maxLines: 4,
+                                ),
                               ),
 
                               const SizedBox(height: 16),
 
                               // Image Upload Section
-                              _buildImageUploadSection(),
+                              WebForm.labeledField(
+                                'Attach Images',
+                                _buildImageUploadSection(),
+                              ),
 
                               const SizedBox(height: 100),
                             ],
@@ -915,7 +927,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                     Icons.notes_rounded,
                                   ),
                                   const SizedBox(height: 20),
-                                  _buildImageUploadSection(),
+                                  WebForm.labeledField(
+                                    'Attach Images',
+                                    _buildImageUploadSection(),
+                                  ),
                                   const SizedBox(height: 24),
                                   if (!_isEdit) Align(
                                     alignment: Alignment.centerRight,
@@ -1463,27 +1478,39 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
           const SizedBox(height: 22),
 
-          _companyField(companies, lockCompany),
+          WebForm.labeledField(
+            AppLocalizations.of(context)?.company ?? 'Company',
+            _companyField(companies, lockCompany),
+          ),
 
-          const SizedBox(height: 19),
+          const SizedBox(height: 16),
 
           // Branch Dropdown
-          _branchDropdown(companies, lockCompany),
+          WebForm.labeledField(
+            AppLocalizations.of(context)?.branch ?? 'Branch',
+            _branchDropdown(companies, lockCompany),
+          ),
 
-          const SizedBox(height: 19),
+          const SizedBox(height: 16),
 
-          _equipmentField(equipments, selectedEquipment),
+          WebForm.labeledField(
+            AppLocalizations.of(context)?.equipment ?? 'Equipment',
+            _equipmentField(equipments, selectedEquipment),
+          ),
 
-          const SizedBox(height: 19),
+          const SizedBox(height: 16),
 
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: _locationController,
-            builder: (context, value, _) => KeyedSubtree(
-              key: const Key('taskLocationField'),
-              child: _pickerField(
-                label: 'Location (e.g. Block B, 2nd floor)',
-                value: value.text.trim().isEmpty ? null : value.text.trim(),
-                onTap: _pickLocation,
+          WebForm.labeledField(
+            AppLocalizations.of(context)?.location ?? 'Location',
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _locationController,
+              builder: (context, value, _) => KeyedSubtree(
+                key: const Key('taskLocationField'),
+                child: _pickerField(
+                  label: 'Location (e.g. Block B, 2nd floor)',
+                  value: value.text.trim().isEmpty ? null : value.text.trim(),
+                  onTap: _pickLocation,
+                ),
               ),
             ),
           ),

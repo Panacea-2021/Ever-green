@@ -151,6 +151,14 @@ void main() {
 
     expect(find.text('Update Individual Task'), findsOneWidget);
     expect(find.text('Create Individual Task'), findsNothing);
+    expect(find.text('Person Name *'), findsOneWidget);
+    expect(find.text('Mobile Number *'), findsOneWidget);
+    expect(find.text('Address *'), findsOneWidget);
+    expect(find.text('Issue Type'), findsOneWidget);
+    expect(find.text('Priority'), findsOneWidget);
+    expect(find.text('Task Title *'), findsOneWidget);
+    expect(find.text('Description'), findsOneWidget);
+    expect(find.text('Attach Images'), findsOneWidget);
     expect(find.text('Ramesh Kumar'), findsOneWidget);
     expect(find.text('9876543210'), findsOneWidget);
     expect(find.text('12 MG Road, Hyderabad'), findsOneWidget);

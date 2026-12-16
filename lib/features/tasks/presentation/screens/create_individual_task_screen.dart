@@ -356,7 +356,7 @@ class _CreateIndividualTaskScreenState
                           ),
                         )
                       : Text(
-                          selectedName ?? 'Issue Type',
+                          selectedName ?? 'Select issue type',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontFamily: 'Montserrat',
@@ -464,7 +464,7 @@ class _CreateIndividualTaskScreenState
               children: [
                 Expanded(
                   child: Text(
-                    selectedName ?? 'Priority',
+                    selectedName ?? 'Select priority',
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: 'Montserrat',
@@ -492,27 +492,36 @@ class _CreateIndividualTaskScreenState
         onChanged: (v) => setState(() => _priority = v),
       );
 
-  Widget _nameField() => _buildTextField(
-        controller: _nameController,
-        hintText: 'Person name *',
-        textCapitalization: TextCapitalization.words,
+  Widget _nameField() => WebForm.labeledField(
+        'Person Name *',
+        _buildTextField(
+          controller: _nameController,
+          hintText: 'Enter person name',
+          textCapitalization: TextCapitalization.words,
+        ),
       );
 
-  Widget _phoneField() => _buildTextField(
-        controller: _phoneController,
-        hintText: 'Mobile number *',
-        keyboardType: TextInputType.phone,
-        inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
-          LengthLimitingTextInputFormatter(20),
-        ],
+  Widget _phoneField() => WebForm.labeledField(
+        'Mobile Number *',
+        _buildTextField(
+          controller: _phoneController,
+          hintText: 'Enter mobile number',
+          keyboardType: TextInputType.phone,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
+            LengthLimitingTextInputFormatter(20),
+          ],
+        ),
       );
 
-  Widget _addressField() => _buildTextField(
-        controller: _addressController,
-        hintText: 'Address *',
-        maxLines: 3,
-        textCapitalization: TextCapitalization.sentences,
+  Widget _addressField() => WebForm.labeledField(
+        'Address *',
+        _buildTextField(
+          controller: _addressController,
+          hintText: 'Enter address',
+          maxLines: 3,
+          textCapitalization: TextCapitalization.sentences,
+        ),
       );
 
   /// Web layout: centred task form with header actions and bottom Save/Create.
@@ -586,20 +595,32 @@ class _CreateIndividualTaskScreenState
                   ),
                   _individualTaskSection(
                     children: [
-                      WebForm.row(_webIssueTypeField(), _webPriorityField()),
-                      const SizedBox(height: WebForm.gap),
-                      _buildTextField(
-                        controller: _titleController,
-                        hintText: 'Task title *',
+                      WebForm.row(
+                        WebForm.labeledField('Issue Type', _webIssueTypeField()),
+                        WebForm.labeledField('Priority', _webPriorityField()),
                       ),
                       const SizedBox(height: WebForm.gap),
-                      _buildTextField(
-                        controller: _descriptionController,
-                        hintText: 'Enter description',
-                        maxLines: 4,
+                      WebForm.labeledField(
+                        'Task Title *',
+                        _buildTextField(
+                          controller: _titleController,
+                          hintText: 'Enter task title',
+                        ),
+                      ),
+                      const SizedBox(height: WebForm.gap),
+                      WebForm.labeledField(
+                        'Description',
+                        _buildTextField(
+                          controller: _descriptionController,
+                          hintText: 'Enter description',
+                          maxLines: 4,
+                        ),
                       ),
                       const SizedBox(height: 20),
-                      _buildImageUploadSection(),
+                      WebForm.labeledField(
+                        'Attach Images',
+                        _buildImageUploadSection(),
+                      ),
                     ],
                   ),
                   leftFlex: 2,
@@ -787,22 +808,31 @@ class _CreateIndividualTaskScreenState
                       children: [
                         _buildContactCard(),
                         const SizedBox(height: 16),
-                        _webIssueTypeField(),
+                        WebForm.labeledField('Issue Type', _webIssueTypeField()),
                         const SizedBox(height: 16),
-                        _webPriorityField(),
+                        WebForm.labeledField('Priority', _webPriorityField()),
                         const SizedBox(height: 16),
-                        _buildTextField(
-                          controller: _titleController,
-                          hintText: 'Task title *',
+                        WebForm.labeledField(
+                          'Task Title *',
+                          _buildTextField(
+                            controller: _titleController,
+                            hintText: 'Enter task title',
+                          ),
                         ),
                         const SizedBox(height: 16),
-                        _buildTextField(
-                          controller: _descriptionController,
-                          hintText: 'Enter description',
-                          maxLines: 4,
+                        WebForm.labeledField(
+                          'Description',
+                          _buildTextField(
+                            controller: _descriptionController,
+                            hintText: 'Enter description',
+                            maxLines: 4,
+                          ),
                         ),
                         const SizedBox(height: 16),
-                        _buildImageUploadSection(),
+                        WebForm.labeledField(
+                          'Attach Images',
+                          _buildImageUploadSection(),
+                        ),
                         const SizedBox(height: 100),
                       ],
                     ),
@@ -893,28 +923,11 @@ class _CreateIndividualTaskScreenState
             ),
           ),
           const SizedBox(height: 22),
-          _buildTextField(
-            controller: _nameController,
-            hintText: 'Person name *',
-            textCapitalization: TextCapitalization.words,
-          ),
-          const SizedBox(height: 19),
-          _buildTextField(
-            controller: _phoneController,
-            hintText: 'Mobile number *',
-            keyboardType: TextInputType.phone,
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
-              LengthLimitingTextInputFormatter(20),
-            ],
-          ),
-          const SizedBox(height: 19),
-          _buildTextField(
-            controller: _addressController,
-            hintText: 'Address *',
-            maxLines: 3,
-            textCapitalization: TextCapitalization.sentences,
-          ),
+          _nameField(),
+          const SizedBox(height: 16),
+          _phoneField(),
+          const SizedBox(height: 16),
+          _addressField(),
         ],
       ),
     );
