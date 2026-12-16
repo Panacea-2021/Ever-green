@@ -16,6 +16,7 @@ import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
 import '../../../audit/data/audit_logger.dart';
@@ -442,7 +443,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     _amcType = c.isAmc ? c.amcType : null;
     _startDate = c.isAmc ? c.amcStartDay : null;
     _endDate = c.isAmc ? c.amcEndDay : null;
-    _existingLogo = c.logo;
+    _existingLogo = c.logo ?? c.imageUrl;
     _selectedImage = null;
   }
 
@@ -911,7 +912,36 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
   }
 
+  void _removeCompanyImage() {
+    setState(() {
+      _selectedImage = null;
+      _existingLogo = null;
+    });
+  }
+
+  bool get _hasCompanyImage =>
+      _selectedImage != null || (_existingLogo?.trim().isNotEmpty ?? false);
+
+  String? get _existingLogoUrl {
+    final raw = _existingLogo?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final resolved = mediaUrl(raw);
+    return resolved.isEmpty ? null : resolved;
+  }
+
+  void _openCompanyImagePreview() {
+    if (!_hasCompanyImage) return;
+    showUploadedImagePreviewDialog(
+      context,
+      file: _selectedImage,
+      networkUrl: _selectedImage == null ? _existingLogoUrl : null,
+      title: 'Company Image',
+      onRemove: _removeCompanyImage,
+    );
+  }
+
   void _handleImageUpload() {
+    final hasImage = _hasCompanyImage;
     if (kIsWeb) {
       showDialog<void>(
         context: context,
@@ -1019,6 +1049,16 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                       ),
                     ),
                   ),
+                  if (hasImage) ...[
+                    const SizedBox(height: 12),
+                    buildRemoveImagePickerTile(
+                      label: 'Remove Image',
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _removeCompanyImage();
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 10),
                 ],
               ),
@@ -1092,6 +1132,16 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 _pickImage(ImageSource.gallery);
               },
             ),
+            if (hasImage) ...[
+              const SizedBox(height: 8),
+              buildRemoveImagePickerTile(
+                label: 'Remove Image',
+                onTap: () {
+                  Navigator.pop(context);
+                  _removeCompanyImage();
+                },
+              ),
+            ],
             const SizedBox(height: 10),
           ],
         ),
@@ -1896,7 +1946,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   }
 
   Widget _webUploadArea() {
-    final hasImage = _selectedImage != null || _existingLogo != null;
+    final hasImage = _hasCompanyImage;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -1910,20 +1960,30 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           ),
           child: Row(
             children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFCFE3D4)),
+              if (hasImage)
+                RemovableImageThumb(
+                  file: _selectedImage,
+                  networkUrl: _selectedImage == null ? _existingLogoUrl : null,
+                  size: 64,
+                  removeButtonKey: const ValueKey('company-image-remove-cross'),
+                  onTap: _openCompanyImagePreview,
+                  onRemove: _removeCompanyImage,
+                )
+              else
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFCFE3D4)),
+                  ),
+                  child: const Icon(
+                    Icons.cloud_upload_outlined,
+                    color: Color(0xFF278245),
+                    size: 26,
+                  ),
                 ),
-                child: Icon(
-                  hasImage ? Icons.check_circle : Icons.cloud_upload_outlined,
-                  color: const Color(0xFF278245),
-                  size: 26,
-                ),
-              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -2408,56 +2468,76 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           color: const Color(0xFFEBEDFF),
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.06),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: _selectedImage != null || _existingLogo != null
-                    ? const Icon(
-                        Icons.check_circle,
-                        color: Color(0xFF6366F1),
-                        size: 24,
-                      )
-                    : Icon(
+        child: _hasCompanyImage
+            ? Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  RemovableImageThumb(
+                    file: _selectedImage,
+                    networkUrl:
+                        _selectedImage == null ? _existingLogoUrl : null,
+                    size: 76,
+                    removeButtonKey:
+                        const ValueKey('company-image-remove-cross'),
+                    onTap: _openCompanyImagePreview,
+                    onRemove: _removeCompanyImage,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    _selectedImage?.name ?? 'Image Selected',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Icon(
                         Icons.cloud_upload_outlined,
                         color: Colors.black.withValues(alpha: 0.55),
                         size: 24,
                       ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Please upload Company image here',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Jpg,Png upto 5MB',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: Colors.black.withValues(alpha: 0.5),
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              _selectedImage != null || _existingLogo != null
-                  ? 'Image Selected'
-                  : 'Please upload Company image here',
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _selectedImage?.name ?? 'Jpg,Png upto 5MB',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 12,
-                fontWeight: FontWeight.w400,
-                color: Colors.black.withValues(alpha: 0.5),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
