@@ -360,6 +360,16 @@ bool canAssignFromCard(TaskItem t, UserRole role) {
   return role == UserRole.manager;
 }
 
+/// Whether the board row or card shows a direct Accept button for [user].
+bool canAcceptFromCard(TaskItem t, User? user) {
+  final role = user?.role ?? UserRole.client;
+  if (!role.isTechnicianLevel || t.isDeleted || t.isClosed) return false;
+  if (t.isAccepted || t.acceptedById != null) return false;
+  if (t.isUnassigned && t.status == TaskStatus.open) return true;
+  final isMine = t.technicianId != null && t.technicianId == user?.backendId;
+  return isMine && t.isAwaitingAcceptance;
+}
+
 /// Runs [action] behind a blocking spinner, then shows [success] or the
 /// failure message. Returns whether it succeeded.
 Future<bool> runTaskAction(

@@ -13,12 +13,16 @@ class TaskBoardCard extends StatelessWidget {
     required this.task,
     required this.onTap,
     required this.onReport,
+    this.onAccept,
     this.onAssign,
   });
 
   final TaskItem task;
   final VoidCallback onTap;
   final VoidCallback onReport;
+
+  /// Non-null when a technician can accept this newly created/assigned task.
+  final VoidCallback? onAccept;
 
   /// Null hides Assign / Reassign and Report takes the full width.
   final VoidCallback? onAssign;
@@ -215,10 +219,20 @@ class TaskBoardCard extends StatelessWidget {
                 Expanded(
                   child: _button(
                     'Report',
-                    filled: true,
+                    filled: onAccept == null,
                     onTap: onReport,
                   ),
                 ),
+                if (onAccept != null) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _button(
+                      'Accept',
+                      filled: true,
+                      onTap: onAccept!,
+                    ),
+                  ),
+                ],
                 if (onAssign != null) ...[
                   const SizedBox(width: 12),
                   Expanded(

@@ -719,10 +719,14 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   }
 
   Widget _webTaskCard(TaskItem t, UserRole role) {
+    final user = ref.watch(currentUserProvider);
     return _WebTaskCard(
       task: t,
       onTap: () => context.push('${Routes.taskDetails}/${t.id}'),
       onReport: () => _handler.serviceReport(t),
+      onAccept: canAcceptFromCard(t, user)
+          ? () => _handler.run(t, TaskAction.accept)
+          : null,
       onAssign: canAssignFromCard(t, role)
           ? () => _handler.assign(t, reassign: t.hasAssignee)
           : null,
@@ -1031,10 +1035,14 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   }
 
   Widget _taskCard(TaskItem t, UserRole role) {
+    final user = ref.watch(currentUserProvider);
     return TaskBoardCard(
       task: t,
       onTap: () => context.push('${Routes.taskDetails}/${t.id}'),
       onReport: () => _handler.serviceReport(t),
+      onAccept: canAcceptFromCard(t, user)
+          ? () => _handler.run(t, TaskAction.accept)
+          : null,
       onAssign: canAssignFromCard(t, role)
           ? () => _handler.assign(t, reassign: t.hasAssignee)
           : null,
@@ -1370,6 +1378,7 @@ class _WebTaskCard extends StatefulWidget {
     required this.task,
     required this.onTap,
     required this.onReport,
+    this.onAccept,
     this.onAssign,
     this.onToggleStar,
   });
@@ -1377,6 +1386,7 @@ class _WebTaskCard extends StatefulWidget {
   final TaskItem task;
   final VoidCallback onTap;
   final VoidCallback onReport;
+  final VoidCallback? onAccept;
   final VoidCallback? onAssign;
   final VoidCallback? onToggleStar;
 
@@ -1620,8 +1630,22 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                       Row(
                         children: [
                           Expanded(
-                            child: _button('Report', filled: true, onTap: widget.onReport),
+                            child: _button(
+                              'Report',
+                              filled: widget.onAccept == null,
+                              onTap: widget.onReport,
+                            ),
                           ),
+                          if (widget.onAccept != null) ...[
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _button(
+                                'Accept',
+                                filled: true,
+                                onTap: widget.onAccept!,
+                              ),
+                            ),
+                          ],
                           if (widget.onAssign != null) ...[
                             const SizedBox(width: 12),
                             Expanded(
