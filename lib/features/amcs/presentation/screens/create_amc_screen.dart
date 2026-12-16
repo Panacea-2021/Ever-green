@@ -16,6 +16,7 @@ import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
 import '../../../audit/data/audit_logger.dart';
@@ -442,7 +443,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     _amcType = c.isAmc ? c.amcType : null;
     _startDate = c.isAmc ? c.amcStartDay : null;
     _endDate = c.isAmc ? c.amcEndDay : null;
-    _existingLogo = c.logo;
+    _existingLogo = c.logo ?? c.imageUrl;
     _selectedImage = null;
   }
 
@@ -533,8 +534,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final name = _companyController.text.trim();
     final branch = _branchNameController.text.trim();
     final gst = _gstController.text.trim().toUpperCase();
-    final address = _addressController.text.trim();
     final email = _companyEmailController.text.trim();
+    final address = _addressController.text.trim();
     if (name.isEmpty) return 'Please enter company name';
     if (branch.isEmpty) return 'Please enter branch name';
     if (email.isNotEmpty && Validators.email(email) != null) {
@@ -565,28 +566,47 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       return 'End date must be after the start date';
     }
 
+    final mgrErrors = _managerFieldErrors();
+    if (mgrErrors.isNotEmpty) return mgrErrors.values.first;
+    return null;
+  }
+
+  /// Validates Company Manager Details only when the user enters any manager
+  /// field (or edits a company with an existing linked manager). The
+  /// pre-filled auto-generated create password alone keeps the section optional.
+  Map<String, String> _managerFieldErrors() {
+    final errors = <String, String>{};
     final mgrName = _nameController.text.trim();
     final mgrMobile = _mobileController.text.trim();
     final mgrEmail = _emailController.text.trim();
     final mgrPassword = _passwordController.text.trim();
-    if (mgrName.isEmpty) return 'Please enter company manager name';
-    if (mgrMobile.isEmpty) return 'Please enter mobile number';
-    if (!_mobilePattern.hasMatch(mgrMobile)) {
-      return 'Please enter valid mobile number';
+    final anyManagerInput = mgrName.isNotEmpty ||
+        mgrMobile.isNotEmpty ||
+        mgrEmail.isNotEmpty ||
+        _hasLinkedAdmin;
+    if (!anyManagerInput) return errors;
+
+    if (mgrName.isEmpty) {
+      errors['managerName'] = 'Please fill Name';
     }
-    if (mgrEmail.isEmpty) return 'Please enter manager email';
-    if (Validators.email(mgrEmail) != null) {
-      return 'Please enter a valid manager email';
+    if (mgrMobile.isEmpty) {
+      errors['managerMobile'] = 'Please fill Mobile Number';
+    } else if (!_mobilePattern.hasMatch(mgrMobile)) {
+      errors['managerMobile'] = 'Please enter a valid Mobile Number';
+    }
+    if (mgrEmail.isEmpty) {
+      errors['managerEmail'] = 'Please enter Email';
+    } else if (Validators.email(mgrEmail) != null) {
+      errors['managerEmail'] = 'Please enter a valid Email';
     }
     final passwordRequired = !widget.isEdit || !_hasLinkedAdmin;
     if (passwordRequired && mgrPassword.isEmpty) {
-      return 'Please enter password';
-    }
-    if (mgrPassword.isNotEmpty &&
+      errors['managerPassword'] = 'Please enter Password';
+    } else if (mgrPassword.isNotEmpty &&
         (mgrPassword.length < 6 || mgrPassword.length > 20)) {
-      return 'Password must be 6 to 20 characters';
+      errors['managerPassword'] = 'Password must be 6 to 20 characters';
     }
-    return null;
+    return errors;
   }
 
   /// A new client admin is being created (no POC linked yet), so their
@@ -642,30 +662,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       }
     }
 
-    final mgrName = _nameController.text.trim();
-    final mgrMobile = _mobileController.text.trim();
-    final mgrEmail = _emailController.text.trim();
-    final mgrPassword = _passwordController.text.trim();
-    if (mgrName.isEmpty) {
-      errors['managerName'] = 'Please fill Name';
-    }
-    if (mgrMobile.isEmpty) {
-      errors['managerMobile'] = 'Please fill Mobile Number';
-    } else if (!_mobilePattern.hasMatch(mgrMobile)) {
-      errors['managerMobile'] = 'Please enter a valid Mobile Number';
-    }
-    if (mgrEmail.isEmpty) {
-      errors['managerEmail'] = 'Please enter Email';
-    } else if (Validators.email(mgrEmail) != null) {
-      errors['managerEmail'] = 'Please enter a valid Email';
-    }
-    final passwordRequired = !widget.isEdit || !_hasLinkedAdmin;
-    if (passwordRequired && mgrPassword.isEmpty) {
-      errors['managerPassword'] = 'Please enter Password';
-    } else if (mgrPassword.isNotEmpty &&
-        (mgrPassword.length < 6 || mgrPassword.length > 20)) {
-      errors['managerPassword'] = 'Password must be 6 to 20 characters';
-    }
+    errors.addAll(_managerFieldErrors());
 
     setState(() {
       _webErrors
@@ -780,8 +777,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         adminEmail: changed(_emailController.text, original?.pocEmail),
         adminPassword:
             widget.isEdit || _hasAdminDetails ? _passwordController.text : '',
-        sendCredentials:
-            webCreate && !_hasAdminDetails ? false : _sendCredentials,
+        sendCredentials: !_hasAdminDetails ? false : _sendCredentials,
       );
 
       final ({Company? company, bool emailSent}) saved;
@@ -858,7 +854,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         }
         return;
       }
-      showSuccessToast(context, successMsg, isWarning: emailFailed);
+      _showTopNotification(
+        context,
+        message: successMsg,
+        type: emailFailed ? _NotifType.warning : _NotifType.success,
+      );
       if (mounted) {
         try {
           if (context.canPop()) {
@@ -911,7 +911,36 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
   }
 
+  void _removeCompanyImage() {
+    setState(() {
+      _selectedImage = null;
+      _existingLogo = null;
+    });
+  }
+
+  bool get _hasCompanyImage =>
+      _selectedImage != null || (_existingLogo?.trim().isNotEmpty ?? false);
+
+  String? get _existingLogoUrl {
+    final raw = _existingLogo?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final resolved = mediaUrl(raw);
+    return resolved.isEmpty ? null : resolved;
+  }
+
+  void _openCompanyImagePreview() {
+    if (!_hasCompanyImage) return;
+    showUploadedImagePreviewDialog(
+      context,
+      file: _selectedImage,
+      networkUrl: _selectedImage == null ? _existingLogoUrl : null,
+      title: 'Company Image',
+      onRemove: _removeCompanyImage,
+    );
+  }
+
   void _handleImageUpload() {
+    final hasImage = _hasCompanyImage;
     if (kIsWeb) {
       showDialog<void>(
         context: context,
@@ -1019,6 +1048,16 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                       ),
                     ),
                   ),
+                  if (hasImage) ...[
+                    const SizedBox(height: 12),
+                    buildRemoveImagePickerTile(
+                      label: 'Remove Image',
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _removeCompanyImage();
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 10),
                 ],
               ),
@@ -1092,6 +1131,16 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 _pickImage(ImageSource.gallery);
               },
             ),
+            if (hasImage) ...[
+              const SizedBox(height: 8),
+              buildRemoveImagePickerTile(
+                label: 'Remove Image',
+                onTap: () {
+                  Navigator.pop(context);
+                  _removeCompanyImage();
+                },
+              ),
+            ],
             const SizedBox(height: 10),
           ],
         ),
@@ -1230,7 +1279,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           _webSection(
                             icon: Icons.person_outline,
                             title: 'Company Manager Details',
-                            subtitle: 'Enter primary contact details',
+                            subtitle: 'Enter primary contact details (Optional)',
                             children: _webClientFields(),
                           ),
                           const SizedBox(height: 24),
@@ -1499,7 +1548,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerName',
           _webField(
             controller: _nameController,
-            hint: 'Name *',
+            hint: 'Name',
             icon: Icons.person_outline,
           ),
         ),
@@ -1507,7 +1556,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerMobile',
           _webField(
             controller: _mobileController,
-            hint: 'Mobile Number *',
+            hint: 'Mobile Number',
             icon: Icons.phone_outlined,
             keyboardType: TextInputType.phone,
           ),
@@ -1519,7 +1568,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'managerEmail',
           _webField(
             controller: _emailController,
-            hint: 'Email *',
+            hint: 'Email',
             icon: Icons.alternate_email,
             keyboardType: TextInputType.emailAddress,
           ),
@@ -1532,7 +1581,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               'managerPassword',
               _webField(
                 controller: _passwordController,
-                hint: 'Password *',
+                hint: 'Password',
                 icon: Icons.lock_outline,
                 isPassword: true,
               ),
@@ -1896,7 +1945,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   }
 
   Widget _webUploadArea() {
-    final hasImage = _selectedImage != null || _existingLogo != null;
+    final hasImage = _hasCompanyImage;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -1910,20 +1959,30 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           ),
           child: Row(
             children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFCFE3D4)),
+              if (hasImage)
+                RemovableImageThumb(
+                  file: _selectedImage,
+                  networkUrl: _selectedImage == null ? _existingLogoUrl : null,
+                  size: 64,
+                  removeButtonKey: const ValueKey('company-image-remove-cross'),
+                  onTap: _openCompanyImagePreview,
+                  onRemove: _removeCompanyImage,
+                )
+              else
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFCFE3D4)),
+                  ),
+                  child: const Icon(
+                    Icons.cloud_upload_outlined,
+                    color: Color(0xFF278245),
+                    size: 26,
+                  ),
                 ),
-                child: Icon(
-                  hasImage ? Icons.check_circle : Icons.cloud_upload_outlined,
-                  color: const Color(0xFF278245),
-                  size: 26,
-                ),
-              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -2323,7 +2382,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 6),
             Text(
-              'Enter primary contact details',
+              'Enter primary contact details (Optional)',
               style: TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 15,
@@ -2334,23 +2393,23 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 22),
 
-            _pillField(controller: _nameController, hint: 'Name *'),
+            _pillField(controller: _nameController, hint: 'Name'),
             const SizedBox(height: 19),
             _pillField(
               controller: _mobileController,
-              hint: 'Mobile Number *',
+              hint: 'Mobile Number',
               keyboardType: TextInputType.phone,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _emailController,
-              hint: 'Email *',
+              hint: 'Email',
               keyboardType: TextInputType.emailAddress,
             ),
             const SizedBox(height: 19),
             _pillField(
               controller: _passwordController,
-              hint: 'Password *',
+              hint: 'Password',
               isPassword: true,
             ),
             if (!widget.isEdit)
@@ -2408,56 +2467,76 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           color: const Color(0xFFEBEDFF),
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.06),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: _selectedImage != null || _existingLogo != null
-                    ? const Icon(
-                        Icons.check_circle,
-                        color: Color(0xFF6366F1),
-                        size: 24,
-                      )
-                    : Icon(
+        child: _hasCompanyImage
+            ? Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  RemovableImageThumb(
+                    file: _selectedImage,
+                    networkUrl:
+                        _selectedImage == null ? _existingLogoUrl : null,
+                    size: 76,
+                    removeButtonKey:
+                        const ValueKey('company-image-remove-cross'),
+                    onTap: _openCompanyImagePreview,
+                    onRemove: _removeCompanyImage,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    _selectedImage?.name ?? 'Image Selected',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Icon(
                         Icons.cloud_upload_outlined,
                         color: Colors.black.withValues(alpha: 0.55),
                         size: 24,
                       ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Please upload Company image here',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Jpg,Png upto 5MB',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: Colors.black.withValues(alpha: 0.5),
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              _selectedImage != null || _existingLogo != null
-                  ? 'Image Selected'
-                  : 'Please upload Company image here',
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _selectedImage?.name ?? 'Jpg,Png upto 5MB',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 12,
-                fontWeight: FontWeight.w400,
-                color: Colors.black.withValues(alpha: 0.5),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -2580,7 +2659,6 @@ class _TopNotificationState extends State<_TopNotification>
     vsync: this,
     duration: const Duration(milliseconds: 250),
   )..forward();
-
   Timer? _dismissTimer;
 
   @override
@@ -2621,10 +2699,8 @@ class _TopNotificationState extends State<_TopNotification>
           Icons.error_outline
         ),
     };
-    final topInset = MediaQuery.paddingOf(context).top;
     return Positioned(
-      top: topInset + 16,
-      left: kIsWeb ? null : 16,
+      top: 16,
       right: 16,
       child: FadeTransition(
         opacity: _ctrl,

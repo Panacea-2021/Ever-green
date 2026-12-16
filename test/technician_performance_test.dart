@@ -3,6 +3,7 @@ import 'package:evergreen/core/models/backend_models.dart' as backend;
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
 import 'package:evergreen/features/technicians/data/performance_provider.dart';
 import 'package:evergreen/features/technicians/presentation/screens/technician_performance_screen.dart';
+import 'package:evergreen/features/technicians/presentation/screens/technician_tasks_screen.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ backend.ServiceTask _task({
   required backend.TaskStatus status,
   required DateTime createdAt,
   DateTime? closedAt,
+  DateTime? updatedAt,
   int? techId,
   String? techName,
   int? acceptedById,
@@ -32,6 +34,7 @@ backend.ServiceTask _task({
     priority: priority,
     createdAt: createdAt,
     closedAt: closedAt,
+    updatedAt: updatedAt,
     deletedAt: deletedAt,
     rating: rating,
     technician: techId == null
@@ -228,4 +231,165 @@ void main() {
       expect(find.text('Meena Manager'), findsWidgets);
     });
   }
+
+  test(
+      'technicianPerformanceProvider counts completed tasks via updatedAt and labels by acceptedByName',
+      () async {
+    final container = ProviderContainer(
+      overrides: [
+        tasksProvider.overrideWith(
+          (ref) async => [
+            _task(
+              id: 201,
+              status: backend.TaskStatus.completed,
+              createdAt: inRange,
+              updatedAt: inRange.add(const Duration(minutes: 45)),
+              techId: 30,
+              techName: 'Original Assignee',
+              acceptedById: 31,
+              acceptedByName: 'Suresh',
+              rating: 4,
+            ),
+          ],
+        ),
+        performanceRangeProvider.overrideWith(
+          (ref) => DateRange.fromPreset(RangePreset.month, now),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(tasksProvider.future);
+    final stats = container.read(technicianPerformanceProvider);
+    expect(stats, hasLength(1));
+    final suresh = stats.first;
+    expect(suresh.personId, 31);
+    expect(suresh.name, 'Suresh');
+    expect(suresh.completed, 1);
+    expect(suresh.active, 0);
+    expect(suresh.slaCompliance, 100.0);
+    expect(suresh.avgRating, 4.0);
+    final summary = PerformanceSummary.fromStats(stats);
+    expect(summary.completed, 1);
+    expect(summary.activeJobs, 0);
+  });
+
+  testWidgets('mobile performance screen renders team overview and card stats',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final tasks = <backend.ServiceTask>[
+      _task(
+        id: 301,
+        status: backend.TaskStatus.completed,
+        createdAt: inRange,
+        updatedAt: inRange.add(const Duration(minutes: 30)),
+        techId: 11,
+        techName: 'Arjun',
+        managerId: 21,
+        managerName: 'Meena Manager',
+        rating: 5,
+      ),
+      _task(
+        id: 302,
+        status: backend.TaskStatus.open,
+        createdAt: inRange,
+        techId: 12,
+        techName: 'Kiran',
+        managerId: 21,
+        managerName: 'Meena Manager',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+          tasksProvider.overrideWith((ref) async => tasks),
+          performanceRangeProvider.overrideWith(
+            (ref) => DateRange.fromPreset(RangePreset.month, now),
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: TechnicianPerformanceScreen(isWebOverride: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('mobile-performance-summary')), findsOneWidget);
+    expect(find.text('Team Overview'), findsOneWidget);
+    expect(find.text('Arjun'), findsOneWidget);
+    expect(find.text('Kiran'), findsOneWidget);
+    expect(find.text('Completion (1/1)'), findsOneWidget);
+    expect(find.text('Completion (0/1)'), findsOneWidget);
+
+    await tester.tap(find.textContaining('EG Manager').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Manager Overview'), findsOneWidget);
+    expect(find.text('Meena Manager'), findsOneWidget);
+  });
+
+  testWidgets(
+      'TechnicianTasksScreen deduplicates, excludes deleted, and matches ownerId',
+      (tester) async {
+    tester.view.physicalSize = const Size(480, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final tasks = <backend.ServiceTask>[
+      _task(
+        id: 401,
+        status: backend.TaskStatus.open,
+        createdAt: inRange,
+        techId: 50,
+        techName: 'Other Tech',
+        acceptedById: 42,
+        acceptedByName: 'Ravi',
+      ),
+      _task(
+        id: 401,
+        status: backend.TaskStatus.open,
+        createdAt: inRange,
+        techId: 50,
+        techName: 'Other Tech',
+        acceptedById: 42,
+        acceptedByName: 'Ravi',
+      ),
+      _task(
+        id: 402,
+        status: backend.TaskStatus.open,
+        createdAt: inRange,
+        deletedAt: inRange,
+        techId: 42,
+        techName: 'Ravi',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tasksProvider.overrideWith((ref) async => tasks),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: TechnicianTasksScreen(
+            technicianId: '42',
+            technicianName: 'Ravi',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ravi'), findsOneWidget);
+    expect(find.text('1 task'), findsOneWidget);
+    expect(find.text('Open (1)'), findsOneWidget);
+    expect(find.text('Job 401'), findsOneWidget);
+  });
 }

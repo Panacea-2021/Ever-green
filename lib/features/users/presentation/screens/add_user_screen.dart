@@ -714,9 +714,10 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
             _buildMobileTextField(
               controller: _nameController,
               hintText: 'Full name',
-              validator: (value) => (value == null || value.trim().isEmpty)
-                  ? 'Please enter name'
-                  : null,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r"[a-zA-Z\s.'-]")),
+              ],
+              validator: Validators.personName,
             ),
           ],
         );
@@ -1567,9 +1568,12 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                         _buildTextField(
                           controller: _nameController,
                           hintText: 'Name',
-                          validator: (value) => (value == null || value.trim().isEmpty)
-                              ? 'Please enter name'
-                              : null,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r"[a-zA-Z\s.'-]"),
+                            ),
+                          ],
+                          validator: Validators.personName,
                         ),
                       ],
                     ),

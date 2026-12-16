@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/router/routes.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../tasks/data/task_provider.dart';
 import '../../data/csv_exporter.dart';
@@ -54,6 +55,7 @@ class _TechnicianPerformanceScreenState
         : ref.watch(managerPerformanceProvider);
 
     if (_isWeb) return _webBuild(range, async, stats);
+    final summary = PerformanceSummary.fromStats(stats);
     return Scaffold(
       backgroundColor: const Color(0xFFF7F9F7),
       body: Stack(
@@ -69,9 +71,10 @@ class _TechnicianPerformanceScreenState
             ),
           ),
           SafeArea(
+            bottom: false,
             child: Column(
               children: [
-                if (!kIsWeb) _header(context),
+                if (!_isWeb) _header(context),
                 _roleTabs(),
                 _rangeBar(range),
                 const SizedBox(height: 4),
@@ -108,8 +111,10 @@ class _TechnicianPerformanceScreenState
                                         16,
                                         24,
                                       ),
-                                      itemCount: stats.length,
-                                      itemBuilder: (_, i) => _card(stats[i]),
+                                      itemCount: stats.length + 1,
+                                      itemBuilder: (_, i) => i == 0
+                                          ? _mobileSummaryCard(summary)
+                                          : _card(stats[i - 1]),
                                     ),
                             ),
                 ),
@@ -1489,7 +1494,13 @@ class _TechnicianPerformanceScreenState
       child: Row(
         children: [
           GestureDetector(
-            onTap: () => context.pop(),
+            onTap: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go(Routes.home);
+              }
+            },
             child: Container(
               width: 42,
               height: 42,
@@ -1554,6 +1565,8 @@ class _TechnicianPerformanceScreenState
             ),
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 13,
@@ -1602,33 +1615,7 @@ class _TechnicianPerformanceScreenState
     final selected = range.preset == p;
     final label = p == RangePreset.custom && selected ? range.summary : p.label;
     return GestureDetector(
-      onTap: () async {
-        if (p == RangePreset.custom) {
-          final picked = await showDateRangePicker(
-            context: context,
-            firstDate: DateTime(2020),
-            lastDate: DateTime(2035),
-            initialDateRange: DateTimeRange(start: range.start, end: range.end),
-            builder: (context, child) => Theme(
-              data: Theme.of(context).copyWith(
-                colorScheme: const ColorScheme.light(
-                  primary: _green,
-                  onPrimary: Colors.white,
-                  onSurface: Color(0xFF1F1F1F),
-                ),
-              ),
-              child: child!,
-            ),
-          );
-          if (picked != null) {
-            ref.read(performanceRangeProvider.notifier).state =
-                DateRange.custom(picked.start, picked.end);
-          }
-        } else {
-          ref.read(performanceRangeProvider.notifier).state =
-              DateRange.fromPreset(p);
-        }
-      },
+      onTap: () => _selectRange(p, range),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         alignment: Alignment.center,
@@ -1674,20 +1661,19 @@ class _TechnicianPerformanceScreenState
     );
   }
 
-  Widget _card(PerformanceStats s) {
+  Widget _mobileSummaryCard(PerformanceSummary summary) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 17),
-      padding: const EdgeInsets.all(18),
+      key: const ValueKey('mobile-performance-summary'),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(32),
-        border: s.isOverloaded
-            ? Border.all(color: const Color(0xFFE08600), width: 1.3)
-            : null,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFDCE7DF)),
         boxShadow: const [
           BoxShadow(
             color: Color(0xFFE0D9EE),
-            blurRadius: 32,
+            blurRadius: 24,
             offset: Offset(0, 4),
           ),
         ],
@@ -1697,105 +1683,278 @@ class _TechnicianPerformanceScreenState
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 22,
-                backgroundColor: const Color(0xFFEBF0EA),
-                child: Text(
-                  s.name.isNotEmpty ? s.name[0] : '?',
-                  style: const TextStyle(
-                    color: _green,
-                    fontFamily: 'Montserrat',
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  s.name,
+                  _tab == 0 ? 'Team Overview' : 'Manager Overview',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontFamily: 'Montserrat',
-                    fontSize: 16,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: Color(0xFF1F1F1F),
                   ),
                 ),
               ),
-              if (s.overdue > 0)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFDE8E8),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '${s.overdue} overdue',
-                    style: const TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFFD32F2F),
-                    ),
-                  ),
-                )
-              else if (s.isOverloaded)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFF4E5),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'Overloaded',
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFFE08600),
-                    ),
-                  ),
+              const SizedBox(width: 8),
+              Text(
+                '${summary.totalPeople} ${_tab == 0 ? 'engineers' : 'managers'}',
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _green,
                 ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _metric('Created', '${s.created}', const Color(0xFF1565C0)),
-              _metric('Completed', '${s.completed}', _green),
-              _metric('Active', '${s.active}', const Color(0xFF6A1B9A)),
+              ),
             ],
           ),
           const SizedBox(height: 12),
           Row(
             children: [
+              _metric('Total Jobs', '${summary.totalJobs}', const Color(0xFF1565C0)),
+              _metric('Completed', '${summary.completed}', _green),
+              _metric('Active', '${summary.activeJobs}', const Color(0xFF6A1B9A)),
               _metric(
-                'Avg Resolve',
-                s.resolutionCount == 0
-                    ? '-'
-                    : '${s.avgResolutionHours.toStringAsFixed(1)}h',
-                const Color(0xFF00897B),
+                'Overdue',
+                '${summary.overdueJobs}',
+                summary.overdueJobs > 0
+                    ? const Color(0xFFD32F2F)
+                    : const Color(0xFF6B6B6B),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _metric(
+                'Completion',
+                '${summary.completionRate.toStringAsFixed(0)}%',
+                _green,
               ),
               _metric(
                 'SLA Met',
-                s.completed == 0
+                summary.completed == 0
                     ? '-'
-                    : '${s.slaCompliance.toStringAsFixed(0)}%',
-                s.slaCompliance >= 80
-                    ? _green
-                    : s.slaCompliance >= 50
-                        ? const Color(0xFFE08600)
-                        : const Color(0xFFD32F2F),
+                    : '${summary.slaCompliance.toStringAsFixed(0)}%',
+                summary.completed == 0
+                    ? const Color(0xFF6B6B6B)
+                    : summary.slaCompliance >= 80
+                        ? _green
+                        : summary.slaCompliance >= 50
+                            ? const Color(0xFFE08600)
+                            : const Color(0xFFD32F2F),
               ),
               _metric(
-                'Rating',
-                s.avgRating == 0 ? '-' : s.avgRating.toStringAsFixed(1),
-                const Color(0xFFFFB300),
+                'Avg Resolve',
+                summary.hasResolution
+                    ? '${summary.avgResolutionHours.toStringAsFixed(1)}h'
+                    : '-',
+                const Color(0xFF00897B),
+              ),
+              _metric(
+                'Avg Rating',
+                summary.ratingCount == 0
+                    ? '-'
+                    : summary.avgRating.toStringAsFixed(1),
+                summary.ratingCount == 0
+                    ? const Color(0xFF6B6B6B)
+                    : const Color(0xFFFFB300),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _card(PerformanceStats s) {
+    final canOpenTasks = _tab == 0 && s.personId != null;
+    final initial = s.name.trim().isNotEmpty
+        ? s.name.trim()[0].toUpperCase()
+        : '?';
+    final slaColor = s.completed == 0
+        ? const Color(0xFF6B6B6B)
+        : s.slaCompliance >= 80
+            ? _green
+            : s.slaCompliance >= 50
+                ? const Color(0xFFE08600)
+                : const Color(0xFFD32F2F);
+    final ratingColor = s.ratingCount == 0
+        ? const Color(0xFF6B6B6B)
+        : const Color(0xFFFFB300);
+
+    return GestureDetector(
+      onTap: canOpenTasks
+          ? () => context.push(
+                Routes.technicianTasks,
+                extra: {
+                  'technicianId': '${s.personId}',
+                  'technicianName': s.name,
+                },
+              )
+          : null,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 17),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(32),
+          border: s.isOverloaded
+              ? Border.all(color: const Color(0xFFE08600), width: 1.3)
+              : null,
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0xFFE0D9EE),
+              blurRadius: 32,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: const Color(0xFFEBF0EA),
+                  child: Text(
+                    initial,
+                    style: const TextStyle(
+                      color: _green,
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    s.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1F1F1F),
+                    ),
+                  ),
+                ),
+                if (s.overdue > 0)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFDE8E8),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '${s.overdue} overdue',
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFD32F2F),
+                      ),
+                    ),
+                  )
+                else if (s.isOverloaded)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF4E5),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text(
+                      'Overloaded',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFE08600),
+                      ),
+                    ),
+                  ),
+                if (canOpenTasks) ...[
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: Color(0xFF9BA59D),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                _metric('Created', '${s.created}', const Color(0xFF1565C0)),
+                _metric('Completed', '${s.completed}', _green),
+                _metric('Active', '${s.active}', const Color(0xFF6A1B9A)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _metric(
+                  'Avg Resolve',
+                  s.resolutionCount == 0
+                      ? '-'
+                      : '${s.avgResolutionHours.toStringAsFixed(1)}h',
+                  const Color(0xFF00897B),
+                ),
+                _metric(
+                  'SLA Met',
+                  s.completed == 0
+                      ? '-'
+                      : '${s.slaCompliance.toStringAsFixed(0)}%',
+                  slaColor,
+                ),
+                _metric(
+                  'Rating',
+                  s.ratingCount == 0 ? '-' : s.avgRating.toStringAsFixed(1),
+                  ratingColor,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Text(
+                  'Completion (${s.completed}/${s.totalJobs})',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF6B6B6B),
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${s.completionRate.toStringAsFixed(0)}%',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: _green,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: s.completionRate / 100,
+                backgroundColor: _webLine,
+                valueColor: const AlwaysStoppedAnimation(_green),
+                minHeight: 5,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

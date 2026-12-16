@@ -74,8 +74,8 @@ List<ReportSheet> dashboardSheets(ReportsDashboard data) {
       ['Inactive AMCs', '${amcs.inactive}'],
       ['AMCs expiring soon', '${amcs.expiringSoon}'],
       ['Total equipment', '${equipment.total}'],
-      ['Operational equipment', '${equipment.operational}'],
-      ['Equipment needing attention', '${equipment.needsAttention}'],
+      ['Active equipment', '${equipment.active}'],
+      ['Deactive equipment', '${equipment.deactive}'],
       ['SLA compliance', '${data.slaCompliance}%'],
     ]),
     ReportSheet(
@@ -103,7 +103,6 @@ List<ReportSheet> taskSummarySheets(TaskSummaryReport data) => [
         ['Average resolution (hours)', '${data.avgResolutionHours}'],
       ]),
       _chartSheet('Tasks by priority', data.tasksByPriority),
-      _chartSheet('Tasks by call type', data.tasksByCallType),
       _chartSheet('Tasks by status', data.tasksByStatus),
       ReportSheet(
         'Daily trend',
@@ -204,7 +203,14 @@ List<ReportSheet> slaSheets(SlaComplianceReport data) => [
         const ['Priority', 'Total', 'Compliant', 'Rate %'],
         [
           for (final row in data.complianceByPriority)
-            [row.priority, '${row.total}', '${row.compliant}', row.rate == null ? 'Not measured' : '${row.rate}'],
+            [
+              row.priority,
+              '${row.total}',
+              '${row.compliant}',
+              row.rate == null
+                  ? (row.total == 0 ? 'No tasks' : 'Not measured')
+                  : '${row.rate}',
+            ],
         ],
       ),
       ReportSheet(

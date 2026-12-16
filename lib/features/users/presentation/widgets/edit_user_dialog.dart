@@ -92,6 +92,17 @@ class _EditUserDialogState extends State<EditUserDialog> {
     super.dispose();
   }
 
+  String _lockedCompanyLabel() {
+    if (widget.initialRole.isClientSide || _selectedCompanies.isEmpty) {
+      return 'EverGreen';
+    }
+    final matched = [
+      for (final c in widget.companies)
+        if (_selectedCompanies.contains(c.id)) c.displayName,
+    ];
+    return matched.isEmpty ? 'EverGreen' : matched.join(', ');
+  }
+
   void _submit() {
     final phone = _phone.text.trim();
     final password = widget.showPassword ? _password.text.trim() : '';
@@ -132,7 +143,9 @@ class _EditUserDialogState extends State<EditUserDialog> {
         phone: phone,
         email: _email.text.trim(),
         role: _role,
-        companyIds: _selectedCompanies.toList(),
+        companyIds: !_role.isClientSide && widget.initialRole.isClientSide
+            ? const <int>[]
+            : _selectedCompanies.toList(),
         password: password.isEmpty ? null : password,
       ),
     );
