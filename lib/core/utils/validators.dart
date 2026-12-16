@@ -9,6 +9,22 @@ class Validators {
     r'^[0-9]{10,15}$',
   );
 
+  static final RegExp _personNameRegex = RegExp(r"^[a-zA-Z][a-zA-Z\s.'-]*$");
+
+  static String? personName(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return 'Please enter name';
+    }
+    if (RegExp(r'\d').hasMatch(trimmed)) {
+      return 'Name must contain only characters, not numbers';
+    }
+    if (!_personNameRegex.hasMatch(trimmed)) {
+      return 'Please enter a valid name using letters only';
+    }
+    return null;
+  }
+
   static String? email(String? value) {
     if (value == null || value.isEmpty) {
       return 'Email is required';
