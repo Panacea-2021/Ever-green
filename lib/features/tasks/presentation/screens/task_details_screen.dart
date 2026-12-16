@@ -297,13 +297,8 @@ class TaskDetailsScreen extends ConsumerWidget {
           equipmentImageUrl: task?.source?.equipment?.imageUrl,
           priority: task?.priority.label,
           workDone: task?.resolutionNotes,
-          rating: task?.rating,
           feedback: task?.feedback,
         ),
-        if (task?.rating != null && task!.rating! > 0) ...[
-          const SizedBox(height: kIsWeb ? 14 : 20),
-          _buildClientRatingCard(task.rating!, task.feedback),
-        ],
         if (task != null && actions.isNotEmpty) ...[
           const SizedBox(height: kIsWeb ? 14 : 20),
           _buildActionsCard(context, ref, task, actions),
@@ -621,133 +616,6 @@ class TaskDetailsScreen extends ConsumerWidget {
               color: Color(0xFFB26A00),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildClientRatingCard(int rating, String? feedback) {
-    final safeRating = rating.clamp(1, 5);
-    final comment = feedback?.trim() ?? '';
-    return Container(
-      key: const ValueKey('task-details-rating-card'),
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 11),
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFE0D9EE).withValues(alpha: 0.75),
-            blurRadius: 32,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8E1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.star_rounded,
-                  color: Color(0xFFF9A825),
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                  'Client Rating',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: _blueTitle,
-                    letterSpacing: -0.4,
-                  ),
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8E1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  '$safeRating / 5',
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFFB26A00),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              for (var i = 1; i <= 5; i++) ...[
-                Icon(
-                  i <= safeRating
-                      ? Icons.star_rounded
-                      : Icons.star_outline_rounded,
-                  size: 24,
-                  color: i <= safeRating
-                      ? const Color(0xFFF9A825)
-                      : Colors.grey.shade400,
-                ),
-                if (i < 5) const SizedBox(width: 4),
-              ],
-            ],
-          ),
-          if (comment.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF7FAF7),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE4ECE5)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Client Feedback',
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.black.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    comment,
-                    style: const TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.black87,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -1353,7 +1221,6 @@ class TaskDetailsScreen extends ConsumerWidget {
     String? equipmentImageUrl,
     String? priority,
     String? workDone,
-    int? rating,
     String? feedback,
   }) {
     return Container(
@@ -1484,13 +1351,6 @@ class TaskDetailsScreen extends ConsumerWidget {
                           Align(
                             alignment: Alignment.centerLeft,
                             child: _infoField('Work Done', workDone.trim()),
-                          ),
-                        ],
-                        if (rating != null) ...[
-                          const SizedBox(height: 12),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: _ratingField(rating),
                           ),
                         ],
                         if (feedback != null && feedback.trim().isNotEmpty) ...[
@@ -1645,10 +1505,6 @@ class TaskDetailsScreen extends ConsumerWidget {
                       if (workDone != null && workDone.trim().isNotEmpty) ...[
                         const SizedBox(height: 10),
                         _mobileDetailRow('Work Done', workDone.trim()),
-                      ],
-                      if (rating != null && rating > 0) ...[
-                        const SizedBox(height: 10),
-                        _mobileRatingRow(rating),
                       ],
                       if (feedback != null && feedback.trim().isNotEmpty) ...[
                         const SizedBox(height: 10),
@@ -1836,94 +1692,6 @@ class TaskDetailsScreen extends ConsumerWidget {
       ],
     );
     return kIsWeb ? Text.rich(span) : RichText(text: span);
-  }
-
-  Widget _mobileRatingRow(int rating) {
-    final safeRating = rating.clamp(0, 5);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 126,
-            child: Text(
-              'Rating',
-              style: TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: Colors.black.withValues(alpha: 0.48),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                for (var i = 1; i <= 5; i++)
-                  Icon(
-                    i <= safeRating
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
-                    size: 17,
-                    color: i <= safeRating
-                        ? const Color(0xFFF9A825)
-                        : Colors.grey.shade400,
-                  ),
-                const SizedBox(width: 6),
-                Text(
-                  '$safeRating / 5',
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _ratingField(int rating) {
-    final safeRating = rating.clamp(0, 5);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          'Rating : ',
-          style: TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.45,
-            color: Colors.black.withValues(alpha: 0.4),
-          ),
-        ),
-        for (var i = 1; i <= 5; i++)
-          Icon(
-            i <= safeRating ? Icons.star_rounded : Icons.star_outline_rounded,
-            size: 18,
-            color: i <= safeRating
-                ? const Color(0xFFF9A825)
-                : Colors.grey.shade400,
-          ),
-        const SizedBox(width: 6),
-        Text(
-          '$safeRating / 5',
-          style: const TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: Colors.black87,
-          ),
-        ),
-      ],
-    );
   }
 
   void _openEditTask(

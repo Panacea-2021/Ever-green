@@ -76,6 +76,13 @@ class _EditUserDialogState extends State<EditUserDialog> {
   String? _passwordError;
   String? _companyError;
 
+  /// Super Admin, EG Manager and every service engineer are not assigned to a
+  /// company from this form. Company Manager and POC still are.
+  bool get _hidesCompanyAssignment =>
+      _role == UserRole.superAdmin ||
+      _role == UserRole.manager ||
+      _role.isTechnicianLevel;
+
   @override
   void dispose() {
     _phone.dispose();
@@ -170,8 +177,10 @@ class _EditUserDialogState extends State<EditUserDialog> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
-                  'Update contact details, access and assignments',
+                Text(
+                  _hidesCompanyAssignment
+                      ? 'Update contact details and access'
+                      : 'Update contact details, access and assignments',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -315,20 +324,22 @@ class _EditUserDialogState extends State<EditUserDialog> {
                   },
                 ),
               ],
-              const SizedBox(height: 16),
-              _fieldLabel('Assign to company / AMC'),
-              const SizedBox(height: 8),
-              _companyPicker(),
-              if (_companyError != null) ...[
-                const SizedBox(height: 6),
-                Text(
-                  _companyError!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.error,
-                    fontWeight: FontWeight.w500,
+              if (!_hidesCompanyAssignment) ...[
+                const SizedBox(height: 16),
+                _fieldLabel('Assign to company / AMC'),
+                const SizedBox(height: 8),
+                _companyPicker(),
+                if (_companyError != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    _companyError!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.error,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                ),
+                ],
               ],
             ],
           ),

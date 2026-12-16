@@ -108,11 +108,11 @@ void main() {
         await tester.pump();
 
         expect(find.byKey(const ValueKey('task-details-header-rating')), findsOneWidget);
-        expect(find.byKey(const ValueKey('task-details-rating-card')), findsOneWidget);
-        expect(find.text('Client Rating'), findsOneWidget);
-        expect(find.text('Client Feedback'), findsOneWidget);
-        expect(find.text('Clean service'), findsWidgets);
-        expect(find.text('4 / 5'), findsWidgets);
+        expect(find.byKey(const ValueKey('task-details-rating-card')), findsNothing);
+        expect(find.text('Client Rating'), findsNothing);
+        expect(find.text('Rating'), findsNothing);
+        expect(find.text('Clean service'), findsOneWidget);
+        expect(find.text('4 / 5'), findsOneWidget);
       },
     );
   }

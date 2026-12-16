@@ -123,21 +123,33 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
       !m.isAfter(DateTime(now.year, now.month));
       m = DateTime(m.year, m.month + 1)) {
     final end = DateTime(m.year, m.month + 1);
+    final isCurrent = m.year == now.year && m.month == now.month;
     bool existed(DateTime? created) =>
         created == null || created.toLocal().isBefore(end);
+    // The current month is the live user list, same numbers as the access-level
+    // cards. Earlier months count who already existed by that month.
+    bool countedThen(User user) {
+      if (isCurrent) return true;
+      final created = user.createdAt;
+      return created == null || created.toLocal().isBefore(end);
+    }
 
-    final alive = (users ?? const <User>[]).where((u) => existed(u.createdAt));
+    final alive = (users ?? const <User>[]).where(countedThen);
     int roles(bool Function(UserRole) test) =>
         alive.where((u) => test(u.role)).length;
 
     var opened = 0;
     var closed = 0;
     final stats = monthlyStats?.of(m);
-    if (distinctTasks != null) {
-      // Derive throughput from distinct active task records so each task is
-      // counted once: Open = tasks created in this month that are currently
-      // Open; Closed = tasks currently Closed (Confirmed) whose closing
-      // timestamp falls in this month.
+    if (stats != null) {
+      // Database monthly stats are the chart source. Open and Closed are running
+      // totals, and the current month matches the Open and Confirmed cards.
+      opened = stats.tasksCreated;
+      closed = stats.tasksClosed;
+    } else if (distinctTasks != null) {
+      // Fallback when the stats API is unavailable: Open = tasks created in
+      // this month that are currently Open; Closed = tasks currently Closed
+      // whose closing timestamp falls in this month.
       for (final t in distinctTasks) {
         if (t.status == TaskStatus.open && _sameMonth(t.createdAt, m)) {
           opened++;
@@ -148,26 +160,32 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
           if (_sameMonth(closedAt, m)) closed++;
         }
       }
-    } else if (stats != null) {
-      opened = stats.tasksCreated;
-      closed = stats.tasksClosed;
     }
+
+    final clientEquipment = (equipment ?? const <Equipment>[])
+        .where((e) => existed(_createdAt(e.raw)))
+        .length;
+    // Same companies as the AMCs card. The current month is that live total.
+    final amcCount = companies == null
+        ? stats?.amcTotal ?? 0
+        : activeAmcs.where((c) {
+            if (isCurrent) return true;
+            return existed(_createdAt(c.raw) ?? c.startDate);
+          }).length;
 
     out.add(
       AnalyticsSnapshot(
         date: m,
         poc: roles((r) => r == UserRole.client),
-        companyManagers: roles((r) => r == UserRole.clientAdmin),
+        companyManagers:
+            stats?.companyManagers ?? roles((r) => r == UserRole.clientAdmin),
         managers: roles((r) => r == UserRole.manager),
-        technicians: roles((r) => r.isTechnicianLevel),
+        technicians:
+            stats?.serviceEngineers ?? roles((r) => r.isTechnicianLevel),
         openTasks: opened,
         closedTasks: closed,
-        amcs: activeAmcs
-            .where((c) => existed(_createdAt(c.raw) ?? c.startDate))
-            .length,
-        equipment: (equipment ?? const <Equipment>[])
-            .where((e) => existed(_createdAt(e.raw)))
-            .length,
+        amcs: amcCount,
+        equipment: stats?.equipmentTotal ?? clientEquipment,
       ),
     );
   }

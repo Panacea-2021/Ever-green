@@ -122,6 +122,86 @@ void main() {
       expect(oct.poc, 1);
     });
 
+    test('the current month matches the live user list', () {
+      final h = buildAnalyticsHistory(
+        now: now,
+        users: [
+          User(
+            id: '1',
+            email: 'a',
+            name: 'A',
+            role: UserRole.technician,
+            isActive: false,
+            createdAt: DateTime(2026, 12, 1),
+          ),
+          User(
+            id: '2',
+            email: 'b',
+            name: 'B',
+            role: UserRole.clientAdmin,
+          ),
+          User(
+            id: '3',
+            email: 'c',
+            name: 'C',
+            role: UserRole.technician,
+            createdAt: DateTime(2026, 9, 2),
+          ),
+        ],
+      );
+      final sep = h[h.length - 2];
+      final oct = h.last;
+      expect(sep.technicians, 1);
+      expect(sep.companyManagers, 1);
+      expect(oct.technicians, 2);
+      expect(oct.companyManagers, 1);
+    });
+
+    test('database monthly stats override the loaded lists', () {
+      final stats = MonthlyStats.fromJson({
+        'months': [
+          {
+            'month': '2026-10',
+            'tasks_created': 9,
+            'tasks_closed': 4,
+            'service_engineers': 12,
+            'company_managers': 8,
+            'equipment': 40,
+            'amcs': 3,
+          },
+        ],
+      });
+      final h = buildAnalyticsHistory(
+        now: now,
+        monthlyStats: stats,
+        users: [
+          User(
+            id: '1',
+            email: 'a',
+            name: 'A',
+            role: UserRole.technician,
+            createdAt: DateTime(2026, 9, 2),
+          ),
+        ],
+        tasks: [
+          ServiceTask(
+            id: 1,
+            ticketNo: 'TK-1',
+            status: TaskStatus.open,
+            createdAt: DateTime(2026, 10, 2),
+          ),
+        ],
+      );
+      final oct = h.last;
+      expect(oct.technicians, 12);
+      expect(oct.companyManagers, 8);
+      expect(oct.openTasks, 9);
+      expect(oct.closedTasks, 4);
+      expect(oct.equipment, 40);
+      expect(oct.amcs, 3);
+      expect(h[h.length - 2].technicians, 1);
+    });
+
     test('monthly stats drive task flow when available', () {
       final stats = MonthlyStats.fromJson({
         'months': [

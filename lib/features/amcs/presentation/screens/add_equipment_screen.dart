@@ -1062,34 +1062,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               ),
         child: Column(
           children: [
-            Container(
-              width: hasImage ? 140 : 48,
-              height: hasImage ? 140 : 48,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.06),
-                shape: hasImage ? BoxShape.rectangle : BoxShape.circle,
-                borderRadius: hasImage ? BorderRadius.circular(12) : null,
-              ),
-              child: _uploadingImage
-                  ? const Center(
-                      child: SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: _green,
-                        ),
-                      ),
-                    )
-                  : hasImage
-                      ? Image.network(
-                          image,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _uploadIcon(),
-                        )
-                      : _uploadIcon(),
-            ),
+            _equipmentImagePreview(image, hasImage),
             const SizedBox(height: 14),
             Text(
               hasImage
@@ -1129,6 +1102,62 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       Icons.cloud_upload_outlined,
       color: Colors.black.withValues(alpha: 0.55),
       size: 24,
+    );
+  }
+
+  /// Image already chosen. On the phone a cross clears it so another photo
+  /// can be added. The website keeps the plain preview.
+  Widget _equipmentImagePreview(String image, bool hasImage) {
+    final preview = Container(
+      width: hasImage ? 140 : 48,
+      height: hasImage ? 140 : 48,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.06),
+        shape: hasImage ? BoxShape.rectangle : BoxShape.circle,
+        borderRadius: hasImage ? BorderRadius.circular(12) : null,
+      ),
+      child: _uploadingImage
+          ? const Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: _green,
+                ),
+              ),
+            )
+          : hasImage
+              ? Image.network(
+                  image,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => _uploadIcon(),
+                )
+              : _uploadIcon(),
+    );
+    if (kIsWeb || !hasImage || _uploadingImage) return preview;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        preview,
+        Positioned(
+          top: -6,
+          right: -6,
+          child: GestureDetector(
+            onTap: () => setState(() => _imageUrl = null),
+            child: Container(
+              width: 22,
+              height: 22,
+              decoration: const BoxDecoration(
+                color: Color(0xFFD32F2F),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.close, size: 14, color: Colors.white),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
