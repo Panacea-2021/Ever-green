@@ -81,19 +81,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
 
   /// Super Admin, EG Manager and every service engineer are not assigned to a
   /// company from this form. Company Manager and POC still are.
-  bool get _hidesCompanyAssignment =>
-      _role == UserRole.superAdmin ||
-      _role == UserRole.manager ||
-      _role.isTechnicianLevel;
-
-  @override
-  void dispose() {
-    _phone.dispose();
-    _email.dispose();
-    _password.dispose();
-    _companySearch.dispose();
-    super.dispose();
-  }
+  bool get _hidesCompanyAssignment => !_role.isClientSide;
 
   String _lockedCompanyLabel() {
     if (widget.initialRole.isClientSide || _selectedCompanies.isEmpty) {
@@ -104,6 +92,15 @@ class _EditUserDialogState extends State<EditUserDialog> {
         if (_selectedCompanies.contains(c.id)) c.displayName,
     ];
     return matched.isEmpty ? 'EverGreen' : matched.join(', ');
+  }
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    _email.dispose();
+    _password.dispose();
+    _companySearch.dispose();
+    super.dispose();
   }
 
   void _submit() {

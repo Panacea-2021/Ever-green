@@ -50,8 +50,7 @@ class WebDashboardScreen extends ConsumerWidget {
     final companiesAsync = needsCompanies ? ref.watch(companiesProvider) : null;
     final companiesLoading = companiesAsync != null && pending(companiesAsync);
     final companies = companiesAsync?.valueOrNull;
-    final amcCount =
-        companies == null ? null : activeAmcCompanies(companies).length;
+    final companyCount = companies?.length;
 
     // Pre-cache technicians for roles that can access Search, so the Search
     // module's Service Engineers card resolves instantly instead of fetching
@@ -111,7 +110,7 @@ class WebDashboardScreen extends ConsumerWidget {
 
                     if (Permissions.canViewOrgOverview(role)) ...[
                       _WebOrganizationSections(
-                        amcCount: amcCount,
+                        companyCount: companyCount,
                         taskCount: taskCounts?.total,
                         onOpenUsers: open(Routes.usersList),
                         onOpenPocs: open(Routes.usersList, extra: {'tab': 4}),
@@ -156,7 +155,7 @@ class WebDashboardScreen extends ConsumerWidget {
 
 class _WebOrganizationSections extends ConsumerWidget {
   const _WebOrganizationSections({
-    required this.amcCount,
+    required this.companyCount,
     this.taskCount,
     required this.onOpenUsers,
     required this.onOpenPocs,
@@ -167,7 +166,7 @@ class _WebOrganizationSections extends ConsumerWidget {
     required this.onOpenTasks,
   });
 
-  final int? amcCount;
+  final int? companyCount;
   final int? taskCount;
   final VoidCallback? onOpenUsers;
   final VoidCallback? onOpenPocs;
@@ -219,10 +218,10 @@ class _WebOrganizationSections extends ConsumerWidget {
               onTap: onOpenUsers,
             ),
             _WebDashboardMetricCard(
-              title: l10n?.totalAmcs ?? 'AMCs',
-              value: amcCount ?? data?.amcsByStatus[AmcHealth.active] ?? 0,
-              subtitle: l10n?.serviceContracts ?? 'Service contracts',
-              icon: Icons.verified_outlined,
+              title: 'Companies',
+              value: companyCount ?? 0,
+              subtitle: 'All companies',
+              icon: Icons.apartment_outlined,
               color: WebDashboardScreen._green,
               highlight: true,
               onTap: onOpenAmcs,
