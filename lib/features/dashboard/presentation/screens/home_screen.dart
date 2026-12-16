@@ -401,7 +401,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final dateStr = _todayLabel();
 
     return VideoHero(
-      videoAsset: 'assets/videos/home_hero.mp4',
+      videoAsset: 'assets/videos/landing_hero.mp4',
       // ~15% taller than the previous default (230 -> 265).
       contentHeight: 265,
       fallbackImageAssets: const [
@@ -625,7 +625,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _buildSummaryBar() {
     final role = ref.watch(currentUserRoleProvider);
     if (!Permissions.canViewOrgOverview(role)) return _buildMyTasksSummaryBar();
-    final users = _userStats?.total ?? _users?.length;
+    final users = _users?.length ?? _userStats?.total;
     final companies = ref.watch(companiesProvider).valueOrNull;
     final amcs =
         companies == null ? null : activeAmcCompanies(companies).length;
@@ -978,14 +978,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildOverviewGrid() {
     final l10n = AppLocalizations.of(context);
+    // Same live user list as the website overview. getUserStats is only a
+    // fallback while that list is still loading or unavailable.
+    final listed = _users != null;
     final stats = _userStats;
-    final pocCount = stats?.clients ?? _roleCount((r) => r == UserRole.client);
-    final companyManagerCount =
-        stats?.clientAdmins ?? _roleCount((r) => r == UserRole.clientAdmin);
+    final pocCount =
+        listed ? _roleCount((r) => r == UserRole.client) : stats?.clients;
+    final companyManagerCount = listed
+        ? _roleCount((r) => r == UserRole.clientAdmin)
+        : stats?.clientAdmins;
     final managerCount =
-        stats?.managers ?? _roleCount((r) => r == UserRole.manager);
-    final techCount =
-        stats?.technicians ?? _roleCount((r) => r.isTechnicianLevel);
+        listed ? _roleCount((r) => r == UserRole.manager) : stats?.managers;
+    final techCount = listed
+        ? _roleCount((r) => r.isTechnicianLevel)
+        : stats?.technicians;
 
     final pocTrend = ref.watch(trendProvider(TrendMetric.poc));
     final companyManagerTrend =
@@ -1446,7 +1452,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: _inkCard(
-        onTap: _open(Routes.analytics),
         pressScale: false,
         radius: 20,
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -1505,8 +1510,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             _metricToggle(),
             const SizedBox(height: 12),
             SizedBox(
-              height: 168,
-              child: _buildFlCombinedChart(bars, line, labels),
+              height: 176,
+              child: _buildFlCombinedChart(
+                bars,
+                line,
+                labels,
+                barLabel,
+                lineLabel,
+                independentScales: _reportMetric == _ReportMetric.equipment,
+              ),
             ),
           ],
         ),
@@ -1626,12 +1638,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  /// fl_chart combined view: bars + an overlaid smooth, area-filled line.
+  /// Both series share one bar chart so the green and blue values use the
+  /// same axis. Users: service engineers / company managers. Tasks: open /
+  /// closed. Equipment: equipment / AMCs.
   Widget _buildFlCombinedChart(
     List<double> bars,
     List<double> line,
     List<String> labels,
-  ) {
+    String barLabel,
+    String lineLabel, {
+    bool independentScales = false,
+  }) {
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     final n = labels.length;
     if (n == 0) {
@@ -1647,174 +1664,174 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     }
 
-    final maxVal = [...bars, ...line, 1.0].reduce((a, b) => a > b ? a : b);
-    final maxY = (maxVal * 1.25).ceilToDouble();
+    final barMax = [...bars, 1.0].reduce((a, b) => a > b ? a : b);
+    final lineMax = [...line, 1.0].reduce((a, b) => a > b ? a : b);
+    final maxY = ((independentScales ? barMax : [barMax, lineMax].reduce((a, b) => a > b ? a : b)) * 1.25)
+        .ceilToDouble();
     final interval = (maxY / 4).ceilToDouble().clamp(1, double.infinity);
+    final lineMaxY = independentScales ? (lineMax * 1.25).ceilToDouble() : maxY;
+    final lineInterval =
+        (lineMaxY / 4).ceilToDouble().clamp(1, double.infinity);
+    double lineHeight(int i) {
+      final value = i < line.length ? line[i] : 0;
+      if (!independentScales || lineMaxY == 0) return value.toDouble();
+      return value / lineMaxY * maxY;
+    }
 
-    return Stack(
-      children: [
-        BarChart(
-          BarChartData(
-            alignment: BarChartAlignment.spaceAround,
-            maxY: maxY,
-            minY: 0,
-            barTouchData: BarTouchData(
-              touchTooltipData: BarTouchTooltipData(
-                getTooltipColor: (_) => _Palette.ink,
-                tooltipBorderRadius: BorderRadius.circular(10),
-                tooltipPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                getTooltipItem: (group, _, rod, __) => BarTooltipItem(
-                  '${labels[group.x]}\n',
-                  const TextStyle(
-                    color: Colors.white70,
-                    fontFamily: 'Montserrat',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 11,
-                  ),
-                  children: [
-                    TextSpan(
-                      text: '${rod.toY.round()}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontFamily: 'Montserrat',
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                      ),
+    return BarChart(
+      BarChartData(
+        alignment: BarChartAlignment.spaceAround,
+        groupsSpace: 12,
+        maxY: maxY,
+        minY: 0,
+        barTouchData: BarTouchData(
+          touchTooltipData: BarTouchTooltipData(
+            getTooltipColor: (_) => _Palette.ink,
+            tooltipBorderRadius: BorderRadius.circular(6),
+            tooltipPadding:
+                const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            tooltipMargin: 4,
+            fitInsideHorizontally: true,
+            fitInsideVertically: true,
+            getTooltipItem: (group, _, rod, rodIndex) {
+              final i = group.x;
+              if (i < 0 || i >= labels.length) return null;
+              final isGreen = rodIndex == 0;
+              final label = isGreen ? barLabel : lineLabel;
+              final value = isGreen
+                  ? (i < bars.length ? bars[i].round() : 0)
+                  : (i < line.length ? line[i].round() : 0);
+              return BarTooltipItem(
+                '${labels[i]}\n',
+                const TextStyle(
+                  color: Colors.white70,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w500,
+                  fontSize: 11,
+                ),
+                children: [
+                  TextSpan(
+                    text: '$label: $value',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
                     ),
-                  ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        titlesData: FlTitlesData(
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 32,
+              interval: interval.toDouble(),
+              getTitlesWidget: (v, _) => Text(
+                v.toInt().toString(),
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 10,
+                  color: Colors.black38,
                 ),
               ),
             ),
-            titlesData: FlTitlesData(
-              leftTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 28,
-                  interval: interval.toDouble(),
-                  getTitlesWidget: (v, _) => Text(
-                    v.toInt().toString(),
-                    style: const TextStyle(
+          ),
+          rightTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: independentScales,
+              reservedSize: independentScales ? 28 : 0,
+              interval: interval.toDouble(),
+              getTitlesWidget: (v, _) {
+                if (!independentScales || maxY == 0) {
+                  return const SizedBox.shrink();
+                }
+                final amc = v / maxY * lineMaxY;
+                final nearest = (amc / lineInterval).round() * lineInterval;
+                if ((amc - nearest).abs() > lineInterval * 0.15) {
+                  return const SizedBox.shrink();
+                }
+                return Text(
+                  nearest.toInt().toString(),
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 10,
+                    color: _Palette.accentBlue,
+                  ),
+                );
+              },
+            ),
+          ),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 24,
+              getTitlesWidget: (v, _) {
+                final i = v.toInt();
+                if (i < 0 || i >= n || (v - i).abs() > 0.01) {
+                  return const SizedBox.shrink();
+                }
+                final highlight = i >= n - 2;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    labels[i],
+                    style: TextStyle(
                       fontFamily: 'Montserrat',
                       fontSize: 10,
-                      color: Colors.black38,
+                      fontWeight: highlight ? FontWeight.w700 : FontWeight.w400,
+                      color: highlight ? _Palette.green : Colors.black45,
                     ),
                   ),
-                ),
-              ),
-              rightTitles:
-                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-              topTitles:
-                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-              bottomTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 24,
-                  getTitlesWidget: (v, _) {
-                    final i = v.toInt();
-                    if (i < 0 || i >= n) return const SizedBox.shrink();
-                    final highlight = i >= n - 2;
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        labels[i],
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 10,
-                          fontWeight:
-                              highlight ? FontWeight.w700 : FontWeight.w400,
-                          color: highlight ? _Palette.green : Colors.black45,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
+                );
+              },
             ),
-            gridData: FlGridData(
-              show: true,
-              drawVerticalLine: false,
-              horizontalInterval: interval.toDouble(),
-              getDrawingHorizontalLine: (_) => FlLine(
-                color: Colors.black.withValues(alpha: 0.06),
-                strokeWidth: 1,
-              ),
-            ),
-            borderData: FlBorderData(show: false),
-            barGroups: [
-              for (int i = 0; i < n; i++)
-                BarChartGroupData(
-                  x: i,
-                  barRods: [
-                    BarChartRodData(
-                      toY: i < bars.length ? bars[i] : 0,
-                      width: 16,
-                      borderRadius:
-                          const BorderRadius.vertical(top: Radius.circular(6)),
-                      gradient: const LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [Color(0xFF3AA05A), _Palette.green],
-                      ),
-                    ),
-                  ],
-                ),
-            ],
           ),
-          duration:
-              reduceMotion ? Duration.zero : const Duration(milliseconds: 650),
         ),
-        IgnorePointer(
-          child: LineChart(
-            LineChartData(
-              maxY: maxY,
-              minY: 0,
-              minX: 0,
-              maxX: (n - 1).toDouble(),
-              titlesData: const FlTitlesData(show: false),
-              gridData: const FlGridData(show: false),
-              borderData: FlBorderData(show: false),
-              lineTouchData: const LineTouchData(enabled: false),
-              lineBarsData: [
-                LineChartBarData(
-                  isCurved: true,
-                  curveSmoothness: 0.35,
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          horizontalInterval: interval.toDouble(),
+          getDrawingHorizontalLine: (_) => FlLine(
+            color: Colors.black.withValues(alpha: 0.06),
+            strokeWidth: 1,
+          ),
+        ),
+        borderData: FlBorderData(show: false),
+        barGroups: [
+          for (int i = 0; i < n; i++)
+            BarChartGroupData(
+              x: i,
+              barsSpace: 3,
+              barRods: [
+                BarChartRodData(
+                  toY: i < bars.length ? bars[i] : 0,
+                  width: 9,
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(4)),
+                  gradient: const LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [Color(0xFF3AA05A), _Palette.green],
+                  ),
+                ),
+                BarChartRodData(
+                  toY: lineHeight(i),
+                  width: 9,
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(4)),
                   color: _Palette.accentBlue,
-                  barWidth: 3,
-                  isStrokeCapRound: true,
-                  dotData: FlDotData(
-                    show: true,
-                    getDotPainter: (spot, _, __, ___) => FlDotCirclePainter(
-                      radius: spot.x == (n - 1) ? 4.5 : 0,
-                      color: _Palette.accentBlue,
-                      strokeWidth: 2,
-                      strokeColor: Colors.white,
-                    ),
-                  ),
-                  belowBarData: BarAreaData(
-                    show: true,
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        _Palette.accentBlue.withValues(alpha: 0.22),
-                        _Palette.accentBlue.withValues(alpha: 0.0),
-                      ],
-                    ),
-                  ),
-                  spots: [
-                    for (int i = 0; i < n; i++)
-                      FlSpot(i.toDouble(), i < line.length ? line[i] : 0),
-                  ],
                 ),
               ],
             ),
-            duration: reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 650),
-          ),
-        ),
-      ],
+        ],
+      ),
+      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 650),
     );
   }
 

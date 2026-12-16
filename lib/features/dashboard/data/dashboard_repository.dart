@@ -92,13 +92,27 @@ class MonthStats {
   final int companies;
   final int users;
 
+  /// Cumulative totals from `getMonthlyStats`. Null when the API did not
+  /// send that series, so the chart can fall back to the loaded lists.
+  final int? serviceEngineers;
+  final int? companyManagers;
+  final int? equipmentTotal;
+  final int? amcTotal;
+
   const MonthStats({
     required this.month,
     this.tasksCreated = 0,
     this.tasksClosed = 0,
     this.companies = 0,
     this.users = 0,
+    this.serviceEngineers,
+    this.companyManagers,
+    this.equipmentTotal,
+    this.amcTotal,
   });
+
+  static int? _optional(Map json, String key) =>
+      json.containsKey(key) ? _toInt(json[key]) : null;
 
   static MonthStats? fromJson(dynamic json, {DateTime? month}) {
     if (json is! Map) return null;
@@ -110,6 +124,10 @@ class MonthStats {
       tasksClosed: _toInt(json['tasks_closed']),
       companies: _toInt(json['companies']),
       users: _toInt(json['users']),
+      serviceEngineers: _optional(json, 'service_engineers'),
+      companyManagers: _optional(json, 'company_managers'),
+      equipmentTotal: _optional(json, 'equipment'),
+      amcTotal: _optional(json, 'amcs'),
     );
   }
 }
