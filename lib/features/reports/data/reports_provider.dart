@@ -1,8 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fpdart/fpdart.dart';
 
+import '../../../core/data/evergreen_repository.dart';
 import '../../../core/errors/failures.dart';
+import '../../../core/models/backend_models.dart';
 import '../../../core/network/api_client.dart';
+import '../../tasks/domain/models/task_item.dart';
 import '../domain/models/report_models.dart';
 
 // ============================================================================
@@ -298,12 +303,161 @@ final equipmentHealthReportProvider =
       );
 });
 
+/// Enriches backend [SlaComplianceReport] with live task SLA measurements for
+/// any priority row left unmeasured (`rate == null`) by the backend API
+/// (e.g., `low` priority tasks using 72h SLA and `updatedAt` fallback when
+/// `closedAt` / `resolvedAt` is absent).
+SlaComplianceReport enrichSlaComplianceFromTasks(
+  SlaComplianceReport report,
+  List<ServiceTask> rawTasks,
+  ReportDateRange range, {
+  DateTime? now,
+}) {
+  final refNow = now ?? DateTime.now();
+  final seenIds = <int>{};
+  final filtered = <TaskItem>[];
+
+  final DateTime? fromDay = range.isAll
+      ? null
+      : DateTime(range.from!.year, range.from!.month, range.from!.day);
+  final DateTime? toDay = range.isAll
+      ? null
+      : DateTime(range.to!.year, range.to!.month, range.to!.day);
+
+  for (final raw in rawTasks) {
+    final item = TaskItem.fromService(raw);
+    if (item.isDeleted) continue;
+    if (item.taskId > 0 && !seenIds.add(item.taskId)) continue;
+    if (fromDay != null && toDay != null) {
+      final created = item.createdAt.toLocal();
+      final day = DateTime(created.year, created.month, created.day);
+      if (day.isBefore(fromDay) || day.isAfter(toDay)) continue;
+    }
+    filtered.add(item);
+  }
+
+  final buckets = <String, _PrioritySlaBucket>{};
+  for (final t in filtered) {
+    final key = t.priority.key.toLowerCase();
+    final b = buckets.putIfAbsent(key, _PrioritySlaBucket.new);
+    if (t.isClosed) {
+      final doneAt = t.closedAt ?? t.resolvedAt ?? t.source?.updatedAt;
+      if (doneAt != null) {
+        b.measuredTotal++;
+        if (!doneAt.isAfter(t.slaDeadline)) {
+          b.measuredCompliant++;
+        }
+      }
+    } else if (t.isOverdue(refNow)) {
+      b.measuredTotal++;
+    } else {
+      b.onTrackActive++;
+    }
+  }
+
+  var addedTotal = 0;
+  var addedCompliant = 0;
+  final seenPriorities = <String>{};
+  final updatedRows = <PriorityCompliance>[];
+
+  PriorityCompliance resolveRow(
+    String priorityLabel,
+    PriorityCompliance? existing,
+  ) {
+    final key = priorityLabel.trim().toLowerCase();
+    final b = buckets[key];
+    if (existing != null && existing.rate != null) return existing;
+    if (existing != null && existing.total > 0) {
+      return PriorityCompliance(
+        priority: existing.priority,
+        total: existing.total,
+        compliant: existing.compliant,
+        rate: ((existing.compliant / existing.total) * 100).round(),
+      );
+    }
+    if (b != null && b.measuredTotal > 0) {
+      addedTotal += b.measuredTotal;
+      addedCompliant += b.measuredCompliant;
+      return PriorityCompliance(
+        priority: priorityLabel,
+        total: b.measuredTotal,
+        compliant: b.measuredCompliant,
+        rate: ((b.measuredCompliant / b.measuredTotal) * 100).round(),
+      );
+    }
+    if (b != null && b.onTrackActive > 0) {
+      addedTotal += b.onTrackActive;
+      addedCompliant += b.onTrackActive;
+      return PriorityCompliance(
+        priority: priorityLabel,
+        total: b.onTrackActive,
+        compliant: b.onTrackActive,
+        rate: 100,
+      );
+    }
+    return existing ??
+        PriorityCompliance(priority: priorityLabel, total: 0, compliant: 0, rate: null);
+  }
+
+  for (final row in report.complianceByPriority) {
+    final key = row.priority.trim().toLowerCase();
+    if (!seenPriorities.add(key)) continue;
+    updatedRows.add(resolveRow(row.priority, row));
+  }
+  for (final p in const ['critical', 'high', 'medium', 'low']) {
+    if (seenPriorities.contains(p)) continue;
+    final b = buckets[p];
+    if (b != null && (b.measuredTotal > 0 || b.onTrackActive > 0)) {
+      seenPriorities.add(p);
+      updatedRows.add(resolveRow(p, null));
+    }
+  }
+
+  final withinSla = report.withinSla + addedCompliant;
+  final slaBreached = report.slaBreached + (addedTotal - addedCompliant);
+  final overallMeasured = withinSla + slaBreached;
+  final int? complianceRate;
+  if (report.complianceRate != null && addedTotal == 0) {
+    complianceRate = report.complianceRate;
+  } else {
+    complianceRate = overallMeasured > 0
+        ? ((withinSla / overallMeasured) * 100).round()
+        : null;
+  }
+
+  return SlaComplianceReport(
+    totalTickets: math.max(report.totalTickets, overallMeasured),
+    withinSla: withinSla,
+    slaBreached: slaBreached,
+    complianceRate: complianceRate,
+    avgResponseTime: report.avgResponseTime,
+    avgResolutionTime: report.avgResolutionTime,
+    complianceByPriority: updatedRows,
+    complianceByTechnician: report.complianceByTechnician,
+    breachReasons: report.breachReasons,
+    monthlyTrend: report.monthlyTrend,
+  );
+}
+
+class _PrioritySlaBucket {
+  int measuredTotal = 0;
+  int measuredCompliant = 0;
+  int onTrackActive = 0;
+}
+
 /// SLA compliance report provider
 final slaComplianceReportProvider =
     FutureProvider<SlaComplianceReport>((ref) async {
   final range = ref.watch(reportDateRangeProvider);
-  return ref.watch(reportsApiProvider).getSlaCompliance(
+  final report = await ref.watch(reportsApiProvider).getSlaCompliance(
         from: range.from,
         to: range.to,
       );
+  var tasks = const <ServiceTask>[];
+  try {
+    tasks = await ref.watch(tasksProvider.future);
+  } catch (_) {
+    // Keep backend metrics if task list fails to load.
+  }
+  return enrichSlaComplianceFromTasks(report, tasks, range);
 });

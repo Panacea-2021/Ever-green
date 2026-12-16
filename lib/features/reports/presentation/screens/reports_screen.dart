@@ -2253,7 +2253,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ),
             const Spacer(),
             Text(
-              p.rate == null ? 'Not measured' : '${p.rate}%',
+              p.rate == null
+                  ? (p.total == 0 ? 'No tasks' : 'Not measured')
+                  : '${p.rate}%',
               style: TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 14,
