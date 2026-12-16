@@ -1110,50 +1110,78 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           _webHeader('Task Summary Report', 'Detailed task analytics'),
           const SizedBox(height: 24),
           // Stats row
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              _taskKpiCard('Total', data.totalTasks, Icons.assignment, const Color(0xFF1565C0)),
-              _taskKpiCard('Open', data.openTasks, Icons.pending_actions, const Color(0xFFE08600)),
-              _taskKpiCard('Hold', data.holdTasks, Icons.pause_circle_outline, const Color(0xFF6A4BC4)),
-              _taskKpiCard('In Progress', data.inProgressTasks, Icons.autorenew, const Color(0xFF1565C0)),
-              _taskKpiCard('Completed', data.completedTasks, Icons.check_circle_outline, _green),
-              _taskKpiCard('Confirmed', data.closedTasks, Icons.verified_outlined, const Color(0xFF0F766E)),
-              _taskKpiCard('Deleted', data.deletedTasks, Icons.delete_outline, const Color(0xFFD32F2F)),
-            ].map((card) => SizedBox(width: 150, child: card)).toList(),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final kpiCards = [
+                _taskKpiCard('Total', data.totalTasks, Icons.assignment, const Color(0xFF1565C0)),
+                _taskKpiCard('Open', data.openTasks, Icons.pending_actions, const Color(0xFFE08600)),
+                _taskKpiCard('Hold', data.holdTasks, Icons.pause_circle_outline, const Color(0xFF6A4BC4)),
+                _taskKpiCard('In Progress', data.inProgressTasks, Icons.autorenew, const Color(0xFF1565C0)),
+                _taskKpiCard('Completed', data.completedTasks, Icons.check_circle_outline, _green),
+                _taskKpiCard('Confirmed', data.closedTasks, Icons.verified_outlined, const Color(0xFF0F766E)),
+                _taskKpiCard('Deleted', data.deletedTasks, Icons.delete_outline, const Color(0xFFD32F2F)),
+              ];
+              if (constraints.maxWidth >= 820) {
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < kpiCards.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 12),
+                        Expanded(child: kpiCards[i]),
+                      ],
+                    ],
+                  ),
+                );
+              }
+              final cols = constraints.maxWidth >= 540 ? 4 : 2;
+              final cardWidth = (constraints.maxWidth - 12 * (cols - 1)) / cols;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  for (final card in kpiCards)
+                    SizedBox(width: cardWidth, child: card),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 24),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _taskReportCard(
-                  'Tasks by Status',
-                  Icons.pie_chart,
-                  const Color(0xFF1565C0),
-                  child: _chartDataList(data.tasksByStatus),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final statusCard = _taskReportCard(
+                'Tasks by Status',
+                Icons.pie_chart,
+                const Color(0xFF1565C0),
+                child: _chartDataList(data.tasksByStatus),
+              );
+              final priorityCard = _taskReportCard(
+                'Tasks by Priority',
+                Icons.flag_outlined,
+                const Color(0xFFE08600),
+                child: _chartDataList(data.tasksByPriority),
+              );
+              if (constraints.maxWidth < 720) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    statusCard,
+                    const SizedBox(height: 16),
+                    priorityCard,
+                  ],
+                );
+              }
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: statusCard),
+                    const SizedBox(width: 16),
+                    Expanded(child: priorityCard),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _taskReportCard(
-                  'Tasks by Priority',
-                  Icons.flag_outlined,
-                  const Color(0xFFE08600),
-                  child: _chartDataList(data.tasksByPriority),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _taskReportCard(
-                  'Tasks by Type',
-                  Icons.category_outlined,
-                  _green,
-                  child: _chartDataList(data.tasksByCallType),
-                ),
-              ),
-            ],
+              );
+            },
           ),
           const SizedBox(height: 24),
           _dashboardCard(
@@ -1374,7 +1402,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ..scaleByDouble(hovered ? 1.02 : 1.0, hovered ? 1.02 : 1.0, 1.0, 1.0)
             ..translateByDouble(0, hovered ? -4 : 0, 0, 1),
           transformAlignment: Alignment.center,
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
           decoration: BoxDecoration(
             color: color.withValues(alpha: hovered ? 0.12 : 0.06),
             borderRadius: BorderRadius.circular(14),
@@ -1390,24 +1418,33 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 : null,
           ),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, color: color, size: 24),
               const SizedBox(height: 8),
-              Text(
-                '$value',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: color,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '$value',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
                 ),
               ),
+              const SizedBox(height: 2),
               Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: 'Montserrat',
                   fontSize: 11,
-                  color: Colors.black.withValues(alpha: 0.5),
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black.withValues(alpha: 0.6),
                 ),
               ),
             ],
@@ -1439,18 +1476,22 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             children: [
               Icon(icon, size: 18, color: color),
               const SizedBox(width: 10),
-              Text(
-                title,
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: color,
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           child,
         ],
       ),
@@ -1459,13 +1500,16 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   Widget _chartDataList(List<ChartData> data) {
     if (data.isEmpty) {
-      return Center(
-        child: Text(
-          'No data',
-          style: TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 13,
-            color: Colors.black.withValues(alpha: 0.4),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Center(
+          child: Text(
+            'No data',
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 13,
+              color: Colors.black.withValues(alpha: 0.4),
+            ),
           ),
         ),
       );
@@ -1477,7 +1521,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       children: [
         for (var i = 0; i < data.length; i++)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
+            padding: EdgeInsets.only(bottom: i < data.length - 1 ? 10 : 0),
             child: Column(
               children: [
                 Row(
@@ -1494,6 +1538,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     Expanded(
                       child: Text(
                         _formatLabel(data[i].label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 12,
@@ -1501,6 +1547,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '${data[i].value}',
                       style: const TextStyle(
@@ -1543,60 +1590,104 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final maxValue = data.fold<int>(0, (max, d) => d.created > max ? d.created : (d.completed > max ? d.completed : max));
     const height = 180.0;
 
-    return SizedBox(
-      height: height + 40,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          for (var i = 0; i < data.length; i++) ...[
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            _legendDot('Created', const Color(0xFF1565C0)),
+            const SizedBox(width: 16),
+            _legendDot('Completed', _green),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: height + 32,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < data.length; i++) ...[
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      Tooltip(
-                        message: 'Created: ${data[i].created}',
-                        child: Container(
-                          width: 12,
-                          height: maxValue > 0 ? (data[i].created / maxValue) * height : 0,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1565C0),
-                            borderRadius: BorderRadius.circular(4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Tooltip(
+                            message: 'Created: ${data[i].created}',
+                            child: Container(
+                              width: 12,
+                              height: maxValue > 0 ? (data[i].created / maxValue) * height : 0,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1565C0),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 3),
+                          Tooltip(
+                            message: 'Completed: ${data[i].completed}',
+                            child: Container(
+                              width: 12,
+                              height: maxValue > 0 ? (data[i].completed / maxValue) * height : 0,
+                              decoration: BoxDecoration(
+                                color: _green,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 3),
-                      Tooltip(
-                        message: 'Completed: ${data[i].completed}',
-                        child: Container(
-                          width: 12,
-                          height: maxValue > 0 ? (data[i].completed / maxValue) * height : 0,
-                          decoration: BoxDecoration(
-                            color: _green,
-                            borderRadius: BorderRadius.circular(4),
+                      const SizedBox(height: 8),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          data[i].date.length >= 5 ? data[i].date.substring(5) : data[i].date,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 10,
+                            color: Colors.black.withValues(alpha: 0.5),
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    data[i].date.substring(5),
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 10,
-                      color: Colors.black.withValues(alpha: 0.5),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _legendDot(String label, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: Colors.black.withValues(alpha: 0.65),
+          ),
+        ),
+      ],
     );
   }
 

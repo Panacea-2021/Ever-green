@@ -103,7 +103,6 @@ List<ReportSheet> taskSummarySheets(TaskSummaryReport data) => [
         ['Average resolution (hours)', '${data.avgResolutionHours}'],
       ]),
       _chartSheet('Tasks by priority', data.tasksByPriority),
-      _chartSheet('Tasks by call type', data.tasksByCallType),
       _chartSheet('Tasks by status', data.tasksByStatus),
       ReportSheet(
         'Daily trend',
