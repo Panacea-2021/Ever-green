@@ -6,8 +6,6 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
-import '../../../auth/domain/models/user_model.dart';
-import '../../../users/data/user_provider.dart';
 
 
 const Color _trendDown = Color(0xFFBF0F0F);
@@ -100,9 +98,9 @@ class CompanyDetailsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final id = int.tryParse(companyId);
+    final companiesAsync = ref.watch(companiesProvider);
     Company? company;
-    for (final c
-        in ref.watch(companiesProvider).valueOrNull ?? const <Company>[]) {
+    for (final c in companiesAsync.valueOrNull ?? const <Company>[]) {
       if (c.id == id) company = c;
     }
     final name = company?.name ?? companyName ?? '';
@@ -273,7 +271,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
           ],
         ),
             ),
-            _CompanyContactsSection(companyId: id),
+            _CompanyContactsSection(
+              company: company,
+              loading: companiesAsync.isLoading && company == null,
+            ),
             const SizedBox(height: 32),
           ],
         ),
@@ -446,28 +447,24 @@ class CompanyDetailsScreen extends ConsumerWidget {
   }
 }
 
-/// The company's manager (first Company Manager linked to it) and its POCs,
-/// the same contacts the web Company Details page shows.
-class _CompanyContactsSection extends ConsumerWidget {
-  const _CompanyContactsSection({required this.companyId});
+/// The company's manager and POCs, read from the company already loaded
+/// for this page. That list includes them, so contacts do not wait for
+/// every user in the system.
+class _CompanyContactsSection extends StatelessWidget {
+  const _CompanyContactsSection({
+    required this.company,
+    required this.loading,
+  });
 
-  final int? companyId;
+  final Company? company;
+  final bool loading;
 
   static const Color _green = Color(0xFF106220);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final usersAsync = ref.watch(usersListProvider);
-    final users = usersAsync.valueOrNull ?? const <User>[];
-    User? manager;
-    final pocs = <User>[];
-    if (companyId != null) {
-      for (final u in users) {
-        if (!u.companies.any((c) => c.id == companyId)) continue;
-        if (manager == null && u.role == UserRole.clientAdmin) manager = u;
-        if (u.role == UserRole.client) pocs.add(u);
-      }
-    }
+  Widget build(BuildContext context) {
+    final manager = _managerOf(company);
+    final pocs = _pocsOf(company);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -485,7 +482,7 @@ class _CompanyContactsSection extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
-          if (usersAsync.isLoading && users.isEmpty)
+          if (loading)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
               child: Center(child: CircularProgressIndicator()),
@@ -525,7 +522,29 @@ class _CompanyContactsSection extends ConsumerWidget {
     );
   }
 
-  List<Widget> _person(User u) {
+  static _Contact? _managerOf(Company? company) {
+    if (company == null) return null;
+    final name = company.managerName.trim();
+    final email = (company.pocEmail ?? '').trim();
+    final phone = company.managerPhone.trim();
+    if (name.isEmpty && email.isEmpty && phone.isEmpty) return null;
+    return _Contact(name: name, email: email, phone: phone);
+  }
+
+  static List<_Contact> _pocsOf(Company? company) {
+    if (company == null) return const [];
+    final pocs = <_Contact>[];
+    for (final raw in company.clients) {
+      final name = '${raw['name'] ?? raw['full_name'] ?? ''}'.trim();
+      final email = '${raw['email'] ?? ''}'.trim();
+      final phone = '${raw['phone'] ?? ''}'.trim();
+      if (name.isEmpty && email.isEmpty && phone.isEmpty) continue;
+      pocs.add(_Contact(name: name, email: email, phone: phone));
+    }
+    return pocs;
+  }
+
+  List<Widget> _person(_Contact u) {
     final name = u.name.isNotEmpty ? u.name : 'Unknown';
     final email = u.email.isEmpty ? 'Not Available' : u.email;
     final mobile = u.phone.isEmpty ? 'Not Available' : u.phone;
@@ -639,4 +658,16 @@ class _CompanyContactsSection extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _Contact {
+  const _Contact({
+    required this.name,
+    required this.email,
+    required this.phone,
+  });
+
+  final String name;
+  final String email;
+  final String phone;
 }

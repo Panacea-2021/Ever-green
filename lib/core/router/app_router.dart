@@ -172,6 +172,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return Routes.home;
       }
 
+      // Admin Management is hidden on the website and the phone.
+      if (isAuthenticated &&
+          (currentPath == Routes.admin ||
+              currentPath.startsWith('${Routes.admin}/'))) {
+        return kIsWeb ? Routes.webDashboard : Routes.home;
+      }
+
       // RBAC: block authenticated users from routes their role can't access.
       if (isAuthenticated &&
           !isPublicRoute &&

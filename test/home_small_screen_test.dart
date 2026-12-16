@@ -143,6 +143,95 @@ void main() {
     expect(find.text('Company Manager User'), findsNothing);
   });
 
+  testWidgets('access-level cards follow the live user list, not getUserStats',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              email: 'admin@example.com',
+              name: 'Admin',
+              role: UserRole.superAdmin,
+            ),
+          ),
+          taskCountsProvider.overrideWith((ref) async => const TaskCounts({})),
+          dashboardUsersProvider.overrideWith(
+            (ref) async => const [
+              User(
+                id: '2',
+                email: 'poc@example.com',
+                name: 'One POC',
+                role: UserRole.client,
+              ),
+              User(
+                id: '3',
+                email: 'jr@example.com',
+                name: 'Jr Engineer',
+                role: UserRole.seniorTechnician,
+              ),
+              User(
+                id: '4',
+                email: 'eng@example.com',
+                name: 'Engineer',
+                role: UserRole.technician,
+              ),
+            ],
+          ),
+          userStatsProvider.overrideWith(
+            (ref) async => const UserStats({
+              'client': 40,
+              'technician': 9,
+              'client_admin': 12,
+              'eg_admin': 7,
+            }),
+          ),
+          monthlyStatsProvider.overrideWith((ref) async => null),
+          analyticsHistoryProvider.overrideWith((ref) async => const []),
+          companiesProvider.overrideWith((ref) async => const []),
+          amcRenewalsProvider.overrideWithValue(const []),
+          unassignedTasksProvider.overrideWithValue(const []),
+          unreadNotificationsCountProvider.overrideWith((ref) async => 0),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: HomeScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    Finder cardValue(String title) {
+      final card = find.ancestor(
+        of: find.text(title),
+        matching: find.byType(InkWell),
+      );
+      return find.descendant(of: card.first, matching: find.byType(Text));
+    }
+
+    expect(cardValue('POC'), findsWidgets);
+    expect(
+      tester.widgetList<Text>(cardValue('POC')).map((t) => t.data),
+      contains('1'),
+    );
+    expect(
+      tester.widgetList<Text>(cardValue('Service Engineers')).map((t) => t.data),
+      contains('2'),
+    );
+    expect(
+      tester.widgetList<Text>(cardValue('EG Managers')).map((t) => t.data),
+      isNot(contains('7')),
+    );
+  });
+
   testWidgets('opening an empty POCs tab does not switch to Company Managers',
       (tester) async {
     await tester.pumpWidget(

@@ -855,7 +855,13 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
           const SizedBox(height: 20),
           SizedBox(
             height: 300,
-            child: _buildCombinedChart(bars, line, labels, labelsForLegend),
+            child: _buildCombinedChart(
+              bars,
+              line,
+              labels,
+              labelsForLegend,
+              independentScales: _metric == _DashboardReportMetric.equipment,
+            ),
           ),
         ],
       ),
@@ -866,168 +872,177 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
     List<double> bars,
     List<double> line,
     List<String> labels,
-    (String, String) legend,
-  ) {
-    final maxValue = [...bars, ...line, 1.0].reduce((a, b) => a > b ? a : b);
-    final maxY = (maxValue * 1.25).ceilToDouble();
+    (String, String) legend, {
+    bool independentScales = false,
+  }) {
+    final n = labels.length;
+    if (n == 0) {
+      return const Center(
+        child: Text(
+          'No data yet',
+          style: TextStyle(color: Color(0xFF888888), fontSize: 13),
+        ),
+      );
+    }
+    final barMax = [...bars, 1.0].reduce((a, b) => a > b ? a : b);
+    final lineMax = [...line, 1.0].reduce((a, b) => a > b ? a : b);
+    final maxY = ((independentScales
+                ? barMax
+                : [barMax, lineMax].reduce((a, b) => a > b ? a : b)) *
+            1.25)
+        .ceilToDouble();
     final interval =
         (maxY / 4).ceilToDouble().clamp(1.0, double.infinity).toDouble();
-    final maxX = labels.length > 1 ? (labels.length - 1).toDouble() : 1.0;
-    return Stack(
-      children: [
-        BarChart(
-          BarChartData(
-            alignment: BarChartAlignment.spaceAround,
-            minY: 0,
-            maxY: maxY,
-            barTouchData: BarTouchData(
-              touchTooltipData: BarTouchTooltipData(
-                getTooltipColor: (_) => const Color(0xFF1A1A1A),
-                getTooltipItem: (group, _, rod, __) {
-                  final lineVal =
-                      group.x < line.length ? line[group.x].round() : 0;
-                  return BarTooltipItem(
-                    '${labels[group.x]}\n${legend.$1}: ${rod.toY.round()}\n${legend.$2}: $lineVal',
-                    const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  );
-                },
-              ),
-            ),
-            titlesData: FlTitlesData(
-              leftTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 34,
-                  interval: interval,
-                  getTitlesWidget: (value, _) => Text(
-                    value.toInt().toString(),
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Color(0xFF888888),
-                    ),
-                  ),
+    final lineMaxY =
+        independentScales ? (lineMax * 1.25).ceilToDouble() : maxY;
+    final lineInterval =
+        (lineMaxY / 4).ceilToDouble().clamp(1.0, double.infinity);
+    double lineHeight(int index) {
+      final value = index < line.length ? line[index] : 0;
+      if (!independentScales || lineMaxY == 0) return value.toDouble();
+      return value / lineMaxY * maxY;
+    }
+
+    return BarChart(
+      BarChartData(
+        alignment: BarChartAlignment.spaceAround,
+        groupsSpace: 16,
+        minY: 0,
+        maxY: maxY,
+        barTouchData: BarTouchData(
+          touchTooltipData: BarTouchTooltipData(
+            getTooltipColor: (_) => const Color(0xFF1A1A1A),
+            tooltipBorderRadius: BorderRadius.circular(8),
+            fitInsideHorizontally: true,
+            fitInsideVertically: true,
+            getTooltipItem: (group, _, rod, rodIndex) {
+              final index = group.x;
+              if (index < 0 || index >= n) return null;
+              final isGreen = rodIndex == 0;
+              final label = isGreen ? legend.$1 : legend.$2;
+              final value = isGreen
+                  ? (index < bars.length ? bars[index].round() : 0)
+                  : (index < line.length ? line[index].round() : 0);
+              return BarTooltipItem(
+                '${labels[index]}\n$label: $value',
+                const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
-              ),
-              rightTitles:
-                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-              topTitles:
-                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-              bottomTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 24,
-                  getTitlesWidget: (value, _) {
-                    final index = value.toInt();
-                    if (index < 0 || index >= labels.length) {
-                      return const SizedBox.shrink();
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        labels[index],
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: index >= labels.length - 2
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                          color: index >= labels.length - 2
-                              ? WebDashboardScreen._green
-                              : const Color(0xFF777777),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            gridData: FlGridData(
-              show: true,
-              drawVerticalLine: false,
-              horizontalInterval: interval,
-              getDrawingHorizontalLine: (_) => const FlLine(
-                color: Color(0xFFEEEEEE),
-                strokeWidth: 1,
-              ),
-            ),
-            borderData: FlBorderData(show: false),
-            barGroups: [
-              for (var index = 0; index < labels.length; index++)
-                BarChartGroupData(
-                  x: index,
-                  barRods: [
-                    BarChartRodData(
-                      toY: index < bars.length ? bars[index] : 0,
-                      width: 18,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(5),
-                      ),
-                      gradient: const LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [Color(0xFF3AA05A), WebTokens.green],
-                      ),
-                    ),
-                  ],
-                ),
-            ],
+              );
+            },
           ),
-          duration: Duration.zero,
         ),
-        IgnorePointer(
-          child: LineChart(
-            LineChartData(
-              minY: 0,
-              maxY: maxY,
-              minX: 0,
-              maxX: maxX,
-              titlesData: const FlTitlesData(show: false),
-              gridData: const FlGridData(show: false),
-              borderData: FlBorderData(show: false),
-              lineTouchData: const LineTouchData(enabled: false),
-              lineBarsData: [
-                LineChartBarData(
-                  isCurved: false,
+        titlesData: FlTitlesData(
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 36,
+              interval: interval,
+              getTitlesWidget: (value, _) => Text(
+                value.toInt().toString(),
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: Color(0xFF888888),
+                ),
+              ),
+            ),
+          ),
+          rightTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: independentScales,
+              reservedSize: independentScales ? 32 : 0,
+              interval: interval,
+              getTitlesWidget: (value, _) {
+                if (!independentScales || maxY == 0) {
+                  return const SizedBox.shrink();
+                }
+                final amc = value / maxY * lineMaxY;
+                final nearest = (amc / lineInterval).round() * lineInterval;
+                if ((amc - nearest).abs() > lineInterval * 0.15) {
+                  return const SizedBox.shrink();
+                }
+                return Text(
+                  nearest.toInt().toString(),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: WebDashboardScreen._blue,
+                  ),
+                );
+              },
+            ),
+          ),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 24,
+              getTitlesWidget: (value, _) {
+                final index = value.toInt();
+                if (index < 0 || index >= n || (value - index).abs() > 0.01) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    labels[index],
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight:
+                          index >= n - 2 ? FontWeight.w700 : FontWeight.w400,
+                      color: index >= n - 2
+                          ? WebDashboardScreen._green
+                          : const Color(0xFF777777),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          horizontalInterval: interval,
+          getDrawingHorizontalLine: (_) => const FlLine(
+            color: Color(0xFFEEEEEE),
+            strokeWidth: 1,
+          ),
+        ),
+        borderData: FlBorderData(show: false),
+        barGroups: [
+          for (var index = 0; index < n; index++)
+            BarChartGroupData(
+              x: index,
+              barsSpace: 4,
+              barRods: [
+                BarChartRodData(
+                  toY: index < bars.length ? bars[index] : 0,
+                  width: 14,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(4),
+                  ),
+                  gradient: const LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [Color(0xFF3AA05A), WebTokens.green],
+                  ),
+                ),
+                BarChartRodData(
+                  toY: lineHeight(index),
+                  width: 14,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(4),
+                  ),
                   color: WebDashboardScreen._blue,
-                  barWidth: 3,
-                  isStrokeCapRound: true,
-                  dotData: FlDotData(
-                    show: true,
-                    getDotPainter: (spot, _, __, ___) => FlDotCirclePainter(
-                      radius: spot.x == labels.length - 1 ? 4.5 : 0,
-                      color: WebDashboardScreen._blue,
-                      strokeWidth: 2,
-                      strokeColor: Colors.white,
-                    ),
-                  ),
-                  belowBarData: BarAreaData(
-                    show: true,
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        WebDashboardScreen._blue.withValues(alpha: 0.18),
-                        WebDashboardScreen._blue.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
-                  spots: [
-                    for (var index = 0; index < labels.length; index++)
-                      FlSpot(
-                        index.toDouble(),
-                        index < line.length ? line[index] : 0,
-                      ),
-                  ],
                 ),
               ],
             ),
-            duration: Duration.zero,
-          ),
-        ),
-      ],
+        ],
+      ),
+      duration: Duration.zero,
     );
   }
 }

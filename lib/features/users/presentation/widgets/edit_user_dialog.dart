@@ -76,6 +76,13 @@ class _EditUserDialogState extends State<EditUserDialog> {
   String? _passwordError;
   String? _companyError;
 
+  /// Super Admin, EG Manager and every service engineer are not assigned to a
+  /// company from this form. Company Manager and POC still are.
+  bool get _hidesCompanyAssignment =>
+      _role == UserRole.superAdmin ||
+      _role == UserRole.manager ||
+      _role.isTechnicianLevel;
+
   @override
   void dispose() {
     _phone.dispose();
@@ -183,8 +190,10 @@ class _EditUserDialogState extends State<EditUserDialog> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
-                  'Update contact details, access and assignments',
+                Text(
+                  _hidesCompanyAssignment
+                      ? 'Update contact details and access'
+                      : 'Update contact details, access and assignments',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -328,40 +337,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
                   },
                 ),
               ],
-              const SizedBox(height: 16),
-              if (!_role.isClientSide) ...[
-                Row(
-                  children: [
-                    _fieldLabel('Company'),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.lock_outline,
-                      size: 13,
-                      color: Colors.grey.shade500,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: ValueKey('locked-company-${_role.name}'),
-                  initialValue: _lockedCompanyLabel(),
-                  enabled: false,
-                  readOnly: true,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 14,
-                    color: Color(0xFF808080),
-                  ),
-                  decoration: _inputDecoration().copyWith(
-                    filled: true,
-                    fillColor: const Color(0xFFF3F4F6),
-                    disabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.divider),
-                    ),
-                  ),
-                ),
-              ] else ...[
+              if (!_hidesCompanyAssignment) ...[
+                const SizedBox(height: 16),
                 _fieldLabel('Assign to company / AMC'),
                 const SizedBox(height: 8),
                 _companyPicker(),

@@ -92,6 +92,10 @@ class Permissions {
 
   /// Whether [role] is allowed to open [path]. Super Admin always can.
   static bool canAccessRoute(UserRole role, String path) {
+    // Admin Management is hidden on the website and the phone.
+    if (path == Routes.admin || path.startsWith('${Routes.admin}/')) {
+      return false;
+    }
     // The announcements inbox is accessible to all authenticated roles.
     if (path.startsWith(Routes.announcements)) return true;
     // EG Manager My Tasks. Website already allows this; mobile uses the
