@@ -144,32 +144,13 @@ class _EquipmentDetailsScreenState
     setState(() => _reportTaskId = task.id);
     try {
       final item = TaskItem.fromService(task);
-      final role = ref.read(currentUserRoleProvider);
-      Uint8List? bytes;
-
-      // Backend PDF is admin-only; fall back to a locally built report for
-      // client admin / client / manager and when the API fails.
-      if (role == UserRole.superAdmin || role == UserRole.manager) {
-        try {
-          bytes =
-              await ref.read(equipmentApiProvider).serviceReportPdf(task.id);
-        } catch (_) {
-          bytes = null;
-        }
-      }
-
       var events = const <TaskEvent>[];
-      if (bytes == null && item.taskId > 0) {
+      if (item.taskId > 0) {
         try {
           events = await ref.read(taskTimelineProvider(item.taskId).future);
         } catch (_) {}
-        bytes = await ServiceReportService.build(item, events: events);
       }
-      if (bytes == null) {
-        throw const RepositoryException(
-          'The service report could not be generated',
-        );
-      }
+      final bytes = await ServiceReportService.build(item, events: events);
 
       final name = task.ticketNo.isEmpty ? '${task.id}' : task.ticketNo;
       final filename = 'service_report_${qrFileSlug(name)}.pdf';

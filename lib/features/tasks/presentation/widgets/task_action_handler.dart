@@ -244,20 +244,11 @@ class TaskActionHandler {
     await _runReport(t, choice: choice);
   }
 
-  /// Fetches the backend PDF for admins, or builds the local PDF otherwise.
+  /// Always builds the single-page local PDF report so every role gets the
+  /// unified Created By + single-page Service Report layout.
   Future<Uint8List> _loadReportBytes(TaskItem t) async {
-    final role = ref.read(currentUserRoleProvider);
-    Uint8List? bytes;
-    if (role == UserRole.superAdmin || role == UserRole.manager) {
-      try {
-        bytes = await _actions.serviceReportPdf(t);
-      } catch (_) {
-        bytes = null;
-      }
-    }
-    if (bytes != null) return bytes;
     var events = const <TaskEvent>[];
-    var localScreenshots = <({String name, Uint8List bytes})>[];
+    final localScreenshots = <({String name, Uint8List bytes})>[];
     if (t.taskId > 0) {
       try {
         events = await ref.read(taskTimelineProvider(t.taskId).future);
@@ -269,7 +260,7 @@ class TaskActionHandler {
         final fileBytes = await file.readAsBytes();
         if (fileBytes.isNotEmpty) {
           localScreenshots.add((
-            name: file.name.isEmpty ? 'screenshot.png' : file.name,
+            name: file.name.isEmpty ? 'image.png' : file.name,
             bytes: fileBytes,
           ));
         }
@@ -1536,8 +1527,8 @@ class _TechnicianWorkPreview extends StatelessWidget {
           if (screenshots.isNotEmpty) ...[
             Text(
               screenshots.length == 1
-                  ? 'Completed Image'
-                  : 'Completed Images (${screenshots.length})',
+                  ? 'Technician Screenshot'
+                  : 'Technician Screenshots (${screenshots.length})',
               style: const TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 11.5,
