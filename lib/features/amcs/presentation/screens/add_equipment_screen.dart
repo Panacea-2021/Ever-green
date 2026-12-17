@@ -53,6 +53,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   final _modelController = TextEditingController();
   final _serialNumberController = TextEditingController();
   final _locationController = TextEditingController();
+  final _floorController = TextEditingController();
   final _descriptionController = TextEditingController();
 
   String? _selectedYear;
@@ -146,6 +147,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         'model': e.model,
         'serialNumber': e.serialNumber,
         'location': e.location,
+        'floor': e.floor,
         'year': e.manufacturerDate?.year.toString(),
         'frequency': e.tmFrequency?.key,
         'description': e.description,
@@ -193,6 +195,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     _modelController.text = s('model');
     _serialNumberController.text = s('serialNumber');
     _locationController.text = s('location');
+    _floorController.text = s('floor');
     _descriptionController.text = s('description');
     final year = s('year');
     _selectedYear = year.isEmpty ? null : year;
@@ -213,6 +216,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     _modelController.dispose();
     _serialNumberController.dispose();
     _locationController.dispose();
+    _floorController.dispose();
     _descriptionController.dispose();
     _closePmFrequencyMenu();
     _yearFocus.dispose();
@@ -418,6 +422,9 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           // Location
           _pillField(_locationController, 'Location'),
           const SizedBox(height: 19),
+          // Floor
+          _pillField(_floorController, 'Floor'),
+          const SizedBox(height: 19),
 
           _keyboardClearable(
             focusNode: _yearFocus,
@@ -539,6 +546,11 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               _withWebError(
                 'location',
                 _pillField(_locationController, 'Location'),
+              ),
+              const SizedBox(height: 16),
+              _withWebError(
+                'floor',
+                _pillField(_floorController, 'Floor'),
               ),
               _withWebError(
                 'year',
@@ -1804,6 +1816,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       // null, so always send a string.
       'serial_number': _serialNumberController.text.trim(),
       'location': text(_locationController),
+      'floor': text(_floorController),
       'description': text(_descriptionController),
       if (year != null)
         'manufacturer_date': DateTime.utc(year).toIso8601String(),

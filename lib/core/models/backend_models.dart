@@ -637,6 +637,7 @@ class Equipment {
   final String? imageUrl;
   final DateTime? manufacturerDate;
   final String? location;
+  final String? floor;
   final String? description;
   final TmFrequency? tmFrequency;
   final int? companyId;
@@ -664,6 +665,7 @@ class Equipment {
     this.imageUrl,
     this.manufacturerDate,
     this.location,
+    this.floor,
     this.description,
     this.tmFrequency,
     this.companyId,
@@ -701,6 +703,7 @@ class Equipment {
       manufacturerDate:
           _date(json['manufacturer_date'] ?? json['manufacturerDate']),
       location: _strOrNull(json['location'] ?? json['address'] ?? json['company_address'] ?? json['site'] ?? json['site_address']),
+      floor: _strOrNull(json['floor'] ?? json['floor_name'] ?? json['floorName']),
       description: _strOrNull(json['description']),
       tmFrequency:
           TmFrequency.fromKey(json['tm_frequency'] ?? json['tmFrequency']),
