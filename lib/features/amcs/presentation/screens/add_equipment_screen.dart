@@ -544,14 +544,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                 _pillField(_serialNumberController, 'Serial Number *'),
               ),
               _withWebError(
-                'location',
-                _pillField(_locationController, 'Location'),
-              ),
-              _withWebError(
-                'floor',
-                _pillField(_floorController, 'Floor'),
-              ),
-              _withWebError(
                 'year',
                 _keyboardClearable(
                   focusNode: _yearFocus,
@@ -564,6 +556,14 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                     onTapOverride: _pickYear,
                   ),
                 ),
+              ),
+              _withWebError(
+                'location',
+                _pillField(_locationController, 'Location'),
+              ),
+              _withWebError(
+                'floor',
+                _pillField(_floorController, 'Floor'),
               ),
               _withWebError(
                 'frequency',

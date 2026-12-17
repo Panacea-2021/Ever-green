@@ -497,7 +497,14 @@ class _EquipmentDetailsScreenState
   // Equipment name + location
   // ---------------------------------------------------------------------------
   Widget _buildEquipmentInfo(BuildContext context, Equipment e) {
-    final location = e.location ?? e.company?.location;
+    final baseLocation = (e.location ?? '').trim().isNotEmpty
+        ? e.location!.trim()
+        : (e.company?.location ?? '').trim();
+    final floor = (e.floor ?? '').trim();
+    final location = [
+      if (baseLocation.isNotEmpty) baseLocation,
+      if (floor.isNotEmpty) floor,
+    ].join(' • ');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
@@ -577,7 +584,7 @@ class _EquipmentDetailsScreenState
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      location ?? '',
+                      location.isEmpty ? '-' : location,
                       softWrap: true,
                       style: const TextStyle(
                         fontFamily: 'Montserrat',
@@ -634,13 +641,19 @@ class _EquipmentDetailsScreenState
   Widget _buildEquipmentInformationCard(Equipment e, UserRole role) {
     String v(String? value) =>
         value == null || value.trim().isEmpty ? '-' : value.trim();
+    final company = (e.company?.displayName ?? '').trim().isNotEmpty
+        ? e.company!.displayName
+        : widget.companyName;
     final rows = <(String, String)>[
+      ('Company', v(company)),
+      ('Equipment Name', v(e.name)),
       ('Make', v(e.make)),
-      ('Model', v(e.model)),
-      ('S.No', v(e.serialNumber ?? e.egSerialNumber)),
-      if ((e.floor ?? '').trim().isNotEmpty) ('Floor', v(e.floor)),
-      ('Mfg.Year', v(e.manufacturerDate?.year.toString())),
-      ('Maintainance Frequency', v(e.tmFrequency?.label)),
+      ('Model Number', v(e.model)),
+      ('Serial Number', v(e.serialNumber)),
+      ('Location', v(e.location)),
+      ('Floor', v(e.floor)),
+      ('Manufacturer Year', v(e.manufacturerDate?.year.toString())),
+      ('PM Frequency', v(e.tmFrequency?.label)),
       ('EG Serial Number', v(e.egSerialNumber)),
       ('Description', v(e.description)),
     ];
