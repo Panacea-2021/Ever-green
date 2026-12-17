@@ -573,25 +573,30 @@ class TaskDetailsScreen extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: originalImages.isNotEmpty && screenshots.isNotEmpty
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: section(
-                    originalImages.length == 1 ? 'Image' : 'Images',
-                    originalImages,
-                  ),
-                ),
-                const SizedBox(width: 24),
-                Expanded(
-                  child: section(
-                    screenshots.length == 1
-                        ? 'Completed Image'
-                        : 'Completed Images',
-                    screenshots,
-                  ),
-                ),
-              ],
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                final gap = constraints.maxWidth >= 500 ? 96.0 : 48.0;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      child: section(
+                        originalImages.length == 1 ? 'Image' : 'Images',
+                        originalImages,
+                      ),
+                    ),
+                    SizedBox(width: gap),
+                    Flexible(
+                      child: section(
+                        screenshots.length == 1
+                            ? 'Completed Image'
+                            : 'Completed Images',
+                        screenshots,
+                      ),
+                    ),
+                  ],
+                );
+              },
             )
           : originalImages.isNotEmpty
               ? section(
