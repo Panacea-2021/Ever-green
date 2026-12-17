@@ -263,11 +263,10 @@ void main() {
         tester.getTopLeft(rightTitle).dy,
         equals(tester.getTopLeft(leftTitle).dy),
       );
-      // Completed Image has comfortable breathing room to the right of Image,
-      // while remaining grouped on the left half instead of pushed to 50%.
-      final gap = tester.getTopLeft(rightTitle).dx - tester.getTopLeft(leftTitle).dx;
-      expect(gap, greaterThanOrEqualTo(180));
-      expect(tester.getTopLeft(rightTitle).dx, lessThan(350));
+      // Completed Image sits flush against the right edge of the container
+      // while Image stays on the left edge.
+      expect(tester.getTopLeft(leftTitle).dx, lessThan(40));
+      expect(tester.getTopRight(rightTitle).dx, greaterThan(700));
     },
   );
 

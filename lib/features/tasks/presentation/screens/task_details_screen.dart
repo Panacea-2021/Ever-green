@@ -545,9 +545,10 @@ class TaskDetailsScreen extends ConsumerWidget {
       );
     }
 
-    Widget section(String title, List<String> urls) {
+    Widget section(String title, List<String> urls, {bool alignEnd = false}) {
       return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment:
+            alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
           Text(
             title,
@@ -560,6 +561,7 @@ class TaskDetailsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           Wrap(
+            alignment: alignEnd ? WrapAlignment.end : WrapAlignment.start,
             spacing: 8,
             runSpacing: 8,
             children: [
@@ -570,45 +572,49 @@ class TaskDetailsScreen extends ConsumerWidget {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: originalImages.isNotEmpty && screenshots.isNotEmpty
-          ? LayoutBuilder(
-              builder: (context, constraints) {
-                final gap = constraints.maxWidth >= 500 ? 96.0 : 48.0;
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Flexible(
-                      child: section(
-                        originalImages.length == 1 ? 'Image' : 'Images',
-                        originalImages,
-                      ),
+    return SizedBox(
+      width: double.infinity,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: originalImages.isNotEmpty && screenshots.isNotEmpty
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(
+                    child: section(
+                      originalImages.length == 1 ? 'Image' : 'Images',
+                      originalImages,
                     ),
-                    SizedBox(width: gap),
-                    Flexible(
-                      child: section(
-                        screenshots.length == 1
-                            ? 'Completed Image'
-                            : 'Completed Images',
-                        screenshots,
-                      ),
+                  ),
+                  const SizedBox(width: 16),
+                  Flexible(
+                    child: section(
+                      screenshots.length == 1
+                          ? 'Completed Image'
+                          : 'Completed Images',
+                      screenshots,
+                      alignEnd: true,
                     ),
-                  ],
-                );
-              },
-            )
-          : originalImages.isNotEmpty
-              ? section(
-                  originalImages.length == 1 ? 'Image' : 'Images',
-                  originalImages,
-                )
-              : section(
-                  screenshots.length == 1
-                      ? 'Completed Image'
-                      : 'Completed Images',
-                  screenshots,
-                ),
+                  ),
+                ],
+              )
+            : originalImages.isNotEmpty
+                ? section(
+                    originalImages.length == 1 ? 'Image' : 'Images',
+                    originalImages,
+                  )
+                : Align(
+                    alignment: Alignment.centerRight,
+                    child: section(
+                      screenshots.length == 1
+                          ? 'Completed Image'
+                          : 'Completed Images',
+                      screenshots,
+                      alignEnd: true,
+                    ),
+                  ),
+      ),
     );
   }
 
