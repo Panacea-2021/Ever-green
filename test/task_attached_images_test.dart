@@ -164,8 +164,10 @@ void main() {
       );
       await tester.pump();
 
-      // Both creation images belong under Images (not mislabeled as Screenshot).
+      // Both creation images belong under Images (not mislabeled as Completed Image / Screenshot).
       expect(find.text('Images'), findsOneWidget);
+      expect(find.text('Completed Image'), findsNothing);
+      expect(find.text('Completed Images'), findsNothing);
       expect(find.text('Screenshot'), findsNothing);
       expect(find.text('View 2 Images'), findsOneWidget);
 
@@ -209,7 +211,56 @@ void main() {
 
       expect(find.text('Image'), findsNothing);
       expect(find.text('Images'), findsNothing);
+      expect(find.text('Completed Image'), findsNothing);
+      expect(find.text('Completed Images'), findsNothing);
       expect(find.text('Screenshot'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'TaskDetailsScreen shows task Images on the left and Completed Images on the right',
+    (tester) async {
+      final task = _taskWithImages(
+        images: const ['https://example.com/uploads/tasks/orig.png'],
+        outImages: const ['https://example.com/uploads/out_images/done.png'],
+      );
+      final tech = const User(
+        id: '7',
+        email: 'tech@example.com',
+        name: 'Tech User',
+        role: UserRole.technician,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.technician),
+            currentUserProvider.overrideWithValue(tech),
+            taskItemsProvider.overrideWithValue(AsyncData([task])),
+            usersListProvider.overrideWith((ref) async => const []),
+            taskTimelineProvider(task.taskId).overrideWith((ref) async => const []),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: TaskDetailsScreen(taskId: task.id),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final leftTitle = find.text('Image');
+      final rightTitle = find.text('Completed Image');
+      expect(leftTitle, findsOneWidget);
+      expect(rightTitle, findsOneWidget);
+      expect(
+        tester.getTopLeft(rightTitle).dx,
+        greaterThan(tester.getTopLeft(leftTitle).dx),
+      );
+      expect(
+        tester.getTopLeft(rightTitle).dy,
+        equals(tester.getTopLeft(leftTitle).dy),
+      );
     },
   );
 }

@@ -1536,8 +1536,8 @@ class _TechnicianWorkPreview extends StatelessWidget {
           if (screenshots.isNotEmpty) ...[
             Text(
               screenshots.length == 1
-                  ? 'Technician Screenshot'
-                  : 'Technician Screenshots (${screenshots.length})',
+                  ? 'Completed Image'
+                  : 'Completed Images (${screenshots.length})',
               style: const TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 11.5,

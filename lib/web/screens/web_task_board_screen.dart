@@ -855,10 +855,10 @@ class _TaskCell extends StatelessWidget {
                       _mediaPill(
                         context,
                         pillKey: ValueKey('task-screenshot-pill-${task.id}'),
-                        icon: Icons.screenshot_monitor_outlined,
+                        icon: Icons.image_outlined,
                         label: screenshots.length == 1
-                            ? 'Screenshot'
-                            : 'Screenshots (${screenshots.length})',
+                            ? 'Completed Image'
+                            : 'Completed Images (${screenshots.length})',
                         images: screenshots,
                         background: const Color(0xFFEAF3FB),
                         foreground: const Color(0xFF1565C0),
@@ -929,13 +929,17 @@ class _TaskCell extends StatelessWidget {
           children: [
             Icon(icon, size: 13, color: foreground),
             const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: WebTokens.fontFamily,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: foreground,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: WebTokens.fontFamily,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: foreground,
+                ),
               ),
             ),
           ],
@@ -1382,15 +1386,15 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       const Icon(
-                                        Icons.screenshot_monitor_outlined,
+                                        Icons.image_outlined,
                                         size: 12,
                                         color: Color(0xFF1565C0),
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
                                         t.technicianScreenshots.length == 1
-                                            ? 'Screenshot'
-                                            : 'Screenshots (${t.technicianScreenshots.length})',
+                                            ? 'Completed Image'
+                                            : 'Completed Images (${t.technicianScreenshots.length})',
                                         style: const TextStyle(
                                           fontFamily: WebTokens.fontFamily,
                                           fontSize: 11,

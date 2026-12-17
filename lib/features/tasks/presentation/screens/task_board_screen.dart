@@ -1488,8 +1488,8 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                               ),
                               child: _pill(
                                 t.technicianScreenshots.length == 1
-                                    ? 'Screenshot'
-                                    : 'Screenshots (${t.technicianScreenshots.length})',
+                                    ? 'Completed Image'
+                                    : 'Completed Images (${t.technicianScreenshots.length})',
                                 const Color(0xFF1565C0),
                               ),
                             ),
