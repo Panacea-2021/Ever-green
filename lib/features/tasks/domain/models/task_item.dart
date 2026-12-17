@@ -293,7 +293,7 @@ class TaskItem {
         t.status == ServiceStatus.completed || t.status == ServiceStatus.closed;
     return TaskItem(
       id: '${t.id}',
-      title: t.name.isNotEmpty ? t.name : 'Ticket ${t.ticketNo}',
+      title: t.name.isNotEmpty ? t.name : 'Ticket ${t.displayTicketNo}',
       equipment: t.equipment?.name ?? '',
       companyName: t.company?.displayName ?? '',
       ticketNo: t.ticketNo,
@@ -481,6 +481,9 @@ class TaskItem {
     return equipment.isEmpty && companyName.isEmpty && contactName.isNotEmpty;
   }
 
+  /// Ticket number formatted with at least 5 numeric digits on display.
+  String get displayTicketNo => backend.formatTicketNo(ticketNo);
+
   /// Who / where the ticket is for: the company for equipment tickets, the
   /// contact person for individual ones.
   String get partyName => isIndividual ? contactName : companyName;
@@ -496,6 +499,7 @@ class TaskItem {
       assignee,
       clientName,
       ticketNo,
+      displayTicketNo,
       lifecycleLabel,
       priority.label,
       contactName,

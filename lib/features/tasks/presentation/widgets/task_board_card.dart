@@ -169,7 +169,7 @@ class TaskBoardCard extends StatelessWidget {
                         _infoRow('Company', t.companyName),
                       ],
                       const SizedBox(height: 4),
-                      _infoRow('Ticket ID', t.ticketNo),
+                      _infoRow('Ticket ID', t.displayTicketNo),
                     ],
                   ),
                 ),

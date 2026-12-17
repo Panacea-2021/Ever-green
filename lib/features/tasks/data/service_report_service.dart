@@ -210,7 +210,7 @@ class ServiceReportService {
   }
 
   static String _fileTicket(TaskItem t) =>
-      (t.ticketNo.isEmpty ? '${t.taskId}' : t.ticketNo)
+      (t.displayTicketNo.isEmpty ? '${t.taskId}' : t.displayTicketNo)
           .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
 
   // --- PDF sections --------------------------------------------------------
@@ -273,10 +273,10 @@ class ServiceReportService {
         children: [
           _stripCol(
             'Service Report',
-            t.ticketNo,
+            t.displayTicketNo,
             statusLabel: t.lifecycleLabel,
           ),
-          _stripCol('Ticket', t.ticketNo),
+          _stripCol('Ticket', t.displayTicketNo),
           _stripCol('Created', _createdOn(t)),
         ],
       ),
@@ -499,7 +499,7 @@ class ServiceReportService {
 
   static List<(String, DateTime?, String)> _timestampSteps(TaskItem t) {
     return <(String, DateTime?, String)>[
-      ('Task created', t.source?.createdAt, 'Ticket ${t.ticketNo} was raised.'),
+      ('Task created', t.source?.createdAt, 'Ticket ${t.displayTicketNo} was raised.'),
       if (t.hasAssignee)
         (
           'Service Engineer assigned',

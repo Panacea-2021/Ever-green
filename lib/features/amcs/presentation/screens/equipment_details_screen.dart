@@ -152,7 +152,8 @@ class _EquipmentDetailsScreenState
       }
       final bytes = await ServiceReportService.build(item, events: events);
 
-      final name = task.ticketNo.isEmpty ? '${task.id}' : task.ticketNo;
+      final name =
+          task.displayTicketNo.isEmpty ? '${task.id}' : task.displayTicketNo;
       final filename = 'service_report_${qrFileSlug(name)}.pdf';
       // Mobile: save the file to the device (pick location) instead of share.
       await downloadBytes(
@@ -920,7 +921,9 @@ class _EquipmentDetailsScreenState
         task.status != TaskStatus.completed && task.status != TaskStatus.closed;
     final title = task.name.isNotEmpty
         ? task.name
-        : (task.description.isNotEmpty ? task.description : task.ticketNo);
+        : (task.description.isNotEmpty
+            ? task.description
+            : task.displayTicketNo);
     final date = task.createdAt;
 
     return GestureDetector(

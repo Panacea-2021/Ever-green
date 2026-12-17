@@ -458,7 +458,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           ),
           content: Text(
             'A task is already present on this equipment '
-            '(Ticket ${activeTask.ticketNo} — ${activeTask.status.label}). '
+            '(Ticket ${activeTask.displayTicketNo} — ${activeTask.status.label}). '
             'Finish or close it before raising another.',
             style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
           ),

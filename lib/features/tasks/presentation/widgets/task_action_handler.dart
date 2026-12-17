@@ -281,8 +281,8 @@ class TaskActionHandler {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => _ServiceReportViewerScreen(
-            title: t.ticketNo.isNotEmpty
-                ? 'Service Report • ${t.ticketNo}'
+            title: t.displayTicketNo.isNotEmpty
+                ? 'Service Report • ${t.displayTicketNo}'
                 : 'Service Report',
             fileName: ServiceReportService.fileName(t),
             loadPdf: () => _loadReportBytes(t),
@@ -1201,7 +1201,7 @@ class TaskActionHandler {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Confirm that the work on "${t.title}" (Ticket ${t.ticketNo}) '
+                  'Confirm that the work on "${t.title}" (Ticket ${t.displayTicketNo}) '
                   'has been completed satisfactorily?\n\n'
                   'This will close the task and notify all parties.',
                   style: const TextStyle(

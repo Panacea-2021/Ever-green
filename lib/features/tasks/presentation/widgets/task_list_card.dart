@@ -387,7 +387,7 @@ class _TaskListCardState extends State<TaskListCard> {
               t.companyName.isEmpty ? '-' : t.companyName,),
         const SizedBox(height: 4),
         _infoRow(Icons.confirmation_number_outlined, 'Ticket ID',
-            t.ticketNo.isEmpty ? '-' : t.ticketNo,),
+            t.displayTicketNo.isEmpty ? '-' : t.displayTicketNo,),
         if (t.hasTechnicianScreenshots) ...[
           const SizedBox(height: 6),
           GestureDetector(

@@ -117,6 +117,8 @@ Iterable<String?> taskSearchFields(ServiceTask t) {
   return [
     t.ticketNo,
     if (t.ticketNo.isNotEmpty) '#${t.ticketNo}',
+    t.displayTicketNo,
+    if (t.displayTicketNo.isNotEmpty) '#${t.displayTicketNo}',
     if (t.id > 0) '${t.id}',
     if (t.id > 0) '#${t.id}',
     if ((t.taskUserId ?? 0) > 0) '${t.taskUserId}',

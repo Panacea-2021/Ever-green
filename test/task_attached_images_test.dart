@@ -263,8 +263,6 @@ void main() {
         tester.getTopLeft(rightTitle).dy,
         equals(tester.getTopLeft(leftTitle).dy),
       );
-      // Completed Image sits near Image on the left rather than stretched to 50% width.
-      expect(tester.getTopLeft(rightTitle).dx, lessThan(220));
     },
   );
 

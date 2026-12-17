@@ -160,7 +160,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     final contact = taskContact(t);
     final created = t.createdAt;
     final who = t.company?.displayName ?? contact.name;
-    final ticketLabel = t.ticketNo.isNotEmpty ? '#${t.ticketNo}' : '#${t.id}';
+    final ticketLabel =
+        t.displayTicketNo.isNotEmpty ? '#${t.displayTicketNo}' : '#${t.id}';
     return _Hit(
       title: t.name.isNotEmpty ? t.name : 'Ticket $ticketLabel',
       subtitle: _join([
@@ -194,7 +195,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   _Hit _reportHit(ServiceTask t) {
     final contact = taskContact(t);
     final who = t.company?.displayName ?? contact.name;
-    final ticketLabel = t.ticketNo.isNotEmpty ? '#${t.ticketNo}' : '#${t.id}';
+    final ticketLabel =
+        t.displayTicketNo.isNotEmpty ? '#${t.displayTicketNo}' : '#${t.id}';
     return _Hit(
       title: t.name.isNotEmpty
           ? '${t.name} · Report'

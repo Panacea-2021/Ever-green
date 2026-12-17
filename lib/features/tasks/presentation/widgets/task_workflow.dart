@@ -269,7 +269,7 @@ class _FinishTaskDialogState extends State<_FinishTaskDialog> {
         children: [
           Text(
             '${widget.closing ? 'Close' : 'Mark completed'} "${t.title}" '
-            '(Ticket ${t.ticketNo})? The POC, company manager and engineer '
+            '(Ticket ${t.displayTicketNo})? The POC, company manager and engineer '
             'will be notified.',
             style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13.5),
           ),
@@ -707,7 +707,7 @@ class _DeleteTaskDialogState extends State<_DeleteTaskDialog> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Delete "${t.title}" (Ticket ${t.ticketNo})?\n'
+                    'Delete "${t.title}" (Ticket ${t.displayTicketNo})?\n'
                     'The raiser, company manager and engineer will be notified.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(

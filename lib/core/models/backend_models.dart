@@ -323,6 +323,20 @@ class ServiceType {
   }
 }
 
+final RegExp _ticketNumberDigitsRe = RegExp(r'^(.*?)(\d+)$');
+
+/// Zero-pads the numeric portion of a ticket number to 5 digits while
+/// preserving any prefix (e.g. `TKT-12` -> `TKT-00012`, `42` -> `00042`).
+String formatTicketNo(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  final match = _ticketNumberDigitsRe.firstMatch(trimmed);
+  if (match == null) return trimmed;
+  final prefix = match.group(1)!;
+  final digits = match.group(2)!;
+  return '$prefix${digits.padLeft(5, '0')}';
+}
+
 /// The ticket that blocks raising another one on the same equipment.
 class ActiveEquipmentTask {
   final int id;
@@ -330,6 +344,8 @@ class ActiveEquipmentTask {
   final String name;
   final TaskStatus status;
   final int? equipmentId;
+
+  String get displayTicketNo => formatTicketNo(ticketNo);
 
   const ActiveEquipmentTask({
     required this.id,
@@ -1033,6 +1049,8 @@ class ServiceTask {
       raw: json,
     );
   }
+
+  String get displayTicketNo => formatTicketNo(ticketNo);
 }
 
 class AppNotification {

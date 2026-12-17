@@ -831,7 +831,9 @@ class _TaskCell extends StatelessWidget {
               WebCellText(
                 task.title,
                 bold: true,
-                subtitle: task.ticketNo.isEmpty ? null : 'S.No ${task.ticketNo}',
+                subtitle: task.displayTicketNo.isEmpty
+                    ? null
+                    : 'S.No ${task.displayTicketNo}',
               ),
               if (attached.isNotEmpty ||
                   screenshots.isNotEmpty ||
@@ -1432,7 +1434,7 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                       _infoRow('Company', t.companyName),
                     ],
                     const SizedBox(height: 6),
-                    _infoRow('S.No', t.ticketNo),
+                    _infoRow('S.No', t.displayTicketNo),
                   ],
                 ),
               ),

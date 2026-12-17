@@ -286,7 +286,7 @@ class TaskDetailsScreen extends ConsumerWidget {
           ),
         const SizedBox(height: kIsWeb ? 14 : 20),
         _buildTaskDetailsCard(
-          task?.ticketNo ?? '',
+          task?.displayTicketNo ?? '',
           task?.source?.issueTypeLabel ?? '',
           resolvedTech,
           created,
@@ -576,14 +576,14 @@ class TaskDetailsScreen extends ConsumerWidget {
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Flexible(
+                Expanded(
                   child: section(
                     originalImages.length == 1 ? 'Image' : 'Images',
                     originalImages,
                   ),
                 ),
                 const SizedBox(width: 24),
-                Flexible(
+                Expanded(
                   child: section(
                     screenshots.length == 1
                         ? 'Completed Image'
