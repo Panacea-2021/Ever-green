@@ -6,6 +6,8 @@ import 'package:evergreen/features/tasks/domain/models/task_item.dart';
 import 'package:evergreen/features/tasks/presentation/screens/task_details_screen.dart';
 import 'package:evergreen/features/tasks/presentation/widgets/task_board_card.dart';
 import 'package:evergreen/features/users/data/user_provider.dart';
+import 'package:evergreen/features/tasks/presentation/widgets/task_workflow.dart'
+    show showTaskImageViewer;
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:evergreen/web/screens/web_task_board_screen.dart';
@@ -261,6 +263,54 @@ void main() {
         tester.getTopLeft(rightTitle).dy,
         equals(tester.getTopLeft(leftTitle).dy),
       );
+    },
+  );
+
+  testWidgets(
+    'showTaskImageViewer allows switching between multiple images via arrows and thumbnails',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showTaskImageViewer(
+                    context,
+                    const [
+                      'https://example.com/uploads/tasks/one.png',
+                      'https://example.com/uploads/tasks/two.png',
+                      'https://example.com/uploads/tasks/three.png',
+                    ],
+                  ),
+                  child: const Text('Open Viewer'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Viewer'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 of 3'), findsOneWidget);
+      expect(find.byKey(const ValueKey('image-viewer-prev')), findsNothing);
+      expect(find.byKey(const ValueKey('image-viewer-next')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('image-viewer-next')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 of 3'), findsOneWidget);
+      expect(find.byKey(const ValueKey('image-viewer-prev')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('image-viewer-thumb-2')));
+      await tester.pumpAndSettle();
+      expect(find.text('3 of 3'), findsOneWidget);
+      expect(find.byKey(const ValueKey('image-viewer-next')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('image-viewer-prev')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 of 3'), findsOneWidget);
     },
   );
 }

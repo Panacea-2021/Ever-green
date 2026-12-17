@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../../web/widgets/web_success_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -1296,60 +1297,191 @@ class _TaskImageViewerState extends State<_TaskImageViewer> {
     super.dispose();
   }
 
+  void _goTo(int next) {
+    final target = next.clamp(0, widget.images.length - 1);
+    if (target == _index) return;
+    _page.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Widget _navButton({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Material(
+      key: key,
+      color: Colors.black.withValues(alpha: 0.62),
+      shape: const CircleBorder(),
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: Icon(icon, color: Colors.white, size: 28),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: kIsWeb ? 48 : 12,
-        vertical: kIsWeb ? 32 : 16,
-      ),
-      child: SizedBox(
-        width: kIsWeb ? 860 : size.width,
-        height: kIsWeb ? size.height * 0.82 : size.height * 0.88,
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Text(
-                  '${_index + 1} of ${widget.images.length}',
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+    final hasMultiple = widget.images.length > 1;
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+            _index < widget.images.length - 1) {
+          _goTo(_index + 1);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowLeft && _index > 0) {
+          _goTo(_index - 1);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
+          Navigator.of(context).pop();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: kIsWeb ? 48 : 12,
+          vertical: kIsWeb ? 32 : 16,
+        ),
+        child: SizedBox(
+          width: kIsWeb ? 860 : size.width,
+          height: kIsWeb ? size.height * 0.82 : size.height * 0.88,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '${_index + 1} of ${widget.images.length}',
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, color: Colors.white),
-                  tooltip: 'Close',
-                ),
-              ],
-            ),
-            Expanded(
-              child: PageView.builder(
-                controller: _page,
-                itemCount: widget.images.length,
-                onPageChanged: (i) => setState(() => _index = i),
-                itemBuilder: (context, index) => InteractiveViewer(
-                  child: Center(
-                    child: Image.network(
-                      mediaUrl(widget.images[index]),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.broken_image_outlined,
-                        color: Colors.white70,
-                        size: 48,
+                  const Spacer(),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    tooltip: 'Close',
+                  ),
+                ],
+              ),
+              Expanded(
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    ScrollConfiguration(
+                      behavior: const MaterialScrollBehavior().copyWith(
+                        dragDevices: {
+                          PointerDeviceKind.touch,
+                          PointerDeviceKind.mouse,
+                          PointerDeviceKind.trackpad,
+                        },
                       ),
+                      child: PageView.builder(
+                        controller: _page,
+                        itemCount: widget.images.length,
+                        onPageChanged: (i) => setState(() => _index = i),
+                        itemBuilder: (context, index) => InteractiveViewer(
+                          child: Center(
+                            child: Image.network(
+                              mediaUrl(widget.images[index]),
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white70,
+                                size: 48,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (hasMultiple && _index > 0)
+                      Positioned(
+                        left: 8,
+                        child: _navButton(
+                          key: const ValueKey('image-viewer-prev'),
+                          icon: Icons.chevron_left_rounded,
+                          tooltip: 'Previous image',
+                          onPressed: () => _goTo(_index - 1),
+                        ),
+                      ),
+                    if (hasMultiple && _index < widget.images.length - 1)
+                      Positioned(
+                        right: 8,
+                        child: _navButton(
+                          key: const ValueKey('image-viewer-next'),
+                          icon: Icons.chevron_right_rounded,
+                          tooltip: 'Next image',
+                          onPressed: () => _goTo(_index + 1),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (hasMultiple) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 60,
+                  child: Center(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      scrollDirection: Axis.horizontal,
+                      itemCount: widget.images.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, i) {
+                        final selected = i == _index;
+                        return GestureDetector(
+                          key: ValueKey('image-viewer-thumb-$i'),
+                          onTap: () => _goTo(i),
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Container(
+                              width: 60,
+                              height: 60,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1F2722),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: selected
+                                      ? const Color(0xFF66BB6A)
+                                      : Colors.white38,
+                                  width: selected ? 2.5 : 1,
+                                ),
+                              ),
+                              child: Image.network(
+                                mediaUrl(widget.images[i]),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.image_outlined,
+                                  color: Colors.white70,
+                                  size: 24,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            ],
+          ),
         ),
       ),
     );
