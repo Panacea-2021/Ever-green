@@ -91,6 +91,12 @@ class TaskActionHandler {
           () => _actions.startWork(t),
           success: 'Work started on "${t.title}"',
         );
+      case TaskAction.resume:
+        await runTaskAction(
+          context,
+          () => _actions.startWork(t),
+          success: 'Work resumed on "${t.title}"',
+        );
       case TaskAction.rate:
         await _rateSheet(t);
       case TaskAction.confirmWork:

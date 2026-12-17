@@ -192,7 +192,8 @@ void main() {
       );
       expect(held.activeHold?.id, 30);
       final a = taskActionsFor(held, user(UserRole.technician, 4));
-      expect(a, contains(TaskAction.startWork));
+      expect(a, contains(TaskAction.resume));
+      expect(a, isNot(contains(TaskAction.startWork)));
       expect(a, isNot(contains(TaskAction.hold)));
     });
 
