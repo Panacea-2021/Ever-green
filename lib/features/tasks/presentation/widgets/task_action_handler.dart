@@ -559,10 +559,10 @@ class TaskActionHandler {
     return picked;
   }
 
-  /// Start Work flow: prompt for screenshot (Add Screenshot), upload it to the
+  /// Start Work flow: prompt for image (Add Image), upload it to the
   /// task so it is saved/persisted, then start work.
   Future<void> _startWorkWithScreenshot(TaskItem t) async {
-    final picked = await _pickAndConfirmScreenshot(title: 'Add Screenshot');
+    final picked = await _pickAndConfirmScreenshot(title: 'Add Image');
     if (!context.mounted) return;
     if (picked != null) {
       final role = ref.read(currentUserRoleProvider);
@@ -571,7 +571,7 @@ class TaskActionHandler {
         final uploaded = await runTaskAction(
           context,
           () => _actions.update(t, imageFiles: [picked]),
-          success: 'Screenshot uploaded successfully.',
+          success: 'Image uploaded successfully.',
         );
         if (!uploaded || !context.mounted) return;
       } else {
@@ -581,7 +581,7 @@ class TaskActionHandler {
         final notifier = ref.read(pendingScreenshotsProvider.notifier);
         final list = [...?notifier.state[t.id], picked];
         notifier.state = {...notifier.state, t.id: list};
-        _snack('Screenshot selected. It will be uploaded when work is submitted.');
+        _snack('Image selected. It will be uploaded when work is submitted.');
       }
     }
     await runTaskAction(
@@ -591,9 +591,9 @@ class TaskActionHandler {
     );
   }
 
-  /// Picks a screenshot and uploads it to the task immediately so it is saved.
+  /// Picks an image and uploads it to the task immediately so it is saved.
   Future<void> _addScreenshot(TaskItem t) async {
-    final picked = await _pickAndConfirmScreenshot(title: 'Add Screenshot');
+    final picked = await _pickAndConfirmScreenshot(title: 'Add Image');
     if (picked == null || !context.mounted) return;
     final role = ref.read(currentUserRoleProvider);
     final canUpdateTask = role == UserRole.superAdmin || role == UserRole.manager;
@@ -601,7 +601,7 @@ class TaskActionHandler {
       await runTaskAction(
         context,
         () => _actions.update(t, imageFiles: [picked]),
-        success: 'Screenshot uploaded successfully.',
+        success: 'Image uploaded successfully.',
       );
       return;
     }
@@ -611,7 +611,7 @@ class TaskActionHandler {
     final notifier = ref.read(pendingScreenshotsProvider.notifier);
     final list = [...?notifier.state[t.id], picked];
     notifier.state = {...notifier.state, t.id: list};
-    _snack('Screenshot selected. It will be uploaded when work is submitted.');
+    _snack('Image selected. It will be uploaded when work is submitted.');
   }
 
   /// Hold needs a hold type and a written reason on both mobile and web.
@@ -945,7 +945,7 @@ class TaskActionHandler {
                     const SizedBox(width: 8),
                     Text(
                       '${t.technicianScreenshots.length + pending.length} '
-                      'screenshot(s) attached',
+                      'image(s) attached',
                       style: TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 12.5,
@@ -984,7 +984,7 @@ class TaskActionHandler {
                           onTap: () => showUploadedImagePreviewDialog(
                             ctx,
                             file: pending[i],
-                            title: 'Screenshot ${i + 1}',
+                            title: 'Image ${i + 1}',
                             onRemove: () {
                               final notifier = sheetRef
                                   .read(pendingScreenshotsProvider.notifier);

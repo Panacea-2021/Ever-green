@@ -33,7 +33,7 @@ enum TaskAction {
   escalate('Escalate', Icons.trending_up_rounded),
   deescalate('De-escalate', Icons.trending_down_rounded),
   accept('Accept', Icons.task_alt_rounded),
-  addScreenshot('Add Screenshot', Icons.add_a_photo_outlined),
+  addScreenshot('Add Image', Icons.add_a_photo_outlined),
   complete('Complete Work', Icons.done_all_rounded),
   hold('Hold', Icons.pause_rounded),
   startWork('Start Work', Icons.play_arrow_rounded),
