@@ -109,7 +109,7 @@ void main() {
   });
 
   testWidgets(
-    'Every role can access Settings/Notifications, enable push with popup, and disable cleanly',
+    'Every role can access Settings/Notifications, sees push ON by default, and can disable/enable cleanly',
     (tester) async {
       for (final role in UserRole.values) {
         expect(Permissions.canAccessRoute(role, Routes.settings), isTrue);
@@ -164,15 +164,40 @@ void main() {
 
         final toggle = find.byKey(const ValueKey('push-notifications-switch'));
         expect(toggle, findsOneWidget, reason: role.name);
+        expect(tester.widget<Switch>(toggle).value, isTrue, reason: role.name);
+        expect(
+          container.read(pushNotificationsEnabledProvider),
+          isTrue,
+          reason: role.name,
+        );
+
+        // Disable push notifications
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(fakePush.unregisterCalls, 1, reason: role.name);
         expect(tester.widget<Switch>(toggle).value, isFalse, reason: role.name);
         expect(
           container.read(pushNotificationsEnabledProvider),
           isFalse,
           reason: role.name,
         );
+        expect(
+          find.byKey(const ValueKey('notification-popup-card')),
+          findsNothing,
+          reason: role.name,
+        );
 
-        // Enable push notifications
-        await tester.ensureVisible(toggle);
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          prefs.getBool('push_notifications_enabled'),
+          isFalse,
+          reason: role.name,
+        );
+
+        // Enable push notifications again
         await tester.tap(toggle);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
@@ -194,36 +219,13 @@ void main() {
           findsOneWidget,
           reason: role.name,
         );
-
-        final prefs = await SharedPreferences.getInstance();
         expect(
           prefs.getBool('push_notifications_enabled'),
           isTrue,
           reason: role.name,
         );
-
-        // Disable push notifications
-        await tester.tap(toggle);
+        dismissNotificationPopup();
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
-
-        expect(fakePush.unregisterCalls, 1, reason: role.name);
-        expect(tester.widget<Switch>(toggle).value, isFalse, reason: role.name);
-        expect(
-          container.read(pushNotificationsEnabledProvider),
-          isFalse,
-          reason: role.name,
-        );
-        expect(
-          find.byKey(const ValueKey('notification-popup-card')),
-          findsNothing,
-          reason: role.name,
-        );
-        expect(
-          prefs.getBool('push_notifications_enabled'),
-          isFalse,
-          reason: role.name,
-        );
       }
     },
   );

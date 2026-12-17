@@ -181,8 +181,7 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
       isLoading: false,
       user: user,
     );
-    // Only register the device token when the user has turned push on in
-    // Settings — never auto-enable or prompt on login.
+    // Push notifications default ON for active users unless turned off in Settings.
     unawaited(_registerPushIfEnabled());
   }
 
@@ -198,14 +197,20 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
         unawaited(_ref.read(pushServiceProvider).unregisterForUser());
         return;
       }
-      var enabled = key != null && prefs.getBool(key) == true;
-      if (kIsWeb && enabled && browserNotificationPermission() != 'granted') {
+      final saved = key != null ? prefs.getBool(key) : null;
+      var enabled = key != null && (saved ?? true);
+      if (kIsWeb &&
+          enabled &&
+          browserNotificationsSupported &&
+          browserNotificationPermission() == 'denied') {
         enabled = false;
         await prefs.setBool(key, false);
       }
       _ref.read(pushNotificationsEnabledProvider.notifier).state = enabled;
       if (!enabled) return;
-      await _ref.read(pushServiceProvider).registerForUser();
+      if (!kIsWeb || browserNotificationPermission() == 'granted') {
+        await _ref.read(pushServiceProvider).registerForUser();
+      }
     } catch (_) {
       // Non-critical; user can retry from Settings.
     }
