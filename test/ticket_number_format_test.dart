@@ -7,15 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('formatTicketNo', () {
-    test('zero-pads numeric part to 5 digits while keeping prefix', () {
-      expect(backend.formatTicketNo('TKT-1'), 'TKT-00001');
-      expect(backend.formatTicketNo('TKT-12'), 'TKT-00012');
+    test('formats ticket numbers as EG-XXXXX limited to 5 digits', () {
+      expect(backend.formatTicketNo('EG-1'), 'EG-00001');
+      expect(backend.formatTicketNo('TKT-1'), 'EG-00001');
+      expect(backend.formatTicketNo('TKT-12'), 'EG-00012');
       expect(backend.formatTicketNo('EG-42'), 'EG-00042');
-      expect(backend.formatTicketNo('TKT-1001'), 'TKT-01001');
-      expect(backend.formatTicketNo('TKT-12345'), 'TKT-12345');
-      expect(backend.formatTicketNo('TKT-123456'), 'TKT-123456');
-      expect(backend.formatTicketNo('5'), '00005');
-      expect(backend.formatTicketNo(' 42 '), '00042');
+      expect(backend.formatTicketNo('TKT-1001'), 'EG-01001');
+      expect(backend.formatTicketNo('TKT-12345'), 'EG-12345');
+      expect(backend.formatTicketNo('TKT-123456'), 'EG-23456');
+      expect(backend.formatTicketNo('EG-2026121700042'), 'EG-00042');
+      expect(backend.formatTicketNo('EG-2026-0007'), 'EG-00007');
+      expect(backend.formatTicketNo('5'), 'EG-00005');
+      expect(backend.formatTicketNo(' 42 '), 'EG-00042');
       expect(backend.formatTicketNo(''), '');
       expect(backend.formatTicketNo('N/A'), 'N/A');
     });
@@ -35,33 +38,37 @@ void main() {
         'status': 'open',
         'task': {
           'id': 10,
-          'ticket_no': 'TKT-42',
+          'ticket_no': 'TKT-202600042',
           'name': '',
           'description': 'Check motor',
         },
       });
-      expect(serviceTask.ticketNo, 'TKT-42');
-      expect(serviceTask.displayTicketNo, 'TKT-00042');
+      expect(serviceTask.ticketNo, 'TKT-202600042');
+      expect(serviceTask.displayTicketNo, 'EG-00042');
 
       final item = TaskItem.fromService(serviceTask);
-      expect(item.displayTicketNo, 'TKT-00042');
-      expect(item.title, 'Ticket TKT-00042');
-      expect(item.matchesQuery('TKT-00042'), isTrue);
+      expect(item.displayTicketNo, 'EG-00042');
+      expect(item.title, 'Ticket EG-00042');
+      expect(item.matchesQuery('EG-00042'), isTrue);
       expect(item.matchesQuery('00042'), isTrue);
-      expect(item.matchesQuery('TKT-42'), isTrue);
+      expect(item.matchesQuery('TKT-202600042'), isTrue);
 
-      final searchValues = taskSearchFields(serviceTask).whereType<String>().toList();
-      expect(searchValues, containsAll(['TKT-42', '#TKT-42', 'TKT-00042', '#TKT-00042']));
+      final searchValues =
+          taskSearchFields(serviceTask).whereType<String>().toList();
+      expect(
+        searchValues,
+        containsAll(['TKT-202600042', '#TKT-202600042', 'EG-00042', '#EG-00042']),
+      );
     });
   });
 
-  testWidgets('TaskListCard displays 5-digit padded ticket ID', (tester) async {
+  testWidgets('TaskListCard displays 5-digit EG ticket ID', (tester) async {
     final item = TaskItem(
       id: '7',
       title: 'Compressor trip',
       equipment: 'Chiller A',
       companyName: 'Acme Corp',
-      ticketNo: 'TKT-12',
+      ticketNo: 'TKT-1234567',
       status: TaskStatus.open,
       createdAt: DateTime(2026, 12, 1),
     );
@@ -77,6 +84,6 @@ void main() {
       ),
     );
 
-    expect(find.textContaining('TKT-00012', findRichText: true), findsOneWidget);
+    expect(find.textContaining('EG-34567', findRichText: true), findsOneWidget);
   });
 }

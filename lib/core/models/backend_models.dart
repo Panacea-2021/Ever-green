@@ -323,18 +323,21 @@ class ServiceType {
   }
 }
 
-final RegExp _ticketNumberDigitsRe = RegExp(r'^(.*?)(\d+)$');
+final RegExp _ticketNumberDigitsRe = RegExp(r'\d+');
 
-/// Zero-pads the numeric portion of a ticket number to 5 digits while
-/// preserving any prefix (e.g. `TKT-12` -> `TKT-00012`, `42` -> `00042`).
+/// Formats a ticket number as `EG-XXXXX` with exactly 5 digits (zero-padded
+/// or limited to the last 5 digits when longer, e.g. `1` -> `EG-00001`,
+/// `TKT-12` -> `EG-00012`, `EG-202600042` -> `EG-00042`).
 String formatTicketNo(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return '';
-  final match = _ticketNumberDigitsRe.firstMatch(trimmed);
-  if (match == null) return trimmed;
-  final prefix = match.group(1)!;
-  final digits = match.group(2)!;
-  return '$prefix${digits.padLeft(5, '0')}';
+  final matches = _ticketNumberDigitsRe.allMatches(trimmed).toList();
+  if (matches.isEmpty) return trimmed;
+  final digits = matches.last.group(0)!;
+  final normalized = digits.length > 5
+      ? digits.substring(digits.length - 5)
+      : digits.padLeft(5, '0');
+  return 'EG-$normalized';
 }
 
 /// The ticket that blocks raising another one on the same equipment.
