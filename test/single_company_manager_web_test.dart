@@ -376,6 +376,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Switch role from POC to Company Manager while company 101 is checked.
+    await tester.ensureVisible(find.text(UserRole.client.label));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(UserRole.client.label));
     await tester.pumpAndSettle();
     await tester.tap(find.text(UserRole.clientAdmin.label).last);

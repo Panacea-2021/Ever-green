@@ -10,6 +10,7 @@ import '../../../auth/domain/models/user_model.dart';
 /// Everything the caller needs to persist an edit made in [EditUserDialog].
 class EditUserDialogResult {
   const EditUserDialogResult({
+    required this.name,
     required this.phone,
     required this.email,
     required this.role,
@@ -17,6 +18,7 @@ class EditUserDialogResult {
     this.password,
   });
 
+  final String name;
   final String phone;
   final String email;
   final UserRole role;
@@ -63,6 +65,8 @@ class EditUserDialog extends StatefulWidget {
 }
 
 class _EditUserDialogState extends State<EditUserDialog> {
+  late final TextEditingController _name =
+      TextEditingController(text: widget.userName);
   late final TextEditingController _phone =
       TextEditingController(text: widget.initialPhone);
   late final TextEditingController _email =
@@ -74,6 +78,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
   late final Set<int> _selectedCompanies = {...widget.initialCompanyIds};
   String _companyQuery = '';
   bool _passwordVisible = true;
+  String? _nameError;
   String? _phoneError;
   String? _emailError;
   String? _passwordError;
@@ -96,6 +101,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
 
   @override
   void dispose() {
+    _name.dispose();
     _phone.dispose();
     _email.dispose();
     _password.dispose();
@@ -104,6 +110,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
   }
 
   void _submit() {
+    final name = _name.text.trim();
     final phone = _phone.text.trim();
     final email = _email.text.trim();
     final password = widget.showPassword ? _password.text.trim() : '';
@@ -133,6 +140,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
       phoneError = 'Mobile number must be 10 digits';
     }
     setState(() {
+      _nameError = Validators.personName(name);
       _phoneError = phoneError;
       _emailError = Validators.email(email);
       _passwordError =
@@ -141,7 +149,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
               : null;
       _companyError = companyError;
     });
-    if (_phoneError != null ||
+    if (_nameError != null ||
+        _phoneError != null ||
         _emailError != null ||
         _passwordError != null ||
         _companyError != null) {
@@ -151,6 +160,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
     Navigator.pop(
       context,
       EditUserDialogResult(
+        name: name,
         phone: phone,
         email: email,
         role: _role,
@@ -227,6 +237,19 @@ class _EditUserDialogState extends State<EditUserDialog> {
             children: [
               _sectionLabel('Contact details'),
               const SizedBox(height: 12),
+              _field(
+                fieldKey: const ValueKey('edit-user-name-field'),
+                label: 'Name',
+                controller: _name,
+                keyboardType: TextInputType.name,
+                textCapitalization: TextCapitalization.words,
+                hintText: 'Enter full name',
+                errorText: _nameError,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r"[a-zA-Z\s.'-]")),
+                ],
+              ),
+              const SizedBox(height: 16),
               _field(
                 label: 'Mobile number',
                 controller: _phone,
@@ -640,9 +663,11 @@ class _EditUserDialogState extends State<EditUserDialog> {
       );
 
   Widget _field({
+    Key? fieldKey,
     required String label,
     required TextEditingController controller,
     TextInputType? keyboardType,
+    TextCapitalization textCapitalization = TextCapitalization.none,
     String? hintText,
     String? helperText,
     String? errorText,
@@ -656,8 +681,10 @@ class _EditUserDialogState extends State<EditUserDialog> {
         _fieldLabel(label),
         const SizedBox(height: 8),
         TextField(
+          key: fieldKey,
           controller: controller,
           keyboardType: keyboardType,
+          textCapitalization: textCapitalization,
           obscureText: obscureText,
           inputFormatters: inputFormatters,
           style: const TextStyle(fontSize: 14),
