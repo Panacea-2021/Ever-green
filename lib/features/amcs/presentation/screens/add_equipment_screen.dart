@@ -547,7 +547,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                 'location',
                 _pillField(_locationController, 'Location'),
               ),
-              const SizedBox(height: 16),
               _withWebError(
                 'floor',
                 _pillField(_floorController, 'Floor'),
