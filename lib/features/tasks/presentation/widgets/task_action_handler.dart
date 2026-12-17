@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 
 import '../../../../core/models/backend_models.dart' show HoldType;
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_success_toast.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/service_report_service.dart';
@@ -23,13 +24,21 @@ enum _ReportChoice { view, share, print }
 /// Runs the role-based task actions (sheets, dialogs and backend calls) for a
 /// screen. Shared by the Task Board card buttons and the Task Details actions.
 class TaskActionHandler {
-  TaskActionHandler(this.context, this.ref, {this.bottomInset = 12});
+  TaskActionHandler(
+    this.context,
+    this.ref, {
+    this.bottomInset = 12,
+    this.imagePickerOverride,
+  });
 
   final BuildContext context;
   final WidgetRef ref;
 
   /// Extra bottom padding for sheets (e.g. the bottom nav overhang).
   final double bottomInset;
+
+  /// Optional test hook overriding [pickImageFrom].
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
 
   TaskActions get _actions => ref.read(taskActionsProvider);
 
@@ -483,10 +492,18 @@ class TaskActionHandler {
 
   Future<XFile?> _pickTaskImage() async {
     try {
-      final picker = ImagePicker();
-      return await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+      final source = await showImageSourceDialog(
+        context,
+        title: 'Upload Image',
+      );
+      if (source == null || !context.mounted) return null;
+      final picker = imagePickerOverride;
+      if (picker != null) {
+        return await picker(source);
+      }
+      return await pickImageFrom(source, context: context);
     } catch (e) {
-      if (context.mounted) _snack('Could not open image picker: $e');
+      if (context.mounted) _snack('Could not capture or pick image: $e');
       return null;
     }
   }
@@ -501,17 +518,32 @@ class TaskActionHandler {
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
         title: Text(title, style: const TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700, fontSize: 16)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.memory(bytes, height: 180, width: double.infinity, fit: BoxFit.contain),
-            ),
-            const SizedBox(height: 8),
-            Text(picked.name, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 12, color: Color(0xFF808080))),
-          ],
+        content: SizedBox(
+          width: 280,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.memory(
+                  bytes,
+                  height: 180,
+                  width: 280,
+                  fit: BoxFit.contain,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                picked.name,
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 12,
+                  color: Color(0xFF808080),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -1066,6 +1098,47 @@ class TaskActionHandler {
                     ),
                   ],
                 ),
+                if (pending.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (var i = 0; i < pending.length; i++)
+                        RemovableImageThumb(
+                          file: pending[i],
+                          size: 64,
+                          onTap: () => showUploadedImagePreviewDialog(
+                            ctx,
+                            file: pending[i],
+                            title: 'Screenshot ${i + 1}',
+                            onRemove: () {
+                              final notifier = sheetRef
+                                  .read(pendingScreenshotsProvider.notifier);
+                              final updated = [
+                                ...?notifier.state[t.id],
+                              ]..removeAt(i);
+                              notifier.state = {
+                                ...notifier.state,
+                                t.id: updated,
+                              };
+                            },
+                          ),
+                          onRemove: () {
+                            final notifier = sheetRef
+                                .read(pendingScreenshotsProvider.notifier);
+                            final updated = [
+                              ...?notifier.state[t.id],
+                            ]..removeAt(i);
+                            notifier.state = {
+                              ...notifier.state,
+                              t.id: updated,
+                            };
+                          },
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
