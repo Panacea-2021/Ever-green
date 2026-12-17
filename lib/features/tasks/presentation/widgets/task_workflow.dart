@@ -37,6 +37,7 @@ enum TaskAction {
   complete('Complete Work', Icons.done_all_rounded),
   hold('Hold', Icons.pause_rounded),
   startWork('Start Work', Icons.play_arrow_rounded),
+  resume('Resume', Icons.play_arrow_rounded),
   rate('Confirm & Rate', Icons.star_rounded),
   confirmWork('Confirm Work', Icons.verified_outlined),
   markCompleted('Mark Completed', Icons.done_rounded),
@@ -129,9 +130,11 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
         add(TaskAction.addScreenshot);
         add(TaskAction.complete, TaskButtonKind.filled);
         add(TaskAction.hold);
+      } else if (t.status == TaskStatus.hold) {
+        add(TaskAction.resume, TaskButtonKind.filled);
       } else {
         add(TaskAction.startWork, TaskButtonKind.filled);
-        if (t.status != TaskStatus.hold) add(TaskAction.hold);
+        add(TaskAction.hold);
       }
     }
     if (!t.escalated &&

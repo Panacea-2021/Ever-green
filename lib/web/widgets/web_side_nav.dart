@@ -151,12 +151,6 @@ class WebSideNav extends ConsumerWidget {
           route: Routes.createAmc,
           svgIcon: 'assets/images/menu_flag.svg',
         ),
-      if (Permissions.canManageIssueTypes(role))
-        WebNavEntry(
-          label: l10n?.issueTypes ?? 'Issue Types',
-          route: Routes.issueTypes,
-          icon: Icons.build_circle_outlined,
-        ),
       if (Permissions.canViewRenewals(role))
         WebNavEntry(
           label: l10n?.amcRenewals ?? 'AMC Renewals',

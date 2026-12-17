@@ -148,6 +148,42 @@ class UserCompany {
       {'id': id, 'name': name, 'branch_name': branchName};
 }
 
+/// Parses `is_active` / `isActive` / `active` / `status` defensively so inactive
+/// values (`false`, `0`, `'0'`, `'false'`, `'inactive'`, etc.) never slip
+/// through as active.
+bool parseUserIsActive(Map<String, dynamic> json, {bool defaultValue = true}) {
+  final raw = json.containsKey('is_active')
+      ? json['is_active']
+      : (json.containsKey('isActive') ? json['isActive'] : json['active']);
+  if (raw != null) {
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    final normalized = raw.toString().trim().toLowerCase();
+    if (normalized == 'false' ||
+        normalized == '0' ||
+        normalized == 'no' ||
+        normalized == 'inactive' ||
+        normalized == 'deactivated' ||
+        normalized == 'disabled') {
+      return false;
+    }
+    if (normalized == 'true' ||
+        normalized == '1' ||
+        normalized == 'yes' ||
+        normalized == 'active') {
+      return true;
+    }
+  }
+  final status = json['status']?.toString().trim().toLowerCase();
+  if (status == 'inactive' ||
+      status == 'deactivated' ||
+      status == 'disabled') {
+    return false;
+  }
+  if (status == 'active') return true;
+  return defaultValue;
+}
+
 class User {
   /// Backend `user.id` as a string.
   final String id;
@@ -222,7 +258,7 @@ class User {
       location: json['location']?.toString() ?? '',
       designation: designation,
       companies: companies,
-      isActive: json['is_active'] != false,
+      isActive: parseUserIsActive(json),
       bio: json['bio']?.toString(),
       dateOfBirth: DateTime.tryParse(json['date_of_birth']?.toString() ?? ''),
       profilePictureUrl: json['avatar_url']?.toString(),
@@ -247,7 +283,7 @@ class User {
           .whereType<Map<String, dynamic>>()
           .map(UserCompany.fromJson)
           .toList(),
-      isActive: json['isActive'] != false,
+      isActive: parseUserIsActive(json),
       bio: json['bio']?.toString(),
       dateOfBirth: DateTime.tryParse(json['dateOfBirth']?.toString() ?? ''),
       profilePictureUrl: json['profilePictureUrl'] as String?,

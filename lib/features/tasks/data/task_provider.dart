@@ -464,6 +464,16 @@ class TaskActions {
 
   /// Assigns (or reassigns) the ticket to a technician.
   Future<void> assign(TaskItem t, int technicianId) async {
+    final technicians = _ref.read(techniciansProvider).valueOrNull;
+    if (technicians != null) {
+      final target =
+          technicians.where((u) => u.backendId == technicianId).firstOrNull;
+      if (target != null && !target.isActive) {
+        throw const RepositoryException(
+          'Inactive users cannot be assigned to tasks.',
+        );
+      }
+    }
     await _post('user/assignTechnician', {
       'task_link': t.taskId,
       'technician_link': technicianId,

@@ -206,14 +206,13 @@ Future<void> showUploadedImagePreviewDialog(
   );
 }
 
-/// Shows a compact image-upload dialog (`Choose from Gallery`, `Take Photo`).
-Future<void> showImageUploadDialog(
+/// Shows a compact image-source dialog returning [ImageSource.gallery] or
+/// [ImageSource.camera], or null when dismissed.
+Future<ImageSource?> showImageSourceDialog(
   BuildContext context, {
   String title = 'Upload Image',
-  required VoidCallback onGallery,
-  required VoidCallback onCamera,
 }) {
-  return showDialog<void>(
+  return showDialog<ImageSource>(
     context: context,
     barrierDismissible: true,
     builder: (ctx) => Dialog(
@@ -242,10 +241,7 @@ Future<void> showImageUploadDialog(
                 iconColor: const Color(0xFF106220),
                 surfaceColor: const Color(0xFFF5F8F4),
                 iconSurfaceColor: const Color(0xFFE8F5E9),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  onGallery();
-                },
+                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
               ),
               const SizedBox(height: 12),
               _buildPickerActionTile(
@@ -254,10 +250,7 @@ Future<void> showImageUploadDialog(
                 iconColor: const Color(0xFF106220),
                 surfaceColor: const Color(0xFFF5F8F4),
                 iconSurfaceColor: const Color(0xFFE8F5E9),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  onCamera();
-                },
+                onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
               const SizedBox(height: 6),
             ],
@@ -266,6 +259,21 @@ Future<void> showImageUploadDialog(
       ),
     ),
   );
+}
+
+/// Shows a compact image-upload dialog (`Choose from Gallery`, `Take Photo`).
+Future<void> showImageUploadDialog(
+  BuildContext context, {
+  String title = 'Upload Image',
+  required VoidCallback onGallery,
+  required VoidCallback onCamera,
+}) async {
+  final source = await showImageSourceDialog(context, title: title);
+  if (source == ImageSource.gallery) {
+    onGallery();
+  } else if (source == ImageSource.camera) {
+    onCamera();
+  }
 }
 
 Widget _buildPickerActionTile({

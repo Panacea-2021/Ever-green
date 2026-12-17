@@ -40,8 +40,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   static const Color _green = Color(0xFF106220);
   static const Color _green2 = Color(0xFF0D5119);
 
-  /// Mirrors the OS notification permission for this app (or saved web pref).
-  bool _pushNotifications = false;
+  /// Mirrors the user's push setting (ON by default for active users).
+  bool _pushNotifications = true;
   bool _pushBusy = false;
   String? _loadedWebPushKey;
   int _pushPrefEpoch = 0;
@@ -62,12 +62,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Future<void> _loadPushPreference({User? userOverride}) async {
     final epoch = ++_pushPrefEpoch;
     final prefs = await SharedPreferences.getInstance();
+    final user = userOverride ?? ref.read(currentUserProvider);
+    if (user != null && !user.isActive) {
+      await _savePushPref(prefs, false);
+      _syncPushProvider(false);
+      dismissNotificationPopup();
+      if (mounted && epoch == _pushPrefEpoch) {
+        setState(() => _pushNotifications = false);
+      }
+      unawaited(
+        ref.read(pushServiceProvider).unregisterForUser().timeout(
+              const Duration(seconds: 5),
+              onTimeout: () {},
+            ),
+      );
+      return;
+    }
     if (kIsWeb) {
-      final user = userOverride ?? ref.read(currentUserProvider);
       final key = _webPushPrefKey(user);
       _loadedWebPushKey = key;
-      // Default OFF until this specific user explicitly enables push on web.
-      final saved = key != null ? (prefs.getBool(key) ?? false) : false;
+      // Default ON unless this specific user explicitly turned push off on web.
+      final saved = key != null ? (prefs.getBool(key) ?? true) : false;
       if (!saved) {
         _syncPushProvider(false);
         if (mounted && epoch == _pushPrefEpoch) {
@@ -75,21 +90,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         }
         return;
       }
-      // Restore ON only when browser permission is still granted.
       final permission = browserNotificationPermission();
-      final granted =
-          browserNotificationsSupported && permission == 'granted';
-      _syncPushProvider(granted);
+      final explicitlyDenied =
+          browserNotificationsSupported && permission == 'denied';
+      final enabled = !explicitlyDenied;
+      _syncPushProvider(enabled);
       if (mounted && epoch == _pushPrefEpoch) {
-        setState(() => _pushNotifications = granted);
+        setState(() => _pushNotifications = enabled);
       }
-      if (!granted) {
+      if (explicitlyDenied) {
         await _savePushPref(prefs, false);
+      } else if (browserNotificationsSupported && permission == 'granted') {
+        unawaited(ref.read(pushServiceProvider).registerForUser());
       }
       return;
     }
-    // Default OFF until the user explicitly enables push in Settings.
-    final saved = prefs.getBool('push_notifications_enabled') ?? false;
+    // Default ON unless the user explicitly turned push off in Settings.
+    final saved = prefs.getBool('push_notifications_enabled') ?? true;
     if (!saved) {
       _syncPushProvider(false);
       if (mounted && epoch == _pushPrefEpoch) {
@@ -97,12 +114,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       }
       return;
     }
-    // Preference is on — mirror OS permission; if revoked, turn preference off.
-    await _refreshPushStatus(epoch: epoch);
-    if (!mounted || epoch != _pushPrefEpoch) return;
-    _syncPushProvider(_pushNotifications);
-    if (!_pushNotifications) {
-      await prefs.setBool('push_notifications_enabled', false);
+    _syncPushProvider(true);
+    if (mounted && epoch == _pushPrefEpoch) {
+      setState(() => _pushNotifications = true);
+    }
+    if (prefs.containsKey('push_notifications_enabled')) {
+      // Preference was explicitly saved on — mirror OS permission; if revoked,
+      // turn preference off.
+      await _refreshPushStatus(epoch: epoch);
+      if (!mounted || epoch != _pushPrefEpoch) return;
+      _syncPushProvider(_pushNotifications);
+      if (!_pushNotifications) {
+        await prefs.setBool('push_notifications_enabled', false);
+      }
     }
   }
 
@@ -138,7 +162,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           settings.authorizationStatus == AuthorizationStatus.authorized ||
               settings.authorizationStatus == AuthorizationStatus.provisional;
     } catch (_) {
-      enabled = false;
+      return;
     }
     if (!mounted) return;
     if (epoch != null && epoch != _pushPrefEpoch) return;
@@ -189,6 +213,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           kIsWeb
               ? 'Push notifications turned off for this browser'
               : 'Push notifications turned off for this phone',
+        );
+        return;
+      }
+
+      final currentUser = ref.read(currentUserProvider);
+      if (currentUser != null && !currentUser.isActive) {
+        await _savePushPref(prefs, false);
+        _syncPushProvider(false);
+        dismissNotificationPopup();
+        if (!mounted || epoch != _pushPrefEpoch) return;
+        setState(() => _pushNotifications = false);
+        unawaited(
+          push.unregisterForUser().timeout(
+                const Duration(seconds: 5),
+                onTimeout: () {},
+              ),
+        );
+        _toast(
+          'Notifications are disabled for inactive accounts.',
+          error: true,
         );
         return;
       }

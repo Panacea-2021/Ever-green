@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
+import '../../../shared/providers/auth_state_provider.dart';
 
 /// A notification row plus the technician who accepted its task, which the
 /// backend attaches as `accepted_by`.
@@ -288,6 +289,8 @@ final notificationsRepositoryProvider = Provider<NotificationsRepository>((ref) 
 /// badge never blocks the UI.
 final unreadNotificationsCountProvider = FutureProvider<int>((ref) async {
   cacheFor(ref, listCacheDuration);
+  final user = ref.read(currentUserProvider);
+  if (user != null && !user.isActive) return 0;
   try {
     return await ref.watch(notificationsRepositoryProvider).getUnreadCount();
   } catch (_) {
@@ -300,12 +303,23 @@ class NotificationsController extends AsyncNotifier<NotificationsFeed> {
 
   @override
   Future<NotificationsFeed> build() async {
+    final user = ref.read(currentUserProvider);
+    if (user != null && !user.isActive) {
+      return const NotificationsFeed(
+        items: [],
+        page: 1,
+        hasMore: false,
+        totalCount: 0,
+      );
+    }
     final (items, hasMore, total) =
         await ref.watch(notificationsRepositoryProvider).getPage(1);
     return NotificationsFeed(items: items, page: 1, hasMore: hasMore, totalCount: total);
   }
 
   Future<void> loadMore() async {
+    final user = ref.read(currentUserProvider);
+    if (user != null && !user.isActive) return;
     final feed = state.valueOrNull;
     if (feed == null || !feed.hasMore || feed.loadingMore) return;
     state = AsyncData(feed.copyWith(loadingMore: true));
@@ -328,6 +342,8 @@ class NotificationsController extends AsyncNotifier<NotificationsFeed> {
   /// updates local state only after confirmation. Failures propagate so the
   /// caller can show an error and the unread state is preserved.
   Future<void> markRead({List<int>? ids}) async {
+    final user = ref.read(currentUserProvider);
+    if (user != null && !user.isActive) return;
     await _repo.markRead(ids: ids);
     final feed = state.valueOrNull;
     if (feed != null) {

@@ -197,7 +197,7 @@ class AppUser {
       name: json['name'] as String? ?? '',
       mobile: json['mobile'] as String? ?? '',
       role: UserRoleX.fromKey(json['role'] as String?),
-      active: json['active'] as bool? ?? true,
+      active: parseUserIsActive(json),
       email: json['email'] as String? ?? '',
     );
   }

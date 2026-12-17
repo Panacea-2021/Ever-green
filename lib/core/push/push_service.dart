@@ -305,7 +305,7 @@ class PushService {
 
   static Future<void> _showForeground(RemoteMessage message) async {
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('push_notifications_enabled') != true) return;
+    if (prefs.getBool('push_notifications_enabled') == false) return;
     final payload = _extractForegroundPayload(message);
     if (payload == null) return;
     _foregroundMessages.add(payload);
