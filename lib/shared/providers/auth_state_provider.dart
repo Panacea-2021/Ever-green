@@ -51,6 +51,28 @@ class AuthState {
 class AuthStateNotifier extends StateNotifier<AuthState> {
   final Ref _ref;
   StreamSubscription<void>? _expirySub;
+  final Set<Timer> _pendingTimers = <Timer>{};
+  bool _disposed = false;
+
+  Future<T?> _readWithTimeout<T>(Future<T?> future) {
+    final completer = Completer<T?>();
+    late final Timer timer;
+    timer = Timer(const Duration(milliseconds: 100), () {
+      _pendingTimers.remove(timer);
+      if (!completer.isCompleted) completer.complete(null);
+    });
+    _pendingTimers.add(timer);
+    future.then((value) {
+      timer.cancel();
+      _pendingTimers.remove(timer);
+      if (!completer.isCompleted) completer.complete(value);
+    }, onError: (_) {
+      timer.cancel();
+      _pendingTimers.remove(timer);
+      if (!completer.isCompleted) completer.complete(null);
+    });
+    return completer.future;
+  }
 
   AuthStateNotifier(this._ref) : super(const AuthState()) {
     _expirySub = _ref.read(tokenStorageProvider).sessionExpired.listen((_) {
@@ -75,9 +97,8 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
       // background. This avoids waiting on a slow/cold backend before any
       // screen can paint.
       final storage = _ref.read(tokenStorageProvider);
-      final cachedJson = await storage
-          .getSessionUser()
-          .timeout(const Duration(milliseconds: 100), onTimeout: () => null);
+      final cachedJson = await _readWithTimeout(storage.getSessionUser());
+      if (_disposed) return;
       User? cachedUser;
       if (cachedJson != null) {
         try {
@@ -108,10 +129,11 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
         (user) async => setAuthenticated(user),
       );
     } catch (_) {
-      final cached = await _ref
-          .read(tokenStorageProvider)
-          .getSessionUser()
-          .timeout(const Duration(milliseconds: 100), onTimeout: () => null);
+      if (_disposed) return;
+      final cached = await _readWithTimeout(
+        _ref.read(tokenStorageProvider).getSessionUser(),
+      );
+      if (_disposed) return;
       if (cached != null) {
         try {
           state = AuthState(
@@ -148,10 +170,10 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
   }
 
   void setAuthenticated(User user) {
-    // Only drop session-scoped caches when the signed-in user actually
-    // changes, so a background refresh of the same user does not trigger a
-    // redundant refetch of dashboard/task data.
-    if (state.user?.id != user.id) {
+    // Only drop session-scoped caches when the signed-in user (or active
+    // status) actually changes, so a background refresh of the same user does
+    // not trigger a redundant refetch of dashboard/task data.
+    if (state.user?.id != user.id || state.user?.isActive != user.isActive) {
       _clearSessionScopedCaches();
     }
     state = AuthState(
@@ -167,7 +189,15 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
   Future<void> _registerPushIfEnabled() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final key = pushPrefKeyForUser(state.user);
+      final user = state.user;
+      final key = pushPrefKeyForUser(user);
+      if (user != null && !user.isActive) {
+        if (key != null) await prefs.setBool(key, false);
+        _ref.read(pushNotificationsEnabledProvider.notifier).state = false;
+        dismissNotificationPopup();
+        unawaited(_ref.read(pushServiceProvider).unregisterForUser());
+        return;
+      }
       var enabled = key != null && prefs.getBool(key) == true;
       if (kIsWeb && enabled && browserNotificationPermission() != 'granted') {
         enabled = false;
@@ -193,8 +223,15 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
   }
 
   void updateUser(User user) {
+    final activeChanged = state.user?.isActive != user.isActive;
     state = state.copyWith(user: user);
     unawaited(_ref.read(tokenStorageProvider).saveSessionUser(user.toJson()));
+    if (activeChanged) {
+      _clearSessionScopedCaches();
+    }
+    if (!user.isActive) {
+      unawaited(_registerPushIfEnabled());
+    }
   }
 
   void logout() {
@@ -206,6 +243,11 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
 
   @override
   void dispose() {
+    _disposed = true;
+    for (final timer in _pendingTimers) {
+      timer.cancel();
+    }
+    _pendingTimers.clear();
     _expirySub?.cancel();
     super.dispose();
   }

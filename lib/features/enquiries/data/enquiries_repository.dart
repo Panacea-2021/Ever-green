@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/network/api_client.dart';
+import '../../auth/domain/models/user_model.dart';
 import '../domain/enquiry.dart';
 
 /// Admin enquiry endpoints (guest repair bookings + free estimates).
@@ -183,7 +184,7 @@ class EnquiriesRepository {
       // Filter only technicians and admins who are active
       return data.whereType<Map<String, dynamic>>().where((user) {
         final accessLevel = '${user['access_level'] ?? ''}'.toLowerCase();
-        final isActive = user['is_active'] == true;
+        final isActive = parseUserIsActive(user, defaultValue: false);
         return isActive && (accessLevel == 'technician' || 
                accessLevel == 'eg_admin' || 
                accessLevel == 'eg_super_admin');

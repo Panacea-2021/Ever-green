@@ -62,7 +62,6 @@ import '../../features/technicians/presentation/screens/technician_tasks_screen.
 import '../../features/scanner/presentation/screens/verified_equipments_screen.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/audit/presentation/screens/audit_log_screen.dart';
-import '../../features/issue_types/presentation/screens/issue_types_screen.dart';
 import '../../features/amcs/presentation/screens/amc_renewals_screen.dart';
 import '../../features/pm/presentation/screens/pm_schedule_screen.dart';
 import '../../features/reports/presentation/screens/reports_screen.dart';
@@ -172,10 +171,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return Routes.home;
       }
 
-      // Admin Management is hidden on the website and the phone.
+      // Admin Management and Issue Types module are hidden on the website and the phone.
       if (isAuthenticated &&
           (currentPath == Routes.admin ||
-              currentPath.startsWith('${Routes.admin}/'))) {
+              currentPath.startsWith('${Routes.admin}/') ||
+              currentPath == '/issue-types' ||
+              currentPath.startsWith('/issue-types/'))) {
         return kIsWeb ? Routes.webDashboard : Routes.home;
       }
 
@@ -445,11 +446,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: Routes.equipmentList,
         name: 'equipmentList',
         builder: (context, state) => const EquipmentListScreen(),
-      ),
-      GoRoute(
-        path: Routes.issueTypes,
-        name: 'issueTypes',
-        builder: (context, state) => const IssueTypesScreen(),
       ),
       GoRoute(
         path: Routes.auditLog,

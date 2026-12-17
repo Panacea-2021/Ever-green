@@ -86,7 +86,6 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.globalSearch,
     Routes.announcements,
     Routes.usersList,
-    Routes.issueTypes,
     Routes.amcRenewals,
     Routes.pmSchedule,
     Routes.uploadEquipments,

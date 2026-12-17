@@ -5,17 +5,20 @@ class AnnouncementRecipient {
     required this.id,
     required this.name,
     required this.role,
+    this.isActive = true,
   });
 
   final String id;
   final String name;
   final UserRole role;
+  final bool isActive;
 
   factory AnnouncementRecipient.fromJson(Map<String, dynamic> json) =>
       AnnouncementRecipient(
         id: json['id'] as String,
         name: json['name'] as String,
         role: UserRoleX.fromKey(json['role'] as String?),
+        isActive: parseUserIsActive(json),
       );
 
   factory AnnouncementRecipient.fromBackend(Map<String, dynamic> json) =>
@@ -23,12 +26,14 @@ class AnnouncementRecipient {
         id: '${json['id']}',
         name: json['name']?.toString() ?? '',
         role: UserRoleX.fromKey(json['role']?.toString()),
+        isActive: parseUserIsActive(json),
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'role': role.key,
+        'is_active': isActive,
       };
 }
 

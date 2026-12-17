@@ -57,9 +57,6 @@ abstract class Routes {
   static const String verifiedEquipments = '/verified-equipments';
   static const String equipmentList = '/equipment-list';
 
-  // Issue (service) types used when raising tickets — admins only
-  static const String issueTypes = '/issue-types';
-
   // Audit / Activity history (scoped per role by the backend)
   static const String auditLog = '/audit-log';
 

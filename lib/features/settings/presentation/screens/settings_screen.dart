@@ -62,8 +62,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Future<void> _loadPushPreference({User? userOverride}) async {
     final epoch = ++_pushPrefEpoch;
     final prefs = await SharedPreferences.getInstance();
+    final user = userOverride ?? ref.read(currentUserProvider);
+    if (user != null && !user.isActive) {
+      await _savePushPref(prefs, false);
+      _syncPushProvider(false);
+      dismissNotificationPopup();
+      if (mounted && epoch == _pushPrefEpoch) {
+        setState(() => _pushNotifications = false);
+      }
+      unawaited(
+        ref.read(pushServiceProvider).unregisterForUser().timeout(
+              const Duration(seconds: 5),
+              onTimeout: () {},
+            ),
+      );
+      return;
+    }
     if (kIsWeb) {
-      final user = userOverride ?? ref.read(currentUserProvider);
       final key = _webPushPrefKey(user);
       _loadedWebPushKey = key;
       // Default OFF until this specific user explicitly enables push on web.
@@ -189,6 +204,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           kIsWeb
               ? 'Push notifications turned off for this browser'
               : 'Push notifications turned off for this phone',
+        );
+        return;
+      }
+
+      final currentUser = ref.read(currentUserProvider);
+      if (currentUser != null && !currentUser.isActive) {
+        await _savePushPref(prefs, false);
+        _syncPushProvider(false);
+        dismissNotificationPopup();
+        if (!mounted || epoch != _pushPrefEpoch) return;
+        setState(() => _pushNotifications = false);
+        unawaited(
+          push.unregisterForUser().timeout(
+                const Duration(seconds: 5),
+                onTimeout: () {},
+              ),
+        );
+        _toast(
+          'Notifications are disabled for inactive accounts.',
+          error: true,
         );
         return;
       }

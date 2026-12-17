@@ -42,8 +42,13 @@ class WebNotificationWatcher {
 
   bool get isRunning => _timer != null;
 
+  bool get _isInactiveUser {
+    final user = _ref.read(currentUserProvider);
+    return user != null && !user.isActive;
+  }
+
   void start() {
-    if (isRunning) return;
+    if (isRunning || _isInactiveUser) return;
     _timer = Timer.periodic(_pollInterval, (_) => checkNow());
     // A push that arrives while the site is open is picked up straight away.
     _pushSub = PushService.webForegroundMessages
@@ -63,6 +68,10 @@ class WebNotificationWatcher {
 
   Future<void> checkNow({bool force = false}) async {
     if (_checking) return;
+    if (_isInactiveUser) {
+      stop();
+      return;
+    }
     _checking = true;
     try {
       final repo = _ref.read(notificationsRepositoryProvider);
@@ -117,14 +126,18 @@ class WebNotificationWatcher {
       'eg:$title|$description';
 
   Future<bool> _popupAllowed() async {
+    if (_isInactiveUser) return false;
     final override = _popupEnabledOverride;
     if (override != null) return override();
     if (!browserNotificationsSupported ||
         browserNotificationPermission() != 'granted') {
       return false;
     }
-    final userId = _ref.read(authStateProvider).user?.id.trim();
-    if (userId == null || userId.isEmpty) return false;
+    final user = _ref.read(currentUserProvider);
+    final userId = user?.id.trim();
+    if (user == null || !user.isActive || userId == null || userId.isEmpty) {
+      return false;
+    }
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool('push_notifications_enabled_web_$userId') == true;
   }

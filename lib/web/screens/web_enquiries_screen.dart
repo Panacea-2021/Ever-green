@@ -1371,6 +1371,20 @@ class _EnquiryDetailsDialogState extends ConsumerState<_EnquiryDetailsDialog> {
 
   Future<void> _assignTechnician(int? technicianId) async {
     if (technicianId == _selectedTechnicianId) return;
+    if (technicianId != null) {
+      final matched = _technicians.where((t) => t['id'] == technicianId);
+      if (matched.any((t) => !parseUserIsActive(t, defaultValue: false))) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Inactive users cannot be assigned to tasks.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
+    }
     setState(() => _assigningTechnician = true);
     try {
       final repo = ref.read(enquiriesRepositoryProvider);

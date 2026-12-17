@@ -48,7 +48,6 @@ class Permissions {
       Routes.uploadEquipments,
       Routes.uploadTechnicians,
       Routes.uploadAmc,
-      Routes.issueTypes,
       Routes.reports,
       Routes.enquiries,
       Routes.usersList,
@@ -92,8 +91,11 @@ class Permissions {
 
   /// Whether [role] is allowed to open [path]. Super Admin always can.
   static bool canAccessRoute(UserRole role, String path) {
-    // Admin Management is hidden on the website and the phone.
-    if (path == Routes.admin || path.startsWith('${Routes.admin}/')) {
+    // Admin Management and Issue Types page are hidden on the website and the phone.
+    if (path == Routes.admin ||
+        path.startsWith('${Routes.admin}/') ||
+        path == '/issue-types' ||
+        path.startsWith('/issue-types/')) {
       return false;
     }
     // The announcements inbox is accessible to all authenticated roles.
@@ -184,8 +186,6 @@ class Permissions {
 
   static bool canManagePmSchedule(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
-
-  static bool canManageIssueTypes(UserRole role) => _isAdmin(role);
 
   /// Equipment List (aggregated) is exclusive to Company Manager.
   static bool canAccessEquipmentList(UserRole role) =>
