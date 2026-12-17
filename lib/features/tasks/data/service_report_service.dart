@@ -664,7 +664,7 @@ class ServiceReportService {
           if (attachments.isNotEmpty && technicianPhotos.isNotEmpty)
             pw.SizedBox(height: 6),
           if (technicianPhotos.isNotEmpty)
-            group('Technician Photos / Screenshots', technicianPhotos),
+            group('Completed Images', technicianPhotos),
         ],
       ),
     );
