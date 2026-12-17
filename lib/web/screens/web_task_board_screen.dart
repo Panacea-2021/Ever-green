@@ -1775,15 +1775,14 @@ class _TaskActionsMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final actions = taskButtonsFor(task, user);
     final role = user?.role ?? UserRole.client;
-    // Filter out serviceReport (shown as button), unassign, and accept when
-    // already exposed as a direct action button on the row.
-    final hideAccept = canAcceptFromCard(task, user);
+    // Filter out serviceReport (shown as button), unassign, and accept
+    // (technicians accept after reviewing Task Details).
     final menuActions = actions
         .where(
           (b) =>
               b.action != TaskAction.serviceReport &&
               b.action != TaskAction.unassign &&
-              (!hideAccept || b.action != TaskAction.accept),
+              b.action != TaskAction.accept,
         )
         .toList();
 
