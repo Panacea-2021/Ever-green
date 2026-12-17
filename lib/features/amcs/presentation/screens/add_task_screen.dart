@@ -47,6 +47,9 @@ class AddTaskScreen extends ConsumerStatefulWidget {
   /// Whether this is edit mode
   final bool isEdit;
 
+  /// Test-only override to exercise the Web layout on VM.
+  final bool? isWebOverride;
+
   const AddTaskScreen({
     super.key,
     required this.companyId,
@@ -56,6 +59,7 @@ class AddTaskScreen extends ConsumerStatefulWidget {
     this.preselectEquipmentSpecs,
     this.editTask,
     this.isEdit = false,
+    @visibleForTesting this.isWebOverride,
   });
 
   @override
@@ -70,7 +74,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   /// Selected branch (backend company id).
   int? _companyId;
   int? _equipmentId;
-  int? _issueTypeId;
+  final _issueTypeController = TextEditingController();
   final _locationController = TextEditingController();
 
   /// Once the user types a location, picking company / equipment no longer
@@ -97,9 +101,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   bool get _isEdit => widget.isEdit || _editTaskId != null;
 
-  /// Legacy tickets have only a call type; matched to its issue type once
-  /// the list loads.
+  /// Legacy tickets or id-only payloads are resolved to their label once
+  /// [issueTypesProvider] loads.
+  int? _pendingEditIssueTypeId;
   CallType? _pendingEditCallType;
+
+  bool get _isWebLayout => widget.isWebOverride ?? kIsWeb;
 
   @override
   void initState() {
@@ -121,6 +128,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   @override
   void dispose() {
+    _issueTypeController.dispose();
     _locationController.dispose();
     _subjectController.dispose();
     _descriptionController.dispose();
@@ -140,8 +148,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     _prefilledEdit = true;
     _companyId = t.companyId ?? _companyId;
     _equipmentId = t.equipmentId;
-    _issueTypeId = t.source?.issueTypeId;
-    _pendingEditCallType = _issueTypeId == null ? t.callType : null;
+    final issueName = t.source?.issueTypeName?.trim() ?? '';
+    if (issueName.isNotEmpty) {
+      _issueTypeController.text = issueName;
+    } else if (t.source?.issueTypeId != null) {
+      _pendingEditIssueTypeId = t.source!.issueTypeId;
+    } else if (t.callType != null) {
+      _pendingEditCallType = t.callType;
+    }
     final location = t.source?.location ?? '';
     if (location.isNotEmpty) {
       _locationController.text = location;
@@ -307,7 +321,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       _locationController.clear();
       _locationEdited = false;
       _equipmentId = null;
-      _issueTypeId = null;
+      _issueTypeController.clear();
+      _pendingEditIssueTypeId = null;
+      _pendingEditCallType = null;
       _subjectController.clear();
       _descriptionController.clear();
       _selectedImages.clear();
@@ -343,6 +359,56 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       if (company.id == _companyId) return !company.hasActiveStatus;
     }
     return false;
+  }
+
+  IssueType? _matchIssueType(List<IssueType> types, String normalizedName) {
+    for (final it in types) {
+      if (it.name.trim().toLowerCase() == normalizedName) {
+        return it;
+      }
+    }
+    return null;
+  }
+
+  Future<IssueType?> _resolveTypedIssueType(
+    String rawText,
+    List<IssueType> cachedIssueTypes,
+  ) async {
+    final name = rawText.trim();
+    final normalized = name.toLowerCase();
+    final cachedMatch = _matchIssueType(cachedIssueTypes, normalized);
+    if (cachedMatch != null) return cachedMatch;
+
+    final repo = ref.read(evergreenRepositoryProvider);
+    try {
+      final created = await repo.createIssueType(name);
+      ref.invalidate(issueTypesProvider);
+      ref.invalidate(allIssueTypesProvider);
+      if (created != null && created.id > 0) {
+        return created;
+      }
+      final refreshed = await repo.getIssueTypes();
+      final matched = _matchIssueType(refreshed, normalized);
+      if (matched != null) return matched;
+      final allRefreshed = await repo.getIssueTypes(includeInactive: true);
+      final inactiveMatch = _matchIssueType(allRefreshed, normalized);
+      if (inactiveMatch != null) return inactiveMatch;
+      if (mounted) {
+        _snack('Could not resolve issue type "$name". Please try again.');
+      }
+      return null;
+    } catch (e) {
+      try {
+        final existing = await repo.getIssueTypes();
+        final match = _matchIssueType(existing, normalized);
+        if (match != null) return match;
+        final allExisting = await repo.getIssueTypes(includeInactive: true);
+        final inactiveMatch = _matchIssueType(allExisting, normalized);
+        if (inactiveMatch != null) return inactiveMatch;
+      } catch (_) {}
+      if (mounted) _snack('$e');
+      return null;
+    }
   }
 
   Future<void> _saveTask(
@@ -406,13 +472,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       );
       return;
     }
-    IssueType? chosen;
-    for (final it in issueTypes) {
-      if (it.id == _issueTypeId) chosen = it;
+    final issueTypeText = _issueTypeController.text.trim();
+    if (issueTypeText.isEmpty) {
+      return _snack(l10n?.pleaseChooseIssueType ?? 'Please enter an issue type');
     }
-    if (chosen == null) return _snack(l10n?.pleaseChooseIssueType ?? 'Please choose an issue type');
-    final issueType = chosen;
     if (subject.isEmpty) return _snack(l10n?.pleaseEnterSubject ?? 'Please enter a subject');
+    final issueType = await _resolveTypedIssueType(issueTypeText, issueTypes);
+    if (!mounted || issueType == null) return;
     final location = _locationController.text.trim();
 
     final actions = ref.read(taskActionsProvider);
@@ -459,6 +525,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         setState(() {
           _equipmentId = null;
           _preselectedEquipment = false;
+          _issueTypeController.clear();
           _selectedImages.clear();
           _subjectController.clear();
           _descriptionController.clear();
@@ -620,11 +687,20 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
     final issueTypesAsync = ref.watch(issueTypesProvider);
     final issueTypes = issueTypesAsync.valueOrNull ?? const <IssueType>[];
+    final pendingIssueTypeId = _pendingEditIssueTypeId;
     final pendingCallType = _pendingEditCallType;
-    if (pendingCallType != null && issueTypes.isNotEmpty) {
+    if ((pendingIssueTypeId != null || pendingCallType != null) &&
+        issueTypes.isNotEmpty) {
+      _pendingEditIssueTypeId = null;
       _pendingEditCallType = null;
-      for (final it in issueTypes) {
-        if (it.callType == pendingCallType) _issueTypeId = it.id;
+      if (_issueTypeController.text.trim().isEmpty) {
+        for (final it in issueTypes) {
+          if ((pendingIssueTypeId != null && it.id == pendingIssueTypeId) ||
+              (pendingIssueTypeId == null && it.callType == pendingCallType)) {
+            _issueTypeController.text = it.name;
+            break;
+          }
+        }
       }
     }
 
@@ -640,14 +716,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         tasksAsync.isLoading &&
         !tasksAsync.hasValue;
 
-    if (kIsWeb) {
+    if (_isWebLayout) {
       return _webBuild(
         companies,
         equipments,
         selectedEquipment,
         editing,
         waitingForEdit,
-        issueTypesAsync,
         issueTypes,
         activeTask,
       );
@@ -698,23 +773,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
                               WebForm.labeledField(
                                 l10n?.issueType ?? 'Issue Type',
-                                issueTypesAsync.hasError &&
-                                        issueTypes.isEmpty
-                                    ? _statusField(
-                                        'Couldn\'t load issue types — tap to retry',
-                                        onTap: () =>
-                                            ref.invalidate(issueTypesProvider),
-                                      )
-                                    : _buildInlineDropdownField<int>(
-                                        label: l10n?.issueType ?? 'Issue Type',
-                                        value: _issueTypeId,
-                                        items: [
-                                          for (final it in issueTypes)
-                                            (it.id, it.name),
-                                        ],
-                                        onChanged: (value) =>
-                                            setState(() => _issueTypeId = value),
-                                      ),
+                                _buildTextField(
+                                  key: const ValueKey(
+                                    'create-task-issue-type-field',
+                                  ),
+                                  label: l10n?.issueType ?? 'Issue Type',
+                                  controller: _issueTypeController,
+                                  hintText: 'Enter issue type',
+                                ),
                               ),
 
                               const SizedBox(height: 16),
@@ -780,7 +846,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     Equipment? selectedEquipment,
     TaskItem? editing,
     bool waitingForEdit,
-    AsyncValue<List<IssueType>> issueTypesAsync,
     List<IssueType> issueTypes,
     ActiveEquipmentTask? activeTask,
   ) {
@@ -879,30 +944,15 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                               _webSection(
                                 children: [
                                   _webLabelled(
-                                    'Issue Type',
-                                    issueTypesAsync.hasError &&
-                                            issueTypesAsync.isLoading && issueTypes.isEmpty
-                                        ? _statusField('Loading issue types…', onTap: null)
-                                        : issueTypesAsync.hasError && issueTypes.isEmpty
-                                        ? _statusField(
-                                            'Couldn\'t load issue types — tap to retry',
-                                            onTap: () => ref.invalidate(
-                                              issueTypesProvider,
-                                            ),
-                                          )
-                                        : issueTypes.isEmpty
-                                        ? _statusField(l10n?.noIssueTypesAvailable ?? 'No issue types available', onTap: null)
-                                        : _buildInlineDropdownField<int>(
-                                            label: l10n?.issueType ?? 'Issue Type',
-                                            value: _issueTypeId,
-                                            items: [
-                                              for (final it in issueTypes)
-                                                (it.id, it.name),
-                                            ],
-                                            onChanged: (value) => setState(() {
-                                              _issueTypeId = value;
-                                            }),
-                                          ),
+                                    l10n?.issueType ?? 'Issue Type',
+                                    _buildTextField(
+                                      key: const ValueKey(
+                                        'create-task-issue-type-field',
+                                      ),
+                                      label: l10n?.issueType ?? 'Issue Type',
+                                      controller: _issueTypeController,
+                                      hintText: 'Enter issue type',
+                                    ),
                                     Icons.sell_outlined,
                                   ),
                                   const SizedBox(height: 18),
@@ -1118,8 +1168,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   /// Field outline: a soft bordered rectangle on web, the pill on mobile.
   ShapeBorder _fieldShape(double radius) => RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kIsWeb ? 12 : radius),
-        side: kIsWeb
+        borderRadius: BorderRadius.circular(_isWebLayout ? 12 : radius),
+        side: _isWebLayout
             ? const BorderSide(color: Color(0xFFD9E2DB))
             : BorderSide.none,
       );
@@ -1788,18 +1838,20 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Widget _buildTextField({
+    Key? key,
     required String label,
     required TextEditingController controller,
     String? hintText,
     int maxLines = 1,
   }) {
-    final radius = kIsWeb ? 12.0 : (maxLines > 1 ? 24.0 : 32.0);
+    final radius = _isWebLayout ? 12.0 : (maxLines > 1 ? 24.0 : 32.0);
     return Material(
       color: Colors.white,
-      elevation: kIsWeb ? 0 : 2,
+      elevation: _isWebLayout ? 0 : 2,
       shadowColor: Colors.black.withValues(alpha: 0.08),
       shape: _fieldShape(radius),
       child: TextField(
+        key: key,
         controller: controller,
         maxLines: maxLines,
         cursorColor: const Color(0xFF106220),

@@ -1,0 +1,228 @@
+import 'package:evergreen/core/data/evergreen_repository.dart';
+import 'package:evergreen/core/models/backend_models.dart' as backend;
+import 'package:evergreen/features/amcs/presentation/screens/add_task_screen.dart';
+import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/tasks/data/task_provider.dart';
+import 'package:evergreen/features/tasks/domain/models/task_item.dart';
+import 'package:evergreen/l10n/app_localizations.dart';
+import 'package:evergreen/shared/providers/auth_state_provider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+class _RecordingRepo implements EvergreenRepository {
+  final List<String> createdIssueTypes = [];
+  List<backend.IssueType> issueTypesToReturn;
+
+  _RecordingRepo(this.issueTypesToReturn);
+
+  @override
+  Future<backend.IssueType?> createIssueType(String name) async {
+    createdIssueTypes.add(name);
+    final created = backend.IssueType(id: 99, name: name);
+    issueTypesToReturn = [...issueTypesToReturn, created];
+    return created;
+  }
+
+  @override
+  Future<List<backend.IssueType>> getIssueTypes({
+    bool includeInactive = false,
+  }) async =>
+      issueTypesToReturn;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RecordingTaskActions extends TaskActions {
+  _RecordingTaskActions(super.ref, this.onCreate);
+
+  final Future<void> Function(backend.IssueType issueType, String name)
+      onCreate;
+
+  @override
+  Future<void> create({
+    required int equipmentId,
+    required String name,
+    required String description,
+    required backend.IssueType issueType,
+    required int clientId,
+    String? location,
+    TaskPriority? priority,
+    DateTime? dueDate,
+    List imageFiles = const [],
+  }) =>
+      onCreate(issueType, name);
+}
+
+void main() {
+  const company = backend.Company(
+    id: 10,
+    name: 'Acme Cold Storage',
+    branchName: 'Hyderabad',
+    serviceType: backend.CompanyServiceType.amc,
+  );
+  const equipment = backend.Equipment(
+    id: 42,
+    name: 'Walk-in Freezer',
+    egSerialNumber: 'EG-42',
+    companyId: 10,
+  );
+  const existingIssueTypes = [
+    backend.IssueType(id: 7, name: 'Wire Fail'),
+  ];
+
+  Future<({backend.IssueType? issueType, String? name}) Function()> pumpCreateTask(
+    WidgetTester tester, {
+    required bool isWeb,
+    required _RecordingRepo repo,
+    bool stayAfterCreate = false,
+  }) async {
+    tester.view.physicalSize = const Size(1280, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    backend.IssueType? lastIssueType;
+    String? lastName;
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, __) => AddTaskScreen(
+            companyId: '10',
+            companyName: 'Acme Cold Storage',
+            preselectEquipmentId: 42,
+            isWebOverride: isWeb,
+          ),
+        ),
+      ],
+      errorBuilder: (_, __) => const Scaffold(body: Text('Done')),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          evergreenRepositoryProvider.overrideWithValue(repo),
+          currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              name: 'Super Admin',
+              email: 'admin@evergreen.com',
+              role: UserRole.superAdmin,
+            ),
+          ),
+          companiesProvider.overrideWith((ref) async => const [company]),
+          equipmentsProvider(10).overrideWith((ref) async => const [equipment]),
+          issueTypesProvider
+              .overrideWith((ref) async => existingIssueTypes),
+          tasksProvider
+              .overrideWith((ref) async => const <backend.ServiceTask>[]),
+          activeTaskForEquipmentProvider(42).overrideWith((ref) async => null),
+          taskActionsProvider.overrideWith((ref) {
+            return _RecordingTaskActions(ref, (issueType, name) async {
+              lastIssueType = issueType;
+              lastName = name;
+              if (stayAfterCreate) {
+                throw const RepositoryException('Recorded in test');
+              }
+            });
+          }),
+        ],
+        child: MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return () => (issueType: lastIssueType, name: lastName);
+  }
+
+  testWidgets('mobile Create Task uses typable Issue Type and creates new type',
+      (tester) async {
+    final repo = _RecordingRepo(existingIssueTypes);
+    final result = await pumpCreateTask(tester, isWeb: false, repo: repo);
+
+    expect(
+      find.byKey(const ValueKey('create-task-issue-type-field')),
+      findsOneWidget,
+    );
+    expect(find.text('Wire Fail'), findsNothing);
+
+    final issueField =
+        find.byKey(const ValueKey('create-task-issue-type-field'));
+    await tester.ensureVisible(issueField);
+    await tester.enterText(issueField, 'Compressor Fan Noise');
+
+    final subjectField = find.widgetWithText(TextField, 'Enter subject');
+    await tester.ensureVisible(subjectField);
+    await tester.enterText(subjectField, 'Fan vibrating');
+    await tester.pump();
+
+    final createBtn = find.text('Create');
+    await tester.ensureVisible(createBtn);
+    await tester.tap(createBtn);
+    await tester.pumpAndSettle();
+
+    expect(repo.createdIssueTypes, ['Compressor Fan Noise']);
+    expect(result().issueType?.id, 99);
+    expect(result().issueType?.name, 'Compressor Fan Noise');
+    expect(result().name, 'Fan vibrating');
+  });
+
+  testWidgets('web Create Task uses typable Issue Type and matches existing',
+      (tester) async {
+    final repo = _RecordingRepo(existingIssueTypes);
+    final result = await pumpCreateTask(
+      tester,
+      isWeb: true,
+      repo: repo,
+      stayAfterCreate: true,
+    );
+
+    final issueField =
+        find.byKey(const ValueKey('create-task-issue-type-field'));
+    expect(issueField, findsOneWidget);
+    expect(find.text('Wire Fail'), findsNothing);
+
+    await tester.ensureVisible(issueField);
+    await tester.enterText(issueField, 'wire fail');
+
+    final subjectField = find.widgetWithText(TextField, 'Enter subject');
+    await tester.ensureVisible(subjectField);
+    await tester.enterText(subjectField, 'Loose cable');
+    await tester.pump();
+
+    final createBtn = find.text('Create');
+    await tester.ensureVisible(createBtn);
+    await tester.tap(createBtn);
+    await tester.pumpAndSettle();
+
+    expect(repo.createdIssueTypes, isEmpty);
+    expect(result().issueType?.id, 7);
+    expect(result().issueType?.name, 'Wire Fail');
+    expect(result().name, 'Loose cable');
+  });
+
+  testWidgets('Create Task requires non-empty typed Issue Type', (tester) async {
+    final repo = _RecordingRepo(existingIssueTypes);
+    final result = await pumpCreateTask(tester, isWeb: true, repo: repo);
+
+    final subjectField = find.widgetWithText(TextField, 'Enter subject');
+    await tester.ensureVisible(subjectField);
+    await tester.enterText(subjectField, 'No issue entered');
+    await tester.pump();
+
+    final createBtn = find.text('Create');
+    await tester.ensureVisible(createBtn);
+    await tester.tap(createBtn);
+    await tester.pumpAndSettle();
+
+    expect(result().issueType, isNull);
+    expect(find.text('Please choose an issue type'), findsOneWidget);
+  });
+}
