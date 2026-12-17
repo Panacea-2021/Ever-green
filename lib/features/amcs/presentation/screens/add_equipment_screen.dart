@@ -516,98 +516,9 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     );
   }
 
-  /// Web layout of the form: fields laid out one-by-one with labels above
-  /// them inside the left column of the section card (with Floor directly
-  /// after Location), paired beside Description and the upload box.
+  /// Web layout of the form: the same fields paired in two columns inside a
+  /// section card, then the description and the upload box.
   Widget _webFormCard() {
-    final fields = <Widget>[
-      if (_needsCompany)
-        WebForm.labeledField(
-          'Company *',
-          _withWebError('company', _buildCompanyPicker()),
-        ),
-      WebForm.labeledField(
-        'Equipment Name *',
-        _withWebError(
-          'name',
-          _pillField(_equipmentNameController, 'Enter equipment name'),
-        ),
-      ),
-      WebForm.labeledField(
-        'Make',
-        _withWebError('make', _pillField(_makeController, 'Enter make')),
-      ),
-      WebForm.labeledField(
-        'Model Number',
-        _withWebError(
-          'model',
-          _pillField(_modelController, 'Enter model number'),
-        ),
-      ),
-      WebForm.labeledField(
-        'Serial Number *',
-        _withWebError(
-          'serial',
-          _pillField(_serialNumberController, 'Enter serial number'),
-        ),
-      ),
-      WebForm.labeledField(
-        'Location',
-        _withWebError(
-          'location',
-          _pillField(_locationController, 'Enter location'),
-        ),
-      ),
-      WebForm.labeledField(
-        'Floor',
-        _withWebError(
-          'floor',
-          _pillField(_floorController, 'Enter floor'),
-        ),
-      ),
-      WebForm.labeledField(
-        'Manufacturer Year',
-        _withWebError(
-          'year',
-          _keyboardClearable(
-            focusNode: _yearFocus,
-            onClear: () => setState(() => _selectedYear = null),
-            child: _dropdownField(
-              'Select manufacturer year',
-              _selectedYear,
-              const [],
-              (_) {},
-              onTapOverride: _pickYear,
-            ),
-          ),
-        ),
-      ),
-      WebForm.labeledField(
-        'PM Frequency',
-        _withWebError(
-          'frequency',
-          _keyboardClearable(
-            focusNode: _frequencyFocus,
-            onClear: () => setState(() => _selectedFrequency = null),
-            child: kIsWeb
-                ? _dropdownField(
-                    'Select PM frequency',
-                    _selectedFrequency,
-                    const [],
-                    (_) {},
-                    onTapOverride: _pickPmFrequency,
-                  )
-                : _dropdownField(
-                    'Select PM frequency',
-                    _selectedFrequency,
-                    _frequencies,
-                    (v) => setState(() => _selectedFrequency = v),
-                  ),
-          ),
-        ),
-      ),
-    ];
-
     return WebForm.section(
       icon: Icons.apartment,
       title: 'Equipment Information',
@@ -616,25 +527,73 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         WebForm.split(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < fields.length; i++) ...[
-                if (i > 0) const SizedBox(height: 16),
-                fields[i],
-              ],
-            ],
+            children: WebForm.pairs([
+              if (_needsCompany)
+                _withWebError('company', _buildCompanyPicker()),
+              _withWebError(
+                'name',
+                _pillField(_equipmentNameController, 'Equipment Name *'),
+              ),
+              _withWebError('make', _pillField(_makeController, 'Make')),
+              _withWebError(
+                'model',
+                _pillField(_modelController, 'Model Number'),
+              ),
+              _withWebError(
+                'serial',
+                _pillField(_serialNumberController, 'Serial Number *'),
+              ),
+              _withWebError(
+                'location',
+                _pillField(_locationController, 'Location'),
+              ),
+              _withWebError(
+                'floor',
+                _pillField(_floorController, 'Floor'),
+              ),
+              _withWebError(
+                'year',
+                _keyboardClearable(
+                  focusNode: _yearFocus,
+                  onClear: () => setState(() => _selectedYear = null),
+                  child: _dropdownField(
+                    'Manufacturer Year',
+                    _selectedYear,
+                    const [],
+                    (_) {},
+                    onTapOverride: _pickYear,
+                  ),
+                ),
+              ),
+              _withWebError(
+                'frequency',
+                _keyboardClearable(
+                  focusNode: _frequencyFocus,
+                  onClear: () => setState(() => _selectedFrequency = null),
+                  child: kIsWeb
+                      ? _dropdownField(
+                          'PM Frequency',
+                          _selectedFrequency,
+                          const [],
+                          (_) {},
+                          onTapOverride: _pickPmFrequency,
+                        )
+                      : _dropdownField(
+                          'PM Frequency',
+                          _selectedFrequency,
+                          _frequencies,
+                          (v) => setState(() => _selectedFrequency = v),
+                        ),
+                ),
+              ),
+            ]),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              WebForm.labeledField(
-                'Description',
-                _withWebError('description', _buildDescriptionField()),
-              ),
-              const SizedBox(height: 18),
-              WebForm.labeledField(
-                'Equipment Image',
-                _withWebError('image', _buildUploadBox()),
-              ),
+              _withWebError('description', _buildDescriptionField()),
+              const SizedBox(height: 20),
+              _withWebError('image', _buildUploadBox()),
               if (!_isEdit) ...[
                 const SizedBox(height: 20),
                 Align(
@@ -644,8 +603,8 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               ],
             ],
           ),
-          leftFlex: 1,
-          rightFlex: 1,
+          leftFlex: 3,
+          rightFlex: 2,
         ),
         if (kIsWeb &&
             !_isEdit &&
@@ -712,12 +671,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     return _dropdownField(
       hasError
           ? kIsWeb
-              ? 'Select company'
+              ? 'Company *'
               : 'Company (tap to retry)'
           : kIsWeb && _pickingCompany
               ? 'Loading companies...'
               : kIsWeb
-                  ? 'Select company'
+                  ? 'Company *'
                   : 'Company',
       selected?.displayName,
       const [],
@@ -1070,7 +1029,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         decoration: InputDecoration(
           filled: true,
           fillColor: Colors.white,
-          hintText: kIsWeb ? 'Enter description' : 'Description',
+          hintText: 'Description',
           hintStyle: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 15,
