@@ -1725,12 +1725,16 @@ class _HoldTaskDialogState extends State<_HoldTaskDialog> {
   void _submit() {
     final type = _selectedType;
     if (type == null) return;
-    final reason = _reasonController.text.trim();
-    if (reason.isEmpty) {
-      setState(() => _reasonError = 'Please enter a reason for hold');
+    if (type == HoldType.others) {
+      final reason = _reasonController.text.trim();
+      if (reason.isEmpty) {
+        setState(() => _reasonError = 'Please enter a reason for hold');
+        return;
+      }
+      Navigator.pop(context, (type, reason));
       return;
     }
-    Navigator.pop(context, (type, reason));
+    Navigator.pop(context, (type, type.label));
   }
 
   @override
@@ -1791,7 +1795,10 @@ class _HoldTaskDialogState extends State<_HoldTaskDialog> {
                         visualDensity: const VisualDensity(vertical: -2),
                         value: h,
                         groupValue: _selectedType,
-                        onChanged: (val) => setState(() => _selectedType = val),
+                        onChanged: (val) => setState(() {
+                          _selectedType = val;
+                          _reasonError = null;
+                        }),
                         activeColor: _green,
                         title: Text(
                           h.label,
@@ -1812,46 +1819,49 @@ class _HoldTaskDialogState extends State<_HoldTaskDialog> {
                               : const Color(0xFF9A9A9A),
                         ),
                       ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
-                      child: Text(
-                        'Reason *',
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey.shade700,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                      child: TextField(
-                        controller: _reasonController,
-                        maxLines: 3,
-                        maxLength: 300,
-                        textCapitalization: TextCapitalization.sentences,
-                        onChanged: (_) {
-                          if (_reasonError != null) {
-                            setState(() => _reasonError = null);
-                          }
-                        },
-                        style: const TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 14,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'Enter reason for hold...',
-                          errorText: _reasonError,
-                          filled: true,
-                          fillColor: Colors.grey.shade50,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(color: Colors.grey.shade200),
+                    if (_selectedType == HoldType.others) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+                        child: Text(
+                          'Reason *',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade700,
                           ),
                         ),
                       ),
-                    ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                        child: TextField(
+                          controller: _reasonController,
+                          maxLines: 3,
+                          maxLength: 300,
+                          textCapitalization: TextCapitalization.sentences,
+                          onChanged: (_) {
+                            if (_reasonError != null) {
+                              setState(() => _reasonError = null);
+                            }
+                          },
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 14,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Enter reason for hold...',
+                            errorText: _reasonError,
+                            filled: true,
+                            fillColor: Colors.grey.shade50,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: Colors.grey.shade200),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ] else
+                      const SizedBox(height: 10),
                   ],
                 ),
               ),

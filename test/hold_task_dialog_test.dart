@@ -60,7 +60,7 @@ void main() {
   });
 
   testWidgets(
-      'Hold Task dialog includes Gate pass & Client hold and requires written reason',
+      'Hold Task dialog hides written reason for Gate pass/Client hold and requires it only for Others',
       (tester) async {
     tester.view.physicalSize = const Size(400, 700);
     tester.view.devicePixelRatio = 1.0;
@@ -107,18 +107,27 @@ void main() {
     expect(find.text('Gate pass'), findsOneWidget);
     expect(find.text('Client hold'), findsOneWidget);
     expect(find.text('Others'), findsOneWidget);
-    expect(find.text('Reason *'), findsOneWidget);
+    expect(find.text('Reason *'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
 
-    // Selecting Gate pass without writing a reason should block submission.
+    // Selecting Gate pass keeps reason input hidden and submits directly.
     await tester.tap(find.text('Gate pass'));
     await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+
+    // Switching to Others reveals the mandatory Reason * input.
+    await tester.tap(find.text('Others'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reason *'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+
+    // Submitting Others without writing a reason should stay open with error.
     await tester.tap(find.text('Hold Task').last);
     await tester.pump();
-
     expect(find.text('Please enter a reason for hold'), findsOneWidget);
     expect(actions.holds, isEmpty);
 
-    // Enter written reason -> submits Gate pass + written reason.
+    // Writing a reason for Others allows submission.
     await tester.enterText(
       find.byType(TextField),
       'Waiting at security desk',
@@ -128,11 +137,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(actions.holds.length, 1);
-    expect(actions.holds.first.type, HoldType.gatePass);
+    expect(actions.holds.first.type, HoldType.others);
     expect(actions.holds.first.reason, 'Waiting at security desk');
   });
 
-  testWidgets('Hold Task dialog submits Client hold with written reason',
+  testWidgets('Hold Task dialog submits Client hold without written reason field',
       (tester) async {
     final actions = _CapturingTaskActions();
     final task = TaskItem(
@@ -171,17 +180,15 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Client hold'));
-    await tester.enterText(
-      find.byType(TextField),
-      'Client requested next week',
-    );
     await tester.pump();
+    expect(find.byType(TextField), findsNothing);
+
     await tester.tap(find.text('Hold Task').last);
     await tester.pumpAndSettle();
 
     expect(actions.holds.length, 1);
     expect(actions.holds.first.type, HoldType.clientHold);
-    expect(actions.holds.first.reason, 'Client requested next week');
+    expect(actions.holds.first.reason, 'Client hold');
   });
 
   test('TaskActions.hold falls back to others if backend rejects new enum key',
