@@ -614,146 +614,19 @@ class TaskActionHandler {
     _snack('Screenshot selected. It will be uploaded when work is submitted.');
   }
 
-  /// Hold needs a reason on the backend: pick one of its hold types and optional reason.
+  /// Hold needs a hold type and a written reason on both mobile and web.
   Future<void> _holdSheet(TaskItem t) async {
-    // Show a dialog/sheet with hold type selection AND a reason text field
-    HoldType? selectedType;
-    final reasonController = TextEditingController();
-    
     final result = await showDialog<(HoldType, String)>(
-            context: context,
-            barrierColor: Colors.black.withValues(alpha: 0.4),
-            builder: (ctx) => StatefulBuilder(
-              builder: (ctx, setDialogState) => Dialog(
-                backgroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420, maxHeight: 520),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
-                        child: Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'Hold Task',
-                                style: TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              icon: const Icon(Icons.close, color: Color(0xFF8A988E)),
-                              tooltip: 'Close',
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                        child: Text(
-                          'Select hold reason type:',
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                      ),
-                      for (final h in HoldType.values)
-                        RadioListTile<HoldType>(
-                          value: h,
-                          groupValue: selectedType,
-                          onChanged: (val) => setDialogState(() => selectedType = val),
-                          activeColor: _green,
-                          title: Text(h.label, style: _tileStyle(selectedType == h)),
-                          secondary: Icon(
-                            switch (h) {
-                              HoldType.spareRequired => Icons.build_circle_outlined,
-                              HoldType.expertServiceRequired => Icons.engineering_outlined,
-                              HoldType.others => Icons.more_horiz,
-                            },
-                            color: selectedType == h ? _green : const Color(0xFF9A9A9A),
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                        child: Text(
-                          'Additional details (optional):',
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                        child: TextField(
-                          controller: reasonController,
-                          maxLines: 3,
-                          maxLength: 300,
-                          textCapitalization: TextCapitalization.sentences,
-                          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-                          decoration: InputDecoration(
-                            hintText: 'Enter reason for hold...',
-                            filled: true,
-                            fillColor: Colors.grey.shade50,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: Colors.grey.shade200),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: ElevatedButton(
-                            onPressed: selectedType == null
-                                ? null
-                                : () => Navigator.pop(ctx, (selectedType!, reasonController.text.trim())),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _green,
-                              disabledBackgroundColor: Colors.grey.shade300,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: const Text(
-                              'Hold Task',
-                              style: TextStyle(
-                                fontFamily: 'Montserrat',
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.4),
+      builder: (_) => _HoldTaskDialog(tileStyle: _tileStyle),
+    );
 
     if (result == null || !context.mounted) return;
     final (type, reason) = result;
     await runTaskAction(
       context,
-      () => _actions.hold(t, type: type, reason: reason ?? ''),
+      () => _actions.hold(t, type: type, reason: reason),
       success: 'Status -> ${TaskStatus.hold.label}',
     );
   }
@@ -1821,6 +1694,194 @@ class _ServiceReportViewerScreenState
         canDebug: false,
         loadingWidget: const Center(
           child: CircularProgressIndicator(color: _green),
+        ),
+      ),
+    );
+  }
+}
+
+/// Centered dialog used on both mobile and web when putting a task on hold.
+/// Requires picking a [HoldType] and entering a non-empty written reason.
+class _HoldTaskDialog extends StatefulWidget {
+  const _HoldTaskDialog({required this.tileStyle});
+
+  final TextStyle Function(bool selected) tileStyle;
+
+  @override
+  State<_HoldTaskDialog> createState() => _HoldTaskDialogState();
+}
+
+class _HoldTaskDialogState extends State<_HoldTaskDialog> {
+  final _reasonController = TextEditingController();
+  HoldType? _selectedType;
+  String? _reasonError;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final type = _selectedType;
+    if (type == null) return;
+    final reason = _reasonController.text.trim();
+    if (reason.isEmpty) {
+      setState(() => _reasonError = 'Please enter a reason for hold');
+      return;
+    }
+    Navigator.pop(context, (type, reason));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 620),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Hold Task',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close, color: Color(0xFF8A988E)),
+                    tooltip: 'Close',
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                      child: Text(
+                        'Select hold reason type:',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                    ),
+                    for (final h in HoldType.values)
+                      RadioListTile<HoldType>(
+                        dense: true,
+                        visualDensity: const VisualDensity(vertical: -2),
+                        value: h,
+                        groupValue: _selectedType,
+                        onChanged: (val) => setState(() => _selectedType = val),
+                        activeColor: _green,
+                        title: Text(
+                          h.label,
+                          style: widget.tileStyle(_selectedType == h),
+                        ),
+                        secondary: Icon(
+                          switch (h) {
+                            HoldType.spareRequired =>
+                              Icons.build_circle_outlined,
+                            HoldType.expertServiceRequired =>
+                              Icons.engineering_outlined,
+                            HoldType.gatePass => Icons.badge_outlined,
+                            HoldType.clientHold => Icons.person_outline,
+                            HoldType.others => Icons.more_horiz,
+                          },
+                          color: _selectedType == h
+                              ? _green
+                              : const Color(0xFF9A9A9A),
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+                      child: Text(
+                        'Reason *',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                      child: TextField(
+                        controller: _reasonController,
+                        maxLines: 3,
+                        maxLength: 300,
+                        textCapitalization: TextCapitalization.sentences,
+                        onChanged: (_) {
+                          if (_reasonError != null) {
+                            setState(() => _reasonError = null);
+                          }
+                        },
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 14,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Enter reason for hold...',
+                          errorText: _reasonError,
+                          filled: true,
+                          fillColor: Colors.grey.shade50,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: Colors.grey.shade200),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _selectedType == null ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _green,
+                    disabledBackgroundColor: Colors.grey.shade300,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text(
+                    'Hold Task',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

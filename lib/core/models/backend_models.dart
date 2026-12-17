@@ -355,6 +355,8 @@ class ActiveEquipmentTask {
 enum HoldType {
   spareRequired('spare_required', 'Spare required'),
   expertServiceRequired('expert_service_required', 'Expert service required'),
+  gatePass('gate_pass', 'Gate pass'),
+  clientHold('client_hold', 'Client hold'),
   others('others', 'Others');
 
   const HoldType(this.key, this.label);
@@ -362,8 +364,13 @@ enum HoldType {
   final String label;
 
   static HoldType fromKey(dynamic key) {
+    final normalized = key
+        ?.toString()
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s-]+'), '_');
     for (final h in values) {
-      if (h.key == key) return h;
+      if (h.key == normalized) return h;
     }
     return HoldType.others;
   }
