@@ -576,14 +576,14 @@ class TaskDetailsScreen extends ConsumerWidget {
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
+                Flexible(
                   child: section(
                     originalImages.length == 1 ? 'Image' : 'Images',
                     originalImages,
                   ),
                 ),
                 const SizedBox(width: 24),
-                Expanded(
+                Flexible(
                   child: section(
                     screenshots.length == 1
                         ? 'Completed Image'
