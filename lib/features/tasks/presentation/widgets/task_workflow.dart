@@ -322,12 +322,14 @@ List<TaskMenuItem> taskMenuFor(UserRole role) {
   ];
 }
 
-/// Task Details actions: every [taskButtonsFor] action plus Delete for the
-/// roles whose task menu allows it.
+/// Task Details actions: every [taskButtonsFor] action (except the standalone
+/// [TaskAction.addScreenshot] button, since images are attached in Work/Complete)
+/// plus Delete for the roles whose task menu allows it.
 List<TaskButton> taskDetailButtonsFor(TaskItem t, User? user) {
   final role = user?.role ?? UserRole.client;
   return [
-    ...taskButtonsFor(t, user),
+    for (final b in taskButtonsFor(t, user))
+      if (b.action != TaskAction.addScreenshot) b,
     if (taskMenuFor(role).contains(TaskMenuItem.delete) &&
         canDeleteTask(t) &&
         !t.isDeleted)

@@ -223,7 +223,11 @@ void main() {
       final working = item(row(status: 'in_progress', technician: tech));
       expect(
         taskDetailActionsFor(working, me),
-        containsAll([TaskAction.addScreenshot, TaskAction.complete, TaskAction.hold]),
+        containsAll([TaskAction.complete, TaskAction.hold]),
+      );
+      expect(
+        taskDetailActionsFor(working, me),
+        isNot(contains(TaskAction.addScreenshot)),
       );
     });
 
