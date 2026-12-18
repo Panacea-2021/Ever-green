@@ -293,11 +293,14 @@ class TaskItem {
     final hasTech = tech != null;
     final finished =
         t.status == ServiceStatus.completed || t.status == ServiceStatus.closed;
+    final resolvedCompanyName = (t.company?.displayName ?? '').trim();
     return TaskItem(
       id: '${t.id}',
       title: t.name.isNotEmpty ? t.name : 'Ticket ${t.displayTicketNo}',
       equipment: t.equipment?.name ?? '',
-      companyName: t.company?.displayName ?? '',
+      companyName: resolvedCompanyName.isNotEmpty
+          ? resolvedCompanyName
+          : (t.companyName ?? ''),
       ticketNo: t.ticketNo,
       status: _designStatus(t.status),
       priority: TaskPriorityX.fromBackend(t.priority),
@@ -481,7 +484,7 @@ class TaskItem {
   bool get isIndividual {
     final s = source;
     if (s != null) return s.isIndividual;
-    return equipment.isEmpty && companyName.isEmpty && contactName.isNotEmpty;
+    return equipment.isEmpty && contactName.isNotEmpty;
   }
 
   /// Ticket number formatted with at least 5 numeric digits on display.

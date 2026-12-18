@@ -163,6 +163,10 @@ class TaskBoardCard extends StatelessWidget {
                         _infoRow('Address', t.address),
                         const SizedBox(height: 4),
                         _infoRow('Contact', t.contactName),
+                        if (t.companyName.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          _infoRow('Company', t.companyName),
+                        ],
                       ] else ...[
                         _infoRow('Equipment', t.equipment),
                         const SizedBox(height: 4),
