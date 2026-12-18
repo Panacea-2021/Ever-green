@@ -315,11 +315,16 @@ class TaskActions {
 
   /// Creates a ticket; the backend generates the ticket number and refuses
   /// equipment that already has an active ticket.
+  ///
+  /// Prefer [issueTypeName] for free-text issue types (client admin / POC can
+  /// type any value). The backend find-or-creates the `issue_type` row — no
+  /// admin `createIssueType` call is needed.
   Future<void> create({
     required int equipmentId,
     required String name,
     required String description,
-    required IssueType issueType,
+    IssueType? issueType,
+    String? issueTypeName,
     required int clientId,
     String? location,
     TaskPriority? priority,
@@ -328,6 +333,7 @@ class TaskActions {
   }) async {
     final images = await _upload(imageFiles, 'tasks');
     final normalizedName = name.trim().toLowerCase();
+    final typedIssue = issueTypeName?.trim() ?? '';
     final existing = _ref.read(tasksProvider).valueOrNull;
     final alreadyExisted = existing != null &&
         existing.any(
@@ -342,7 +348,9 @@ class TaskActions {
         'equipment_link': equipmentId,
         'name': name,
         'description': description,
-        ...issueTypeBody(issueType),
+        if (issueType != null) ...issueTypeBody(issueType),
+        if (issueType == null && typedIssue.isNotEmpty)
+          'issue_type_name': typedIssue,
         'client_link': clientId,
         if (location != null && location.trim().isNotEmpty)
           'location': location.trim(),
@@ -354,6 +362,9 @@ class TaskActions {
           t.equipment?.id == equipmentId &&
           t.name.trim().toLowerCase() == normalizedName,
     );
+    if (typedIssue.isNotEmpty) {
+      _ref.invalidate(issueTypesProvider);
+    }
   }
 
   /// Body of an individual ticket: no equipment link, just the person,

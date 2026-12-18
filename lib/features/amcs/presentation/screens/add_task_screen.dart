@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -377,56 +378,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     return false;
   }
 
-  IssueType? _matchIssueType(List<IssueType> types, String normalizedName) {
-    for (final it in types) {
-      if (it.name.trim().toLowerCase() == normalizedName) {
-        return it;
-      }
-    }
-    return null;
-  }
-
-  Future<IssueType?> _resolveTypedIssueType(
-    String rawText,
-    List<IssueType> cachedIssueTypes,
-  ) async {
-    final name = rawText.trim();
-    final normalized = name.toLowerCase();
-    final cachedMatch = _matchIssueType(cachedIssueTypes, normalized);
-    if (cachedMatch != null) return cachedMatch;
-
-    final repo = ref.read(evergreenRepositoryProvider);
-    try {
-      final created = await repo.createIssueType(name);
-      ref.invalidate(issueTypesProvider);
-      ref.invalidate(allIssueTypesProvider);
-      if (created != null && created.id > 0) {
-        return created;
-      }
-      final refreshed = await repo.getIssueTypes();
-      final matched = _matchIssueType(refreshed, normalized);
-      if (matched != null) return matched;
-      final allRefreshed = await repo.getIssueTypes(includeInactive: true);
-      final inactiveMatch = _matchIssueType(allRefreshed, normalized);
-      if (inactiveMatch != null) return inactiveMatch;
-      if (mounted) {
-        _snack('Could not resolve issue type "$name". Please try again.');
-      }
-      return null;
-    } catch (e) {
-      try {
-        final existing = await repo.getIssueTypes();
-        final match = _matchIssueType(existing, normalized);
-        if (match != null) return match;
-        final allExisting = await repo.getIssueTypes(includeInactive: true);
-        final inactiveMatch = _matchIssueType(allExisting, normalized);
-        if (inactiveMatch != null) return inactiveMatch;
-      } catch (_) {}
-      if (mounted) _snack('$e');
-      return null;
-    }
-  }
-
   Future<void> _saveTask(
     TaskItem? editing,
     List<IssueType> issueTypes,
@@ -492,9 +443,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (issueTypeText.isEmpty) {
       return _snack(l10n?.pleaseChooseIssueType ?? 'Please enter an issue type');
     }
+    if (issueTypeText.length > 60) {
+      return _snack('Issue type must be at most 60 characters');
+    }
     if (subject.isEmpty) return _snack(l10n?.pleaseEnterSubject ?? 'Please enter a subject');
-    final issueType = await _resolveTypedIssueType(issueTypeText, issueTypes);
-    if (!mounted || issueType == null) return;
+    // Free-text issue type for every role (incl. company manager / POC).
+    // Backend find-or-creates via issue_type_name — do not call createIssueType
+    // (that endpoint is admin-only and caused the permission toast).
     final location = _locationController.text.trim();
 
     final actions = ref.read(taskActionsProvider);
@@ -508,7 +463,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           editing,
           name: subject,
           description: description,
-          issueType: issueType,
+          issueTypeName: issueTypeText,
           equipmentId: _equipmentId,
           location: location,
           imageFiles: List.of(_selectedImages),
@@ -524,7 +479,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           equipmentId: _equipmentId!,
           name: subject,
           description: description,
-          issueType: issueType,
+          issueTypeName: issueTypeText,
           clientId: user.backendId,
           location: location,
           imageFiles: List.of(_selectedImages),
@@ -808,7 +763,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                               const SizedBox(height: 16),
 
                               WebForm.labeledField(
-                                l10n?.issueType ?? 'Issue Type',
+                                '${l10n?.issueType ?? 'Issue Type'} *',
                                 _buildTextField(
                                   key: const ValueKey(
                                     'create-task-issue-type-field',
@@ -816,6 +771,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   label: l10n?.issueType ?? 'Issue Type',
                                   controller: _issueTypeController,
                                   hintText: 'Enter issue type',
+                                  textCapitalization:
+                                      TextCapitalization.sentences,
+                                  inputFormatters: [
+                                    LengthLimitingTextInputFormatter(60),
+                                  ],
                                 ),
                               ),
 
@@ -980,7 +940,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                               _webSection(
                                 children: [
                                   _webLabelled(
-                                    l10n?.issueType ?? 'Issue Type',
+                                    '${l10n?.issueType ?? 'Issue Type'} *',
                                     _buildTextField(
                                       key: const ValueKey(
                                         'create-task-issue-type-field',
@@ -988,6 +948,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                       label: l10n?.issueType ?? 'Issue Type',
                                       controller: _issueTypeController,
                                       hintText: 'Enter issue type',
+                                      textCapitalization:
+                                          TextCapitalization.sentences,
+                                      inputFormatters: [
+                                        LengthLimitingTextInputFormatter(60),
+                                      ],
                                     ),
                                     Icons.sell_outlined,
                                   ),
@@ -1891,6 +1856,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     required TextEditingController controller,
     String? hintText,
     int maxLines = 1,
+    TextCapitalization textCapitalization = TextCapitalization.none,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     final radius = _isWebLayout ? 12.0 : (maxLines > 1 ? 24.0 : 32.0);
     return Material(
@@ -1902,6 +1869,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         key: key,
         controller: controller,
         maxLines: maxLines,
+        textCapitalization: textCapitalization,
+        inputFormatters: inputFormatters,
         cursorColor: const Color(0xFF106220),
         style: const TextStyle(
           fontFamily: 'Montserrat',
