@@ -174,6 +174,11 @@ void main() {
       expect(repo.createCalls, 0);
       expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
 
+      await tester.enterText(fields.at(6), '9000000000');
+      await tapCreate();
+      expect(repo.createCalls, 0);
+      expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+
       // Clearing Password while manager fields are entered requires Password.
       await tester.enterText(fields.at(8), '');
       await tapCreate();
@@ -417,4 +422,77 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  testWidgets(
+      'Mobile CreateAmcScreen rejects dummy 10-digit numbers like 1000000000 and 9000000000',
+      (tester) async {
+    tester.view.physicalSize = const Size(600, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final repo = _RecordingAmcRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              name: 'Admin',
+              email: 'admin@test.com',
+              role: UserRole.superAdmin,
+            ),
+          ),
+          amcRepositoryProvider.overrideWithValue(repo),
+          companiesProvider.overrideWith((ref) async => const []),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const CreateAmcScreen(isWebOverride: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Finder byHint(String hint) => find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == hint,
+        );
+
+    await tester.enterText(byHint('Enter company name'), 'Frostline Foods');
+    await tester.enterText(byHint('Enter branch name'), 'Hyderabad');
+    await tester.enterText(byHint('Enter GST number'), '29ABCDE1234F1Z5');
+    await tester.enterText(
+      byHint('Enter company address'),
+      'Plot 14, Madhapur',
+    );
+    await tester.enterText(byHint('Enter name'), 'Priya');
+    await tester.enterText(byHint('Enter email'), 'priya@frostline.com');
+    await tester.enterText(byHint('Enter password'), 'Strong123');
+
+    Future<void> tapCreate() async {
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final invalid in const ['1000000000', '9000000000', '9999999999']) {
+      await tester.ensureVisible(byHint('Enter 10-digit mobile number'));
+      await tester.enterText(byHint('Enter 10-digit mobile number'), invalid);
+      await tester.pump();
+      await tapCreate();
+      expect(repo.createCalls, 0);
+      expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.ensureVisible(byHint('Enter 10-digit mobile number'));
+    await tester.enterText(byHint('Enter 10-digit mobile number'), '9876543210');
+    await tester.pump();
+    await tapCreate();
+    expect(repo.createCalls, 1);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
 }

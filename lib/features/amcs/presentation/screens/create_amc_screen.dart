@@ -56,9 +56,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
   static final RegExp _mobilePattern = RegExp(r'^[6-9]\d{9}$');
   static final RegExp _repeatedDigitsPattern = RegExp(r'^(\d)\1{9}$');
+  static final RegExp _trailingRepeatPattern = RegExp(r'^\d(\d)\1{8}$');
 
   static bool _isValidMobile(String value) =>
-      _mobilePattern.hasMatch(value) && !_repeatedDigitsPattern.hasMatch(value);
+      _mobilePattern.hasMatch(value) &&
+      !_repeatedDigitsPattern.hasMatch(value) &&
+      !_trailingRepeatPattern.hasMatch(value);
 
   // Company Information
   final _companyController = TextEditingController();
@@ -2681,7 +2684,7 @@ class _TopNotificationState extends State<_TopNotification>
         ),
     };
     return Positioned(
-      top: 16,
+      top: MediaQuery.paddingOf(context).top + 16,
       right: 16,
       child: FadeTransition(
         opacity: _ctrl,
