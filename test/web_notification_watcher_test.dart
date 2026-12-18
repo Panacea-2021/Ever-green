@@ -4,6 +4,7 @@ import 'package:evergreen/features/notifications/data/web_notification_watcher.d
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeNotificationsRepository implements NotificationsRepository {
   /// Newest first, like the real endpoint.
@@ -55,6 +56,9 @@ void main() {
     WidgetTester tester, {
     required bool popupEnabled,
   }) async {
+    // checkNow clears muted-at via SharedPreferences (non-web key exists even
+    // with no signed-in user). Without a mock the channel call hangs/fails in CI.
+    SharedPreferences.setMockInitialValues({});
     repo = _FakeNotificationsRepository();
     popups = [];
     await tester.pumpWidget(
