@@ -222,6 +222,58 @@ void main() {
     expect(equipmentSampleRows.map((r) => r[i]), ['HVAC', '']);
   });
 
+  test(
+      'equipment sample excludes Specifications and includes Floor and Image URL',
+      () {
+    expect(equipmentTemplateHeaders, isNot(contains('Specifications')));
+    final locIndex = equipmentTemplateHeaders.indexOf('Location');
+    final floorIndex = equipmentTemplateHeaders.indexOf('Floor');
+    final imageIndex = equipmentTemplateHeaders.indexOf('Image URL');
+    expect(locIndex, isNonNegative);
+    expect(floorIndex, locIndex + 1);
+    expect(imageIndex, isNonNegative);
+    expect(equipmentSampleRows.map((r) => r[floorIndex]), [
+      'Ground Floor',
+      'Top Floor',
+    ]);
+  });
+
+  test(
+      'normalizeEquipmentUploadWorkbook maps Floor and Image URLs and strips Specifications column',
+      () {
+    final built = buildXlsxTemplate(
+      [
+        'Name',
+        'Specifications',
+        'Location',
+        'Floor',
+        'Image URLs',
+      ],
+      rows: [
+        [
+          'Split AC',
+          'Legacy Spec',
+          'Lobby',
+          'First Floor',
+          'https://cdn.example.com/ac.png',
+        ],
+      ],
+    );
+    final normalized = normalizeEquipmentUploadWorkbook(built);
+    final archive = ZipDecoder().decodeBytes(normalized);
+    final sheetXml = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(sheetXml, contains('>Name</t>'));
+    expect(sheetXml, contains('>Location</t>'));
+    expect(sheetXml, contains('>floor</t>'));
+    expect(sheetXml, contains('>First Floor</t>'));
+    expect(sheetXml, contains('>image_url</t>'));
+    expect(sheetXml, contains('>https://cdn.example.com/ac.png</t>'));
+    expect(sheetXml, isNot(contains('Specifications')));
+    expect(sheetXml, isNot(contains('Legacy Spec')));
+  });
+
   // XLSX_TEMPLATE_OUT=<dir> writes the samples for checking with ExcelJS.
   test('writes samples when asked', () {
     final out = Platform.environment['XLSX_TEMPLATE_OUT'];

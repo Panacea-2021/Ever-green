@@ -9,8 +9,8 @@ import 'package:file_picker/file_picker.dart';
 // a single sheet. Every cell is written as text; dates are YYYY-MM-DD.
 
 /// `uploadEquipmentData` headers. Name is required; Make, Model, Serial Number,
-/// and Manufacturer Date may be blank. A blank EG Serial Number is generated.
-/// TM Frequency is one of daily, weekly,
+/// Location, Floor, Description, Manufacturer Date, and Image URL may be blank.
+/// A blank EG Serial Number is generated. TM Frequency is one of daily, weekly,
 /// biweekly, monthly, bi_monthly, tri_monthly, quarterly, semi_annual,
 /// annual. Service Type is the name of an active service type (any case) or
 /// blank.
@@ -20,12 +20,13 @@ const equipmentTemplateHeaders = [
   'Model',
   'EG Serial Number',
   'Serial Number',
-  'Specifications',
   'Location',
+  'Floor',
   'Description',
   'TM Frequency',
   'Service Type',
   'Manufacturer Date',
+  'Image URL',
 ];
 
 const equipmentSampleRows = [
@@ -35,12 +36,13 @@ const equipmentSampleRows = [
     'FTKF50',
     '',
     '',
-    '1.5 Ton Inverter',
-    'Ground Floor - Billing Area',
+    'Billing Area',
+    'Ground Floor',
     'Main billing counter AC',
     'quarterly',
     'HVAC',
     '2025-06-15',
+    '',
   ],
   [
     'Chiller',
@@ -48,12 +50,13 @@ const equipmentSampleRows = [
     '30XA-252',
     'EG-SAMPLE-0002',
     '',
-    '250 TR Air Cooled',
     'Terrace',
+    'Top Floor',
     'Central cooling plant',
     'monthly',
     '',
     '2024-11-01',
+    '',
   ],
 ];
 
@@ -327,11 +330,72 @@ String? _readCellText(
   return null;
 }
 
+/// Maps website/mobile Equipment Excel headers (lowercased, punctuation &
+/// spaces normalized to underscores) to backend `uploadEquipmentData` keys.
+const Map<String, String> equipmentUploadHeaderAliases = {
+  'floor': 'floor',
+  'floor_name': 'floor',
+  'floor_number': 'floor',
+  'equipment_floor': 'floor',
+  'image_url': 'image_url',
+  'image_urls': 'image_url',
+  'imageurl': 'image_url',
+  'imageurls': 'image_url',
+  'image': 'image_url',
+  'images': 'image_url',
+  'photo': 'image_url',
+  'pm_frequency': 'tm_frequency',
+  'tm_frequency': 'tm_frequency',
+};
+
 /// Normalizes an uploaded company `.xlsx` workbook so headers matching the
 /// Create Company UI (e.g. `Company Address`, `AMC Category`, `Manager Name`,
-/// `Mobile Number`, `Manager Email`, `Password`) and UI values (`Non-AMC`,
-/// `C-AMC`, `NC-AMC`) are converted to the backend `uploadCompanyData` keys.
+/// `Mobile Number`, `Manager Email`, `Password`, `Image URL`) and UI values
+/// (`Non-AMC`, `C-AMC`, `NC-AMC`) are converted to the backend
+/// `uploadCompanyData` keys, while removing any legacy `admin_location` column.
 Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
+  return _normalizeWorkbook(
+    xlsxBytes,
+    headerAliases: companyUploadHeaderAliases,
+    removedHeaderKeys: const {'admin_location'},
+    valueMapper: (mappedHeader, normalizedValue) {
+      if (mappedHeader == 'service_type') {
+        return switch (normalizedValue) {
+          'amc' => 'amc',
+          'non_amc' => 'non_amc',
+          'regular' => 'regular',
+          _ => null,
+        };
+      }
+      if (mappedHeader == 'amc_type') {
+        return switch (normalizedValue) {
+          'c_amc' => 'c_amc',
+          'nc_amc' => 'nc_amc',
+          _ => null,
+        };
+      }
+      return null;
+    },
+  );
+}
+
+/// Normalizes an uploaded equipment `.xlsx` workbook so `Floor` and
+/// `Image URL` / `Image URLs` headers map to `floor` / `image_url` and any
+/// legacy `Specifications` column is stripped.
+Uint8List normalizeEquipmentUploadWorkbook(Uint8List xlsxBytes) {
+  return _normalizeWorkbook(
+    xlsxBytes,
+    headerAliases: equipmentUploadHeaderAliases,
+    removedHeaderKeys: const {'specifications', 'specification'},
+  );
+}
+
+Uint8List _normalizeWorkbook(
+  Uint8List xlsxBytes, {
+  required Map<String, String> headerAliases,
+  Set<String> removedHeaderKeys = const {},
+  String? Function(String mappedHeader, String normalizedValue)? valueMapper,
+}) {
   if (xlsxBytes.isEmpty) return xlsxBytes;
   try {
     final archive = ZipDecoder().decodeBytes(xlsxBytes);
@@ -371,8 +435,7 @@ Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
       if (rawBytes == null) continue;
       final xml = utf8.decode(rawBytes);
       var sheetModified = false;
-      String? serviceTypeCol;
-      String? amcTypeCol;
+      final colToMappedHeader = <String, String>{};
       final removedCols = <String>{};
 
       final rewritten = xml.replaceAllMapped(rowRe, (rowMatch) {
@@ -395,18 +458,16 @@ Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
                 .toLowerCase()
                 .replaceAll(RegExp(r'[\s\-_]+'), '_');
             final colLetter = refRe.firstMatch(attrs)?.group(1);
-            if (normalizedKey == 'admin_location') {
+            if (removedHeaderKeys.contains(normalizedKey)) {
               if (colLetter != null) removedCols.add(colLetter);
               sheetModified = true;
               return '';
             }
-            final mapped = companyUploadHeaderAliases[normalizedKey];
+            final mapped = headerAliases[normalizedKey];
             if (mapped == null) return cellMatch.group(0)!;
 
-            if (mapped == 'service_type' && colLetter != null) {
-              serviceTypeCol = colLetter;
-            } else if (mapped == 'amc_type' && colLetter != null) {
-              amcTypeCol = colLetter;
+            if (colLetter != null && valueMapper != null) {
+              colToMappedHeader[colLetter] = mapped;
             }
 
             if (mapped == text.trim()) return cellMatch.group(0)!;
@@ -422,9 +483,7 @@ Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
         }
 
         if (rowNum > 1 &&
-            (serviceTypeCol != null ||
-                amcTypeCol != null ||
-                removedCols.isNotEmpty)) {
+            (colToMappedHeader.isNotEmpty || removedCols.isNotEmpty)) {
           final newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
             final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
             final colLetter = refRe.firstMatch(attrs)?.group(1);
@@ -432,33 +491,19 @@ Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
               sheetModified = true;
               return '';
             }
+            if (valueMapper == null) return cellMatch.group(0)!;
             final inner = cellMatch.group(2);
             if (inner == null) return cellMatch.group(0)!;
-            if (colLetter == null ||
-                (colLetter != serviceTypeCol && colLetter != amcTypeCol)) {
-              return cellMatch.group(0)!;
-            }
+            final mappedHeader =
+                colLetter != null ? colToMappedHeader[colLetter] : null;
+            if (mappedHeader == null) return cellMatch.group(0)!;
             final text = _readCellText(attrs, inner, sharedStrings);
             if (text == null) return cellMatch.group(0)!;
             final key = text
                 .trim()
                 .toLowerCase()
                 .replaceAll(RegExp(r'[\s\-_]+'), '_');
-            String? mappedValue;
-            if (colLetter == serviceTypeCol) {
-              mappedValue = switch (key) {
-                'amc' => 'amc',
-                'non_amc' => 'non_amc',
-                'regular' => 'regular',
-                _ => null,
-              };
-            } else if (colLetter == amcTypeCol) {
-              mappedValue = switch (key) {
-                'c_amc' => 'c_amc',
-                'nc_amc' => 'nc_amc',
-                _ => null,
-              };
-            }
+            final mappedValue = valueMapper(mappedHeader, key);
             if (mappedValue == null || mappedValue == text.trim()) {
               return cellMatch.group(0)!;
             }

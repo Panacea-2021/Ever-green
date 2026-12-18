@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/errors/failures.dart';
@@ -10,6 +11,7 @@ import '../../../core/models/backend_models.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../upload/data/xlsx_template.dart';
 import '../domain/models/equipment_item.dart';
 
 /// Equipment row plus its service history (`getEquipmentInfo`).
@@ -238,11 +240,20 @@ class EquipmentApi {
     required List<int>? fileBytes,
     required String fileName,
     required int companyId,
-  }) {
+  }) async {
+    List<int>? rawBytes = fileBytes;
+    if (rawBytes == null && filePath != null) {
+      try {
+        rawBytes = await XFile(filePath).readAsBytes();
+      } catch (_) {}
+    }
+    final normalizedBytes = rawBytes != null
+        ? normalizeEquipmentUploadWorkbook(Uint8List.fromList(rawBytes))
+        : null;
     return _uploadExcel(
       'user/uploadEquipmentData',
-      filePath: filePath,
-      fileBytes: fileBytes,
+      filePath: normalizedBytes == null ? filePath : null,
+      fileBytes: normalizedBytes,
       fileName: fileName,
       fields: {'company_link': companyId},
     );
