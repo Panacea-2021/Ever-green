@@ -784,5 +784,93 @@ void main() {
       expect(find.text('Start Date'), findsOneWidget);
       expect(find.text('End Date'), findsOneWidget);
     });
+
+    testWidgets(
+        'Update Company allows removing Company Manager Details and updates cleanly on ${isWeb ? "web" : "mobile"}',
+        (tester) async {
+      final repo = _RecordingAmcRepository();
+      tester.view.physicalSize =
+          isWeb ? const Size(1280, 1200) : const Size(600, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      const linkedCompany = Company(
+        id: 89,
+        name: 'Evergreen Coolers',
+        branchName: 'Hyderabad',
+        gstNumber: '29ABCDE1234F1Z5',
+        location: 'Madhapur',
+        poc: TaskPerson(id: 502, name: 'Priya', phone: '9876543210'),
+        pocEmail: 'priya@evergreen.com',
+        managerName: 'Priya',
+        managerPhone: '9876543210',
+        managerCount: 1,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+            currentUserProvider.overrideWithValue(
+              const User(
+                id: '1',
+                name: 'Admin',
+                email: 'admin@test.com',
+                role: UserRole.superAdmin,
+              ),
+            ),
+            companiesProvider
+                .overrideWith((ref) async => const [linkedCompany]),
+            usersListProvider.overrideWith((ref) async => const []),
+            amcRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CreateAmcScreen(
+              isWebOverride: isWeb,
+              editCompany: const {'company': linkedCompany},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Priya'), findsOneWidget);
+      expect(find.text('9876543210'), findsOneWidget);
+      expect(find.text('priya@evergreen.com'), findsOneWidget);
+
+      final removeBtn = find.byKey(
+        Key(isWeb ? 'webClearManagerDetails' : 'clearManagerDetails'),
+      );
+      expect(removeBtn, findsOneWidget);
+      await tester.ensureVisible(removeBtn);
+      await tester.tap(removeBtn);
+      await tester.pumpAndSettle();
+
+      expect(removeBtn, findsNothing);
+      expect(find.text('Priya'), findsNothing);
+      expect(find.text('9876543210'), findsNothing);
+      expect(find.text('priya@evergreen.com'), findsNothing);
+
+      final updateBtn = find.text(isWeb ? 'Update' : 'Save');
+      await tester.ensureVisible(updateBtn);
+      await tester.tap(updateBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Please fill Name'), findsNothing);
+      expect(find.text('Please fill Mobile Number'), findsNothing);
+      expect(find.text('Please enter Email'), findsNothing);
+      expect(repo.updateCalls, 1);
+      expect(repo.lastInput?.name, 'Evergreen Coolers');
+      expect(repo.lastInput?.adminName, isEmpty);
+      expect(repo.lastInput?.adminPhone, isEmpty);
+      expect(repo.lastInput?.adminEmail, isEmpty);
+      expect(repo.lastInput?.adminPassword, isEmpty);
+      expect(repo.lastInput?.sendCredentials, isFalse);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
   }
 }

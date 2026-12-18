@@ -772,8 +772,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   }
 
   /// Validates Company Manager Details only when the user enters any manager
-  /// field (or edits a company with an existing linked manager). The
-  /// pre-filled auto-generated create password alone keeps the section optional.
+  /// field (or edits a password). The pre-filled auto-generated create password
+  /// alone keeps the section optional, and clearing all manager fields during
+  /// edit removes the requirement so the company can still be updated.
   Map<String, String> _managerFieldErrors() {
     final errors = <String, String>{};
     final mgrName = _nameController.text.trim();
@@ -783,7 +784,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final anyManagerInput = mgrName.isNotEmpty ||
         mgrMobile.isNotEmpty ||
         mgrEmail.isNotEmpty ||
-        _hasLinkedAdmin;
+        (widget.isEdit && mgrPassword.isNotEmpty);
     if (!anyManagerInput) return errors;
 
     if (mgrName.isEmpty) {
@@ -810,6 +811,59 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       errors['managerPassword'] = 'Password must be 6 to 20 characters';
     }
     return errors;
+  }
+
+  void _clearManagerDetails() {
+    _nameController.clear();
+    _mobileController.clear();
+    _emailController.clear();
+    _passwordController.clear();
+    setState(() {
+      _webErrors.remove('managerName');
+      _webErrors.remove('managerMobile');
+      _webErrors.remove('managerEmail');
+      _webErrors.remove('managerPassword');
+    });
+  }
+
+  Widget _buildClearManagerDetailsButton({Key? buttonKey}) {
+    if (!widget.isEdit) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _nameController,
+        _mobileController,
+        _emailController,
+        _passwordController,
+      ]),
+      builder: (context, _) {
+        final hasAny = _nameController.text.isNotEmpty ||
+            _mobileController.text.isNotEmpty ||
+            _emailController.text.isNotEmpty ||
+            _passwordController.text.isNotEmpty;
+        if (!hasAny) return const SizedBox.shrink();
+        return Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            key: buttonKey,
+            onPressed: _clearManagerDetails,
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 16,
+              color: Color(0xFFD32F2F),
+            ),
+            label: const Text(
+              'Remove Details',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFFD32F2F),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   /// A new client admin is being created (no POC linked yet), so their
@@ -1782,6 +1836,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           ],
         ),
       ),
+      _buildClearManagerDetailsButton(
+        buttonKey: const Key('webClearManagerDetails'),
+      ),
     ];
   }
 
@@ -2679,6 +2736,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                   ),
                 ),
               ),
+            ),
+            _buildClearManagerDetailsButton(
+              buttonKey: const Key('clearManagerDetails'),
             ),
             if (_offersCredentialsEmail)
               Material(
