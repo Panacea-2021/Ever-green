@@ -39,6 +39,17 @@ class TaskBoardCard extends StatelessWidget {
     return '$dd-$mm-${d.year}';
   }
 
+  /// Date + time, matching the website Task Board Updated column.
+  static String formatDateTime(DateTime date) {
+    final d = date.toLocal();
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final ampm = d.hour < 12 ? 'AM' : 'PM';
+    final min = d.minute.toString().padLeft(2, '0');
+    return '$dd-$mm-${d.year}, ${h.toString().padLeft(2, '0')}:$min $ampm';
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = task;
@@ -213,7 +224,7 @@ class TaskBoardCard extends StatelessWidget {
                     style: TextStyle(color: Colors.black.withValues(alpha: 0.4)),
                   ),
                   TextSpan(
-                    text: formatDate(t.updatedAt),
+                    text: formatDateTime(t.lastUpdated),
                     style: const TextStyle(color: Colors.black),
                   ),
                 ],

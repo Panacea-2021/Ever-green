@@ -214,11 +214,12 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   Future<void> _deliverMutedCatchup(List<NotificationEntry> items) async {
     final user = ref.read(currentUserProvider);
     final mutedAtMs = await readPushMutedAtMs(user);
-    await clearPushMutedAt(user);
+    // Keep muted_at if push is still off / we unmounted — catch-up must survive.
     if (!mounted || !ref.read(pushNotificationsEnabledProvider)) return;
 
     // No mute window recorded → nothing to catch up (e.g. first-time enable).
     if (mutedAtMs == null) return;
+    await clearPushMutedAt(user);
     final catchup = items.where((e) {
       final n = e.notification;
       if (n.isRead) return false;

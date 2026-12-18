@@ -83,6 +83,10 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   String _query = '';
   TaskStatus? _statusFilter;
   late _MobileTaskFilter _mobileFilter;
+
+  /// Inclusive created-at filter (same as website Task Board).
+  DateTimeRange? _dateRange;
+
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final Map<_MobileTaskFilter, GlobalKey> _chipKeys = {
     for (final f in _MobileTaskFilter.values) f: GlobalKey(),
@@ -205,7 +209,9 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       );
     }
 
-    final searched = scoped.where((t) => t.matchesQuery(_query)).toList();
+    final searched = scoped
+        .where((t) => t.matchesQuery(_query) && _matchesDateRange(t))
+        .toList();
     bool matchesMobileFilter(TaskItem t) {
       switch (_mobileFilter) {
         case _MobileTaskFilter.all:
@@ -248,6 +254,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
             .where((t) =>
                 taskInScope(t) &&
                 t.matchesQuery(_query) &&
+                _matchesDateRange(t) &&
                 _deletedRecordVisible(t, role) &&
                 _pocDeletedVisible(t, role, user?.backendId))
             .length
@@ -334,6 +341,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
               children: [
                 _header(title, visible.length, role),
                 _searchBar(),
+                _dateRangeBar(),
                 _filters(canSeeDeleted, counts),
                 const SizedBox(height: 4),
                 if (selectedCount != null) ...[
@@ -845,7 +853,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
   Widget _searchBar() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Material(
         color: Colors.grey.shade100,
         borderRadius: BorderRadius.circular(28),
@@ -861,6 +869,130 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         ),
       ),
     );
+  }
+
+  Widget _dateRangeBar() {
+    final range = _dateRange;
+    final active = range != null;
+    final label = active
+        ? '${_formatBoardDate(range.start)} – ${_formatBoardDate(range.end)}'
+        : 'Custom date range';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(28),
+          onTap: _pickDateRange,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            height: 44,
+            decoration: BoxDecoration(
+              color: active ? const Color(0xFFEAF4EC) : Colors.grey.shade100,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(
+                color: active ? _green.withValues(alpha: 0.45) : const Color(0xFFE0E0E0),
+                width: active ? 1.3 : 1,
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(14, 0, 10, 0),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.calendar_month_rounded,
+                  size: 20,
+                  color: active ? _green : const Color(0xFF9B9B9B),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 13.5,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      color: active
+                          ? const Color(0xFF1F1F1F)
+                          : const Color(0xFF9B9B9B),
+                    ),
+                  ),
+                ),
+                if (active)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _dateRange = null),
+                    child: const Padding(
+                      padding: EdgeInsets.all(6),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: Color(0xFF9B9B9B),
+                      ),
+                    ),
+                  )
+                else
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: Color(0xFF9B9B9B),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      initialDateRange: _dateRange,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 2, 12, 31),
+      helpText: 'Select start and end date',
+      saveText: 'Apply',
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: _green,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: Color(0xFF1F1F1F),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _dateRange = DateTimeRange(
+        start: DateTime(picked.start.year, picked.start.month, picked.start.day),
+        end: DateTime(picked.end.year, picked.end.month, picked.end.day),
+      );
+    });
+  }
+
+  bool _matchesDateRange(TaskItem t) {
+    final range = _dateRange;
+    if (range == null) return true;
+    final created = DateTime(
+      t.createdAt.year,
+      t.createdAt.month,
+      t.createdAt.day,
+    );
+    return !created.isBefore(range.start) && !created.isAfter(range.end);
+  }
+
+  static String _formatBoardDate(DateTime d) {
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    return '$dd-$mm-${d.year}';
   }
 
   static const _mobileFilterChips = <(String, _MobileTaskFilter)>[
@@ -1087,6 +1219,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
             return false;
           }
           return t.matchesQuery(_query) &&
+              _matchesDateRange(t) &&
               _deletedRecordVisible(t, role) &&
               _pocDeletedVisible(t, role, user?.backendId);
         })
@@ -1163,16 +1296,19 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   }
 
   Widget _empty() {
+    final message = _dateRange != null && _query.trim().isEmpty
+        ? 'No tasks in this date range'
+        : 'No tasks found';
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SizedBox(height: 120),
         Icon(Icons.inbox_outlined, size: 56, color: Colors.grey.shade400),
         const SizedBox(height: 12),
-        const Center(
+        Center(
           child: Text(
-            'No tasks found',
-            style: TextStyle(
+            message,
+            style: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 16,
               fontWeight: FontWeight.w600,
@@ -1632,7 +1768,9 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                                     ),
                                   ),
                                   TextSpan(
-                                    text: TaskBoardCard.formatDate(t.updatedAt),
+                                    text: TaskBoardCard.formatDateTime(
+                                      t.lastUpdated,
+                                    ),
                                     style: const TextStyle(color: WebTokens.ink),
                                   ),
                                 ],

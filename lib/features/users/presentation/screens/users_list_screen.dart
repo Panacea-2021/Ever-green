@@ -1713,9 +1713,67 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     return id;
   }
 
+  /// Open tickets currently owned by [user] from the cached task list.
+  List<TechnicianActiveTask> _localActiveTasksFor(AppUser user) {
+    final id = user.backendId;
+    if (id <= 0) return const [];
+    final tasks = ref.read(repo.tasksProvider).valueOrNull ?? const [];
+    return [
+      for (final t in tasks)
+        if (t.deletedAt == null &&
+            t.status != backend.TaskStatus.closed &&
+            t.status != backend.TaskStatus.completed &&
+            (t.technician?.id == id || t.acceptedBy?.id == id))
+          TechnicianActiveTask(
+            taskId: t.id,
+            ticketNo: t.ticketNo,
+            name: t.name,
+            status: t.status.name,
+          ),
+    ];
+  }
+
+  Future<void> _deactivateWithReassign(
+    AppUser user,
+    List<TechnicianActiveTask> activeTasks,
+  ) async {
+    setState(() => _busyId = null);
+    final reassignTo = await _askReassignBeforeDeactivate(user, activeTasks);
+    if (reassignTo == null || !mounted) return;
+    setState(() => _busyId = user.id);
+    final retry = await ref.read(usersRepositoryProvider).setUserActive(
+          user.backendId,
+          isActive: false,
+          reassignTo: reassignTo,
+        );
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    retry.fold(
+      (f) => _snack(f.displayMessage, error: true),
+      (message) {
+        _snack(message);
+        ref.invalidate(usersListProvider);
+        ref.invalidate(repo.techniciansProvider);
+        ref.invalidate(repo.tasksProvider);
+      },
+    );
+  }
+
   Future<void> _toggleActive(AppUser user) async {
     setState(() => _busyId = user.id);
     final makingInactive = user.isActive;
+
+    // Show reassign UI before hitting the API when we already know this
+    // service engineer owns open tickets (avoids silent deactivate if the
+    // backend conflict payload is missing).
+    if (makingInactive && user.role.isTechnicianLevel) {
+      final localActive = _localActiveTasksFor(user);
+      if (localActive.isNotEmpty) {
+        await _deactivateWithReassign(user, localActive);
+        return;
+      }
+    }
+
     final result = await ref.read(usersRepositoryProvider).setUserActive(
           user.backendId,
           isActive: !user.isActive,
@@ -1726,32 +1784,10 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         user.role.isTechnicianLevel &&
         result.isLeft()) {
       final failure = result.fold((l) => l, (_) => null);
-      final activeTasks = failure == null
-          ? const <TechnicianActiveTask>[]
-          : UsersRepository.activeTasksFromFailure(failure);
-      if (activeTasks.isNotEmpty) {
-        setState(() => _busyId = null);
-        final reassignTo = await _askReassignBeforeDeactivate(
+      if (failure != null && UsersRepository.isActiveTasksConflict(failure)) {
+        await _deactivateWithReassign(
           user,
-          activeTasks,
-        );
-        if (reassignTo == null || !mounted) return;
-        setState(() => _busyId = user.id);
-        final retry = await ref.read(usersRepositoryProvider).setUserActive(
-              user.backendId,
-              isActive: false,
-              reassignTo: reassignTo,
-            );
-        if (!mounted) return;
-        setState(() => _busyId = null);
-        retry.fold(
-          (f) => _snack(f.displayMessage, error: true),
-          (message) {
-            _snack(message);
-            ref.invalidate(usersListProvider);
-            ref.invalidate(repo.techniciansProvider);
-            ref.invalidate(repo.tasksProvider);
-          },
+          UsersRepository.activeTasksFromFailure(failure),
         );
         return;
       }
@@ -1812,53 +1848,60 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      '${user.name} still has ${tasks.length} active '
-                      '${tasks.length == 1 ? 'task' : 'tasks'}. '
-                      'Reassign ${tasks.length == 1 ? 'it' : 'them'} to another '
-                      'service engineer to mark this account inactive.',
+                      tasks.isEmpty
+                          ? '${user.name} still has active task(s). '
+                              'Reassign them to another service engineer to mark '
+                              'this account inactive.'
+                          : '${user.name} still has ${tasks.length} active '
+                              '${tasks.length == 1 ? 'task' : 'tasks'}. '
+                              'Reassign ${tasks.length == 1 ? 'it' : 'them'} to another '
+                              'service engineer to mark this account inactive.',
                       style: const TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 13.5,
                         height: 1.35,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 160),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: tasks.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 6),
-                        itemBuilder: (_, index) {
-                          final task = tasks[index];
-                          final label = task.ticketNo.isNotEmpty
-                              ? task.ticketNo
-                              : '#${task.taskId}';
-                          return Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF6F8F6),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: const Color(0xFFE2E8E3),
+                    if (tasks.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 160),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: tasks.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 6),
+                          itemBuilder: (_, index) {
+                            final task = tasks[index];
+                            final label = task.ticketNo.isNotEmpty
+                                ? task.ticketNo
+                                : '#${task.taskId}';
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
                               ),
-                            ),
-                            child: Text(
-                              '$label · ${task.name.isEmpty ? 'Task' : task.name} · ${task.status}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontFamily: 'Montserrat',
-                                fontSize: 12.5,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF6F8F6),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8E3),
+                                ),
                               ),
-                            ),
-                          );
-                        },
+                              child: Text(
+                                '$label · ${task.name.isEmpty ? 'Task' : task.name} · ${task.status}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 14),
                     const Text(
                       'Reassign to',

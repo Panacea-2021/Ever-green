@@ -139,6 +139,16 @@ class UsersRepository {
     ].where((t) => t.taskId > 0).toList();
   }
 
+  /// True when deactivate was blocked because the engineer still has live work.
+  static bool isActiveTasksConflict(Failure failure) {
+    if (failure is! ServerFailure) return false;
+    if (activeTasksFromFailure(failure).isNotEmpty) return true;
+    if (failure.statusCode == 409) return true;
+    final code = failure.errors?['code']?.toString();
+    if (code == 'ACTIVE_TASKS') return true;
+    return failure.message.toLowerCase().contains('active task');
+  }
+
   /// `POST user/deleteUser {user_link}`.
   Future<Either<Failure, String>> deleteUser(int id) async {
     final result =

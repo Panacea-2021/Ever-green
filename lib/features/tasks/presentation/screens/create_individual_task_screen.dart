@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
-import '../../../../core/models/backend_models.dart' show IssueType;
 import '../../../../core/router/routes.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
@@ -53,7 +52,7 @@ class _CreateIndividualTaskScreenState
   final _companyNameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
-  int? _issueTypeId;
+  final _issueTypeController = TextEditingController();
   TaskPriority? _priority;
   bool _didPrefillEditTask = false;
 
@@ -75,7 +74,7 @@ class _CreateIndividualTaskScreenState
     _addressController.text = t.address;
     _titleController.text = t.title;
     _descriptionController.text = t.description;
-    _issueTypeId = t.source?.issueTypeId;
+    _issueTypeController.text = t.source?.issueTypeLabel ?? '';
     _priority = t.priority;
     _didPrefillEditTask = true;
   }
@@ -103,15 +102,13 @@ class _CreateIndividualTaskScreenState
     }
   }
 
-  // Persistent keys so the dropdown overlay always anchors to THIS field's
-  // render box (a GlobalKey created inside build() changes identity on every
-  // rebuild and lets the anchor go stale).
-  final GlobalKey _issueTypeKey = GlobalKey();
+  // Persistent keys so the priority dropdown overlay always anchors to THIS
+  // field's render box (a GlobalKey created inside build() changes identity on
+  // every rebuild and lets the anchor go stale).
   final GlobalKey _priorityKey = GlobalKey();
 
   // LayerLinks for robust overlay anchoring (CompositedTransformFollower
   // converts coordinates automatically, avoiding manual global->overlay math).
-  final LayerLink _issueTypeLink = LayerLink();
   final LayerLink _priorityLink = LayerLink();
 
   /// Locally picked images (uploaded on save).
@@ -125,6 +122,7 @@ class _CreateIndividualTaskScreenState
     _companyNameController.dispose();
     _phoneController.dispose();
     _addressController.dispose();
+    _issueTypeController.dispose();
     super.dispose();
   }
 
@@ -146,7 +144,7 @@ class _CreateIndividualTaskScreenState
       _companyNameController.clear();
       _phoneController.clear();
       _addressController.clear();
-      _issueTypeId = null;
+      _issueTypeController.clear();
       _priority = null;
       _selectedImages.clear();
     });
@@ -158,15 +156,15 @@ class _CreateIndividualTaskScreenState
     final companyName = _companyNameController.text.trim();
     final phone = _phoneController.text.trim();
     final address = _addressController.text.trim();
+    final issueTypeName = _issueTypeController.text.trim();
     if (title.isEmpty) return _snack('Please enter a task title');
     if (name.isEmpty) return _snack('Please enter the person name');
     final phoneError = validateContactPhone(phone);
     if (phoneError != null) return _snack(phoneError);
     if (address.isEmpty) return _snack('Please enter the address');
-    IssueType? issueType;
-    for (final it
-        in ref.read(issueTypesProvider).valueOrNull ?? const <IssueType>[]) {
-      if (it.id == _issueTypeId) issueType = it;
+    if (issueTypeName.isEmpty) return _snack('Please enter an issue type');
+    if (issueTypeName.length > 60) {
+      return _snack('Issue type must be at most 60 characters');
     }
 
     if (widget.isEdit) {
@@ -180,7 +178,7 @@ class _CreateIndividualTaskScreenState
               target,
               name: title,
               description: _descriptionController.text.trim(),
-              issueType: issueType,
+              issueTypeName: issueTypeName,
               priority: _priority,
               companyName: companyName,
               contactName: name,
@@ -211,7 +209,7 @@ class _CreateIndividualTaskScreenState
       () => ref.read(taskActionsProvider).createIndividual(
             name: title,
             description: _descriptionController.text.trim(),
-            issueType: issueType,
+            issueTypeName: issueTypeName,
             priority: _priority,
             companyName: companyName.isNotEmpty ? companyName : null,
             contactName: name,
@@ -258,143 +256,13 @@ class _CreateIndividualTaskScreenState
     }
   }
 
-  Widget _issueTypeField() => _buildDropdownField<int>(
-        label: 'Issue Type',
-        value: _issueTypeId,
-        items: [
-          for (final it in ref.watch(issueTypesProvider).valueOrNull ??
-              const <IssueType>[])
-            (it.id, it.name),
-        ],
-        onChanged: (v) => setState(() => _issueTypeId = v),
+  /// Free-text issue type (saved via `issue_type_name` → DB `issue_type`).
+  Widget _issueTypeTextField() => _buildTextField(
+        controller: _issueTypeController,
+        hintText: 'Enter issue type',
+        textCapitalization: TextCapitalization.sentences,
+        inputFormatters: [LengthLimitingTextInputFormatter(60)],
       );
-
-  Widget _webIssueTypeField() {
-    final async = ref.watch(issueTypesProvider);
-    final types = async.valueOrNull ?? const <IssueType>[];
-    final selectedName = types
-        .where((t) => t.id == _issueTypeId)
-        .map((t) => t.name)
-        .firstOrNull;
-
-    return CompositedTransformTarget(
-      link: _issueTypeLink,
-      child: Material(
-        key: _issueTypeKey,
-        color: Colors.white,
-        elevation: 0,
-        shape: WebForm.fieldShape(32),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          splashColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-          hoverColor: Colors.transparent,
-          focusColor: Colors.transparent,
-          onTap: types.isEmpty
-              ? null
-              : () {
-                  final renderBox =
-                      _issueTypeKey.currentContext?.findRenderObject()
-                          as RenderBox?;
-                  final fieldWidth = renderBox?.size.width ?? 200.0;
-                  final overlay = Overlay.of(context, rootOverlay: true);
-                  late OverlayEntry oe;
-                  oe = OverlayEntry(
-                    builder: (_) => Stack(
-                      children: [
-                        Positioned.fill(
-                          child: GestureDetector(
-                            onTap: () => oe.remove(),
-                            behavior: HitTestBehavior.translucent,
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                        CompositedTransformFollower(
-                          link: _issueTypeLink,
-                          showWhenUnlinked: false,
-                          offset: const Offset(0, 52),
-                          child: Material(
-                            elevation: 8,
-                            borderRadius: BorderRadius.circular(12),
-                            child: SizedBox(
-                              width: fieldWidth,
-                              child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxHeight: 300),
-                                child: ListView(
-                                  shrinkWrap: true,
-                                  padding: EdgeInsets.zero,
-                                  children: [
-                                    for (final t in types)
-                                      InkWell(
-                                        onTap: () {
-                                          oe.remove();
-                                          setState(() => _issueTypeId = t.id);
-                                        },
-                                        child: Padding(
-                                          padding:
-                                              const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 12,
-                                          ),
-                                          child: Text(
-                                            t.name,
-                                            style: const TextStyle(
-                                              fontFamily: 'Montserrat',
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w500,
-                                              color: Colors.black,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                  overlay.insert(oe);
-                },
-          child: Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: async.isLoading
-                      ? const Align(
-                          alignment: Alignment.centerLeft,
-                          child: SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        )
-                      : Text(
-                          selectedName ?? 'Select issue type',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            color: selectedName == null
-                                ? Colors.black.withValues(alpha: 0.4)
-                                : Colors.black,
-                          ),
-                        ),
-                ),
-                const Icon(Icons.arrow_drop_down, color: Color(0xFF6B6B6B)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _webPriorityField() {
     final selectedName = _priority?.label;
@@ -626,7 +494,7 @@ class _CreateIndividualTaskScreenState
                   _individualTaskSection(
                     children: [
                       WebForm.row(
-                        WebForm.labeledField('Issue Type', _webIssueTypeField()),
+                        WebForm.labeledField('Issue Type *', _issueTypeTextField()),
                         WebForm.labeledField('Priority', _webPriorityField()),
                       ),
                       const SizedBox(height: WebForm.gap),
@@ -838,7 +706,7 @@ class _CreateIndividualTaskScreenState
                       children: [
                         _buildContactCard(),
                         const SizedBox(height: 16),
-                        WebForm.labeledField('Issue Type', _webIssueTypeField()),
+                        WebForm.labeledField('Issue Type *', _issueTypeTextField()),
                         const SizedBox(height: 16),
                         WebForm.labeledField('Priority', _webPriorityField()),
                         const SizedBox(height: 16),
