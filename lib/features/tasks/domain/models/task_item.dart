@@ -294,11 +294,14 @@ class TaskItem {
     final hasTech = tech != null;
     final finished =
         t.status == ServiceStatus.completed || t.status == ServiceStatus.closed;
+    final resolvedCompanyName = (t.company?.displayName ?? '').trim();
     return TaskItem(
       id: '${t.id}',
       title: t.name.isNotEmpty ? t.name : 'Ticket ${t.displayTicketNo}',
       equipment: t.equipment?.name ?? '',
-      companyName: t.company?.displayName ?? '',
+      companyName: resolvedCompanyName.isNotEmpty
+          ? resolvedCompanyName
+          : (t.companyName ?? ''),
       ticketNo: t.ticketNo,
       status: _designStatus(t.status),
       priority: TaskPriorityX.fromBackend(t.priority),
@@ -484,7 +487,7 @@ class TaskItem {
   bool get isIndividual {
     final s = source;
     if (s != null) return s.isIndividual;
-    return equipment.isEmpty && companyName.isEmpty && contactName.isNotEmpty;
+    return equipment.isEmpty && contactName.isNotEmpty;
   }
 
   /// Ticket number formatted with at least 5 numeric digits on display.
@@ -662,8 +665,28 @@ class TaskItem {
     return slaDeadline.difference(now ?? DateTime.now()).inHours;
   }
 
-  /// Last update timestamp from [updatedAt] or underlying [source].
-  DateTime get lastUpdated => updatedAt;
+  /// Latest update timestamp across creation, task edits, assignments, holds,
+  /// work start, resolution, and closing.
+  DateTime get lastUpdated {
+    final candidates = <DateTime>[
+      updatedAt,
+      if (source?.updatedAt != null) source!.updatedAt!,
+      if (source?.taskUpdatedAt != null) source!.taskUpdatedAt!,
+      if (source?.createdAt != null) source!.createdAt!,
+      if (createdAt.millisecondsSinceEpoch > 0) createdAt,
+      if (assignedAt != null) assignedAt!,
+      if (acceptedAt != null) acceptedAt!,
+      if (startedAt != null) startedAt!,
+      if (resolvedAt != null) resolvedAt!,
+      if (closedAt != null) closedAt!,
+      for (final h in source?.holdReasons ?? const []) ...[
+        if (h.createdAt != null) h.createdAt!,
+        if (h.updatedAt != null) h.updatedAt!,
+      ],
+    ];
+    candidates.sort((a, b) => a.compareTo(b));
+    return candidates.last;
+  }
 
   /// Resolution time in hours for closed tasks.
   int? get resolutionHours => closedAt?.difference(createdAt).inHours;

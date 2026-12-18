@@ -216,6 +216,7 @@ final pendingScreenshotsProvider =
 /// A ticket's timeline (`user/getTaskTimeline`), oldest step first.
 final taskTimelineProvider = FutureProvider.autoDispose
     .family<List<TaskEvent>, int>((ref, taskId) async {
+  cacheFor(ref, listCacheDuration);
   final repo = ref.watch(evergreenRepositoryProvider);
   final body = unwrap(
     await repo.api.post<dynamic>(
@@ -355,28 +356,32 @@ class TaskActions {
     );
   }
 
-  /// Body of an individual ticket: no company or equipment, just the person
-  /// and address the work is for.
+  /// Body of an individual ticket: no equipment link, just the person,
+  /// optional company name, and address the work is for.
   static Map<String, dynamic> individualTaskBody({
     required String name,
     required String description,
     IssueType? issueType,
     TaskPriority? priority,
+    String? companyName,
     required String contactName,
     required String contactPhone,
     required String address,
     List<String> images = const [],
-  }) =>
-      {
-        'name': name,
-        'description': description,
-        if (issueType != null) ...issueTypeBody(issueType),
-        if (priority != null) 'priority': priority.key,
-        'contact_name': contactName,
-        'contact_phone': contactPhone,
-        'address': address,
-        'images': images,
-      };
+  }) {
+    final trimmedCompany = companyName?.trim() ?? '';
+    return {
+      'name': name,
+      'description': description,
+      if (issueType != null) ...issueTypeBody(issueType),
+      if (priority != null) 'priority': priority.key,
+      if (trimmedCompany.isNotEmpty) 'company_name': trimmedCompany,
+      'contact_name': contactName,
+      'contact_phone': contactPhone,
+      'address': address,
+      'images': images,
+    };
+  }
 
   /// Creates an individual ticket (no `equipment_link`).
   Future<void> createIndividual({
@@ -384,6 +389,7 @@ class TaskActions {
     required String description,
     IssueType? issueType,
     TaskPriority? priority,
+    String? companyName,
     required String contactName,
     required String contactPhone,
     required String address,
@@ -402,6 +408,7 @@ class TaskActions {
         description: description,
         issueType: issueType,
         priority: priority,
+        companyName: companyName,
         contactName: contactName,
         contactPhone: contactPhone,
         address: address,
@@ -425,6 +432,7 @@ class TaskActions {
     String? location,
     TaskPriority? priority,
     DateTime? dueDate,
+    String? companyName,
     String? contactName,
     String? contactPhone,
     String? address,
@@ -444,6 +452,7 @@ class TaskActions {
       if (equipmentId != null) 'equipment_link': equipmentId,
       if (priority != null) 'priority': priority.key,
       if (dueDate != null) 'due_date': _date(dueDate),
+      if (companyName != null) 'company_name': companyName.trim(),
       if (contactName != null) 'contact_name': contactName,
       if (contactPhone != null) 'contact_phone': contactPhone,
       if (address != null) 'address': address,

@@ -50,6 +50,7 @@ class _CreateIndividualTaskScreenState
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _nameController = TextEditingController();
+  final _companyNameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
   int? _issueTypeId;
@@ -69,6 +70,7 @@ class _CreateIndividualTaskScreenState
 
   void _applyEditTask(TaskItem t) {
     _nameController.text = t.contactName;
+    _companyNameController.text = t.companyName;
     _phoneController.text = t.contactPhone;
     _addressController.text = t.address;
     _titleController.text = t.title;
@@ -87,11 +89,13 @@ class _CreateIndividualTaskScreenState
     final data = widget.initialData;
     if (data != null && !_didPrefillEditTask) {
       final name = '${data['contactName'] ?? ''}'.trim();
+      final companyName = '${data['companyName'] ?? ''}'.trim();
       final phone = '${data['contactPhone'] ?? ''}'.trim();
       final address = '${data['address'] ?? ''}'.trim();
       final title = '${data['title'] ?? ''}'.trim();
       final description = '${data['description'] ?? ''}'.trim();
       if (name.isNotEmpty) _nameController.text = name;
+      if (companyName.isNotEmpty) _companyNameController.text = companyName;
       if (phone.isNotEmpty) _phoneController.text = phone;
       if (address.isNotEmpty) _addressController.text = address;
       if (title.isNotEmpty) _titleController.text = title;
@@ -118,6 +122,7 @@ class _CreateIndividualTaskScreenState
     _titleController.dispose();
     _descriptionController.dispose();
     _nameController.dispose();
+    _companyNameController.dispose();
     _phoneController.dispose();
     _addressController.dispose();
     super.dispose();
@@ -138,6 +143,7 @@ class _CreateIndividualTaskScreenState
       _titleController.clear();
       _descriptionController.clear();
       _nameController.clear();
+      _companyNameController.clear();
       _phoneController.clear();
       _addressController.clear();
       _issueTypeId = null;
@@ -149,6 +155,7 @@ class _CreateIndividualTaskScreenState
   Future<void> _save() async {
     final title = _titleController.text.trim();
     final name = _nameController.text.trim();
+    final companyName = _companyNameController.text.trim();
     final phone = _phoneController.text.trim();
     final address = _addressController.text.trim();
     if (title.isEmpty) return _snack('Please enter a task title');
@@ -175,6 +182,7 @@ class _CreateIndividualTaskScreenState
               description: _descriptionController.text.trim(),
               issueType: issueType,
               priority: _priority,
+              companyName: companyName,
               contactName: name,
               contactPhone: normalizeContactPhone(phone),
               address: address,
@@ -183,8 +191,9 @@ class _CreateIndividualTaskScreenState
         success: 'Task updated successfully',
       );
       if (ok && mounted) {
+        ref.invalidate(tasksProvider);
         if (context.canPop()) {
-          context.pop();
+          context.pop(true);
         } else {
           context.go(Routes.tasks);
         }
@@ -199,6 +208,7 @@ class _CreateIndividualTaskScreenState
             description: _descriptionController.text.trim(),
             issueType: issueType,
             priority: _priority,
+            companyName: companyName.isNotEmpty ? companyName : null,
             contactName: name,
             contactPhone: normalizeContactPhone(phone),
             address: address,
@@ -500,6 +510,15 @@ class _CreateIndividualTaskScreenState
         ),
       );
 
+  Widget _companyNameField() => WebForm.labeledField(
+        'Company Name',
+        _buildTextField(
+          controller: _companyNameController,
+          hintText: 'Enter company name',
+          textCapitalization: TextCapitalization.words,
+        ),
+      );
+
   Widget _phoneField() => WebForm.labeledField(
         'Mobile Number *',
         _buildTextField(
@@ -586,6 +605,8 @@ class _CreateIndividualTaskScreenState
                     subtitle: 'Who and where the work is for',
                     children: [
                       _nameField(),
+                      const SizedBox(height: WebForm.gap),
+                      _companyNameField(),
                       const SizedBox(height: WebForm.gap),
                       _phoneField(),
                       const SizedBox(height: WebForm.gap),
@@ -852,7 +873,17 @@ class _CreateIndividualTaskScreenState
       child: Row(
         children: [
           IconButton(
-            onPressed: () => context.pop(),
+            onPressed: () {
+              if (GoRouter.maybeOf(context) != null) {
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go(Routes.tasks);
+                }
+              } else {
+                Navigator.of(context).maybePop();
+              }
+            },
             icon: const Icon(Icons.arrow_back, color: Colors.black87, size: 24),
           ),
           Text(
@@ -923,6 +954,8 @@ class _CreateIndividualTaskScreenState
           ),
           const SizedBox(height: 22),
           _nameField(),
+          const SizedBox(height: 16),
+          _companyNameField(),
           const SizedBox(height: 16),
           _phoneField(),
           const SizedBox(height: 16),

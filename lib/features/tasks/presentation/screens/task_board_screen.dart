@@ -1551,6 +1551,12 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                             if (t.isIndividual) ...[
                               _infoRow(Icons.place_outlined, 'Address', t.address),
                               _infoRow(Icons.person_outline, 'Contact', t.contactName),
+                              if (t.companyName.isNotEmpty)
+                                _infoRow(
+                                  Icons.apartment_outlined,
+                                  'Company',
+                                  t.companyName,
+                                ),
                             ] else ...[
                               _infoRow(
                                 Icons.precision_manufacturing_outlined,

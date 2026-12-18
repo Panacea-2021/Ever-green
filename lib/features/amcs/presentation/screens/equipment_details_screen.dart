@@ -201,13 +201,59 @@ class _EquipmentDetailsScreenState
     }
   }
 
+  EquipmentInfo? _cachedEquipmentFallback() {
+    final target = widget.equipmentId.trim();
+    final parsedId = int.tryParse(target);
+    final companyId = int.tryParse(widget.companyId ?? '');
+    Equipment? matched;
+    for (final list in [
+      if (companyId != null) ref.watch(equipmentsProvider(companyId)).valueOrNull,
+      ref.watch(equipmentsProvider(null)).valueOrNull,
+    ]) {
+      if (list == null) continue;
+      for (final e in list) {
+        if ((parsedId != null && e.id == parsedId) ||
+            e.egSerialNumber == target ||
+            e.serialNumber == target) {
+          matched = e;
+          break;
+        }
+      }
+      if (matched != null) break;
+    }
+    if (matched == null && (widget.equipmentName?.trim().isNotEmpty ?? false)) {
+      matched = Equipment(
+        id: parsedId ?? 0,
+        name: widget.equipmentName!.trim(),
+        make: widget.make,
+        model: widget.model,
+        egSerialNumber: parsedId == null ? target : '',
+        serialNumber: widget.serialNumber,
+        imageUrl: widget.imageUrl,
+        location: widget.location,
+        companyId: companyId,
+      );
+    }
+    if (matched == null) return null;
+    final tasks = ref.watch(tasksProvider).valueOrNull ?? const <ServiceTask>[];
+    final history = [
+      for (final t in tasks)
+        if ((matched.id > 0 && t.equipment?.id == matched.id) ||
+            (matched.egSerialNumber.isNotEmpty &&
+                t.equipment?.egSerialNumber == matched.egSerialNumber))
+          t,
+    ];
+    return EquipmentInfo(equipment: matched, history: history);
+  }
+
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(equipmentInfoProvider(widget.equipmentId));
     final role = ref.watch(currentUserRoleProvider);
     final canManage = Permissions.canAccessRoute(role, Routes.addEquipment);
     final canAddTask = Permissions.canAccessRoute(role, Routes.addTask);
-    final info = async.valueOrNull;
+    final info = async.valueOrNull ??
+        (async.hasError ? null : _cachedEquipmentFallback());
     final companyOpenForTask = kIsWeb ||
         info?.equipment == null ||
         _companyOpenForNewTask(info!.equipment);

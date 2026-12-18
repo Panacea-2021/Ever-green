@@ -379,9 +379,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
       out.add(
         section
-            .animate(delay: (visibleIndex * 70).ms)
-            .fadeIn(duration: 380.ms, curve: Curves.easeOut)
-            .slideY(begin: 0.12, end: 0, curve: Curves.easeOutCubic),
+            .animate(delay: (visibleIndex * 30).ms)
+            .fadeIn(duration: 200.ms, curve: Curves.easeOut)
+            .slideY(begin: 0.08, end: 0, curve: Curves.easeOutCubic),
       );
       visibleIndex++;
     }

@@ -658,12 +658,12 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       ),
       child: WebTable(
         columns: const [
-          WebColumn('Task', flex: 4),
+          WebColumn('Task', flex: 6),
           WebColumn('Company / Contact', flex: 4),
           WebColumn('Status', flex: 4),
-          WebColumn('Created', flex: 3),
-          WebColumn('Updated', flex: 3),
-          WebColumn('Actions', flex: 7),
+          WebColumn('Created', width: 108),
+          WebColumn('Updated', width: 102),
+          WebColumn('Actions', width: 212),
         ],
         onRowTap: (i) => context.push('${Routes.taskDetails}/${tasks[i].id}'),
         rows: [
@@ -1138,6 +1138,20 @@ class _PartyCell extends StatelessWidget {
           ),
           _darkGreen,
         ),
+        if (t.isIndividual && t.companyName.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          _line(
+            Icons.business_outlined,
+            t.companyName,
+            WebTokens.bodyText(
+              12,
+              color: WebTokens.body,
+              weight: FontWeight.w600,
+              h: 1.3,
+            ),
+            WebTokens.faint,
+          ),
+        ],
         if (detail.isNotEmpty) ...[
           const SizedBox(height: 4),
           _line(
@@ -1226,13 +1240,25 @@ class _CreatedCell extends StatelessWidget {
   }
 }
 
+String _formatBoardTime(DateTime d) {
+  final l = d.toLocal();
+  final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
+  final ampm = l.hour < 12 ? 'AM' : 'PM';
+  return '${h.toString().padLeft(2, '0')}:'
+      '${l.minute.toString().padLeft(2, '0')} $ampm';
+}
+
 class _UpdatedCell extends StatelessWidget {
   const _UpdatedCell({required this.task});
   final TaskItem task;
 
   @override
   Widget build(BuildContext context) {
-    return WebCellText(_formatBoardDate(task.lastUpdated));
+    final updated = task.lastUpdated;
+    return WebCellText(
+      _formatBoardTime(updated),
+      subtitle: _formatBoardDate(updated),
+    );
   }
 }
 
@@ -1605,6 +1631,10 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                       _infoRow('Address', t.address),
                       const SizedBox(height: 6),
                       _infoRow('Contact', t.contactName),
+                      if (t.companyName.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _infoRow('Company', t.companyName),
+                      ],
                     ] else ...[
                       _infoRow('Equipment', t.equipment),
                       const SizedBox(height: 6),

@@ -910,6 +910,8 @@ class TaskDetailsScreen extends ConsumerWidget {
               'Name',
               task.contactName.isEmpty ? '-' : task.contactName,
             ),
+            if (task.companyName.isNotEmpty)
+              _mobileDetailRow('Company Name', task.companyName),
             phone.isEmpty
                 ? _mobileDetailRow('Mobile', '-')
                 : Padding(
@@ -1037,6 +1039,8 @@ class TaskDetailsScreen extends ConsumerWidget {
                 'Name',
                 task.contactName.isEmpty ? '-' : task.contactName,
               ),
+              if (task.companyName.isNotEmpty)
+                _infoField('Company Name', task.companyName),
               phone.isEmpty
                   ? _infoField('Mobile', '-')
                   : InkWell(

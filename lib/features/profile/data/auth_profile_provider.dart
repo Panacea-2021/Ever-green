@@ -9,6 +9,7 @@ import '../../../core/network/api_client.dart';
 /// inventing keys. Returns null on failure so callers can fall back.
 final authProfileProvider = FutureProvider.autoDispose<Map<String, dynamic>?>(
   (ref) async {
+    cacheFor(ref, listCacheDuration);
     try {
       final body = unwrap(await ref.watch(apiClientProvider).get<dynamic>('auth/profile'));
       if (body is Map<String, dynamic>) return body;

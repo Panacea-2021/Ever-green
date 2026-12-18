@@ -859,6 +859,7 @@ class ServiceTask {
   final String? rejectionReason;
 
   /// Contact details of an individual ticket (one with no equipment).
+  final String? companyName;
   final String? contactName;
   final String? contactPhone;
   final String? address;
@@ -874,6 +875,7 @@ class ServiceTask {
   final String? deleteReason;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final DateTime? taskUpdatedAt;
   final Map<String, dynamic> raw;
 
   const ServiceTask({
@@ -917,6 +919,7 @@ class ServiceTask {
     this.closedAt,
     this.resolutionNotes,
     this.rejectionReason,
+    this.companyName,
     this.contactName,
     this.contactPhone,
     this.address,
@@ -928,6 +931,7 @@ class ServiceTask {
     this.deleteReason,
     this.createdAt,
     this.updatedAt,
+    this.taskUpdatedAt,
     this.raw = const {},
   });
 
@@ -1032,6 +1036,12 @@ class ServiceTask {
       closedAt: _date(task['closed_at']),
       resolutionNotes: _strOrNull(task['resolution_notes']),
       rejectionReason: _strOrNull(task['rejection_reason']),
+      companyName: _strOrNull(task['company_name']) ??
+          _strOrNull(task['companyName']) ??
+          _strOrNull(_map(task['company'])?['company_name']) ??
+          _strOrNull(_map(task['company'])?['name']) ??
+          _strOrNull(task['company']) ??
+          _strOrNull(json['company_name']),
       contactName: _strOrNull(task['contact_name']),
       contactPhone: _strOrNull(task['contact_phone']),
       address: _strOrNull(task['address']),
@@ -1049,6 +1059,9 @@ class ServiceTask {
             json['createdAt'],
       ),
       updatedAt: _date(json['updated_at'] ?? task['updated_at']),
+      taskUpdatedAt: _date(
+        task['updated_at'] ?? task['updatedAt'] ?? json['updatedAt'],
+      ),
       raw: json,
     );
   }

@@ -102,7 +102,7 @@ class WebCompanyDetailsScreen extends ConsumerWidget {
       ref.watch(equipmentsProvider(id)),
       where: (e) => true,
       createdAt: (e) => DateTime.tryParse('${e.raw['created_at'] ?? ''}'),
-      onRetry: () => ref.invalidate(equipmentsProvider(id)),
+      onRetry: () => ref.invalidate(equipmentsProvider),
     );
 
     final tasksCard = _WebStatCard(

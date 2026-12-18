@@ -52,15 +52,6 @@ class WebDashboardScreen extends ConsumerWidget {
     final companies = companiesAsync?.valueOrNull;
     final companyCount = companies?.length;
 
-    // Pre-cache technicians for roles that can access Search, so the Search
-    // module's Service Engineers card resolves instantly instead of fetching
-    // on first open.
-    if (Permissions.canAccessRoute(role, Routes.technicianTasks) &&
-        role != UserRole.technician &&
-        role != UserRole.coldRoomTechnician) {
-      ref.watch(techniciansProvider);
-    }
-
     final openStatusCount = statusCounts['Open'] ?? 0;
     // Same stages as the Task Board: "Completed" = work done, awaiting
     // confirmation; "Confirmed" = fully closed.
@@ -188,16 +179,6 @@ class _WebOrganizationSections extends ConsumerWidget {
     // Business Summary is rendered immediately (with available/placeholder
     // values) so it is the first visible dashboard content; only the
     // Overview/Reports sections wait for analytics to finish loading.
-    final businessSummaryLoading = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _WebDashboardSectionHeading(
-          title: l10n?.businessSummary ?? 'Business Summary',
-        ),
-        const SizedBox(height: 12),
-        const _DashboardAnalyticsLoading(),
-      ],
-    );
     final businessSummary = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -251,12 +232,12 @@ class _WebOrganizationSections extends ConsumerWidget {
           },
         );
       }
-      // Show a compact, stable-size placeholder for the Business Summary
-      // cards instead of misleading zero values while analytics loads.
+      // Render Business Summary immediately with available company/task
+      // counts; only Overview and Reports wait on user analytics.
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          businessSummaryLoading,
+          businessSummary,
           const SizedBox(height: 20),
           const _DashboardAnalyticsLoading(),
         ],

@@ -238,7 +238,7 @@ class RepositoryException implements Exception {
 
 /// How long reference lists stay cached after the last screen using them
 /// closes. Saves invalidate these providers, so edits still show at once.
-const listCacheDuration = Duration(seconds: 60);
+const listCacheDuration = Duration(minutes: 5);
 
 /// Keeps an auto-dispose provider's value for [duration] after its last
 /// listener leaves, so moving between screens does not refetch it.
@@ -265,6 +265,7 @@ final tasksProvider = FutureProvider.autoDispose<List<ServiceTask>>((ref) {
 /// Soft-deleted tickets (admins / managers only).
 final deletedTasksProvider =
     FutureProvider.autoDispose<List<ServiceTask>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(evergreenRepositoryProvider).getTasks(deleted: true);
 });
 
@@ -277,6 +278,7 @@ final issueTypesProvider = FutureProvider.autoDispose<List<IssueType>>((ref) {
 /// Every issue type, including deactivated ones (admins / managers).
 final allIssueTypesProvider =
     FutureProvider.autoDispose<List<IssueType>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref
       .watch(evergreenRepositoryProvider)
       .getIssueTypes(includeInactive: true);
@@ -292,6 +294,7 @@ final serviceTypesProvider =
 /// Every service type, including deactivated ones (admins / managers).
 final allServiceTypesProvider =
     FutureProvider.autoDispose<List<ServiceType>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref
       .watch(evergreenRepositoryProvider)
       .getServiceTypes(includeInactive: true);
@@ -300,15 +303,27 @@ final allServiceTypesProvider =
 /// The equipment's active ticket (not closed or deleted), or null.
 final activeTaskForEquipmentProvider = FutureProvider.autoDispose
     .family<ActiveEquipmentTask?, int>((ref, equipmentId) {
+  cacheFor(ref, listCacheDuration);
   return ref
       .watch(evergreenRepositoryProvider)
       .getActiveTaskForEquipment(equipmentId);
 });
 
 /// All equipment visible to the user, or one company's when [companyId] is set.
-final equipmentsProvider =
+final AutoDisposeFutureProviderFamily<List<Equipment>, int?>
+    equipmentsProvider =
     FutureProvider.autoDispose.family<List<Equipment>, int?>((ref, companyId) {
   cacheFor(ref, listCacheDuration);
+  if (companyId != null) {
+    final all = ref.watch(equipmentsProvider(null)).valueOrNull;
+    if (all != null) {
+      return Future.value(
+        all
+            .where((e) => (e.companyId ?? e.company?.id) == companyId)
+            .toList(),
+      );
+    }
+  }
   return ref
       .watch(evergreenRepositoryProvider)
       .getEquipments(companyId: companyId);

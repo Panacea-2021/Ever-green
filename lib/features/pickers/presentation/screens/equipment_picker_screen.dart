@@ -130,7 +130,8 @@ class EquipmentPickerScreen extends ConsumerWidget {
       items: equipments,
       matches: equipmentMatches,
       onRetry: () {
-        ref.invalidate(equipmentsProvider(companyId));
+        ref.invalidate(equipmentsProvider);
+        ref.invalidate(tasksProvider);
       },
       emptyText: 'No equipment for this company',
       itemBuilder: (context, e) {

@@ -91,6 +91,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   bool _prefilledEdit = false;
   bool _preselectedEquipment = false;
+  bool _refreshedMissingEquipment = false;
   bool _autoSelectedCompany = false;
   Company? _selectedCompany;
 
@@ -550,11 +551,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           ref.invalidate(activeTaskForEquipmentProvider(raisedOn));
         }
         // Sidebar opens Create Task with go(), so pop often fails — leave.
-        context.go(Routes.tasks);
-      } else if (context.canPop()) {
-        context.pop(true);
+        if (GoRouter.maybeOf(context) != null) {
+          context.go(Routes.tasks);
+        } else {
+          await Navigator.of(context).maybePop(true);
+        }
+      } else if (GoRouter.maybeOf(context) != null) {
+        if (context.canPop()) {
+          context.pop(true);
+        } else {
+          context.go(Routes.tasks);
+        }
       } else {
-        context.go(Routes.tasks);
+        await Navigator.of(context).maybePop(true);
       }
     }
   }
@@ -653,10 +662,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             break;
           }
         }
-        if (match == null) {
+        if (match == null && !_refreshedMissingEquipment) {
+          // List is stale; refresh once and wait for the next build.
+          _refreshedMissingEquipment = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted || _preselectedEquipment) return;
-            ref.invalidate(equipmentsProvider(_companyId));
+            ref.invalidate(equipmentsProvider);
           });
         }
       } else if (preName.isNotEmpty) {
@@ -1427,7 +1438,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         selected == null) {
       return _statusField(
         'Couldn\'t load equipment — tap to retry',
-        onTap: () => ref.invalidate(equipmentsProvider(_companyId)),
+        onTap: () => ref.invalidate(equipmentsProvider),
       );
     }
     final e = selected ?? _pickedEquipment;

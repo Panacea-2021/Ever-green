@@ -39,13 +39,6 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen>
   String? _requestTypeFilter; // null = All
   DateTime? _dateFilter;
   int _currentPage = 1;
-  late Future<List<Enquiry>> _enquiriesFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _enquiriesFuture = _loadAll();
-  }
 
   @override
   void dispose() {
@@ -54,32 +47,8 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen>
     super.dispose();
   }
 
-  Future<List<Enquiry>> _loadAll() async {
-    final repo = ref.read(enquiriesRepositoryProvider);
-    final results = await Future.wait([
-      repo.fetchGuestRepairBookings(page: 1),
-      repo.fetchFreeEstimates(),
-    ]);
-    final seen = <String>{};
-    final all = <Enquiry>[];
-    for (final e in [...results[0], ...results[1]]) {
-      if (seen.add(e.tokenId)) all.add(e);
-    }
-    all.sort((a, b) {
-      final da = a.submissionDate;
-      final db = b.submissionDate;
-      if (da == null && db == null) return 0;
-      if (da == null) return 1;
-      if (db == null) return -1;
-      return db.compareTo(da);
-    });
-    return all;
-  }
-
   void _reload() {
-    setState(() {
-      _enquiriesFuture = _loadAll();
-    });
+    ref.invalidate(enquiriesListProvider);
   }
 
   List<Enquiry> _applyFilters(List<Enquiry> all) {
@@ -108,9 +77,7 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen>
   Future<void> _openBulkUpload() async {
     final uploaded = await showEnquiryBulkUploadDialog(context);
     if (uploaded == true && mounted) {
-      setState(() {
-        _enquiriesFuture = _loadAll();
-      });
+      _reload();
     }
   }
 
@@ -209,45 +176,41 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen>
       ),
     ]);
 
+    final enquiriesAsync = ref.watch(enquiriesListProvider);
+    final all = enquiriesAsync.valueOrNull ?? const <Enquiry>[];
+    final filtered = _applyFilters(all);
+    final totalPages =
+        filtered.isEmpty ? 1 : ((filtered.length - 1) ~/ _pageSize) + 1;
+    final safePage = _currentPage.clamp(1, totalPages);
+    final startIndex = (safePage - 1) * _pageSize;
+    final endIndex = (startIndex + _pageSize).clamp(0, filtered.length);
+    final pageItems = filtered.isEmpty
+        ? const <Enquiry>[]
+        : filtered.sublist(startIndex, endIndex);
+
     return Container(
       color: const Color(0xFFF6F8F6),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(28, 22, 28, 32),
-        child: FutureBuilder<List<Enquiry>>(
-          future: _enquiriesFuture,
-          builder: (context, snapshot) {
-            final all = snapshot.data ?? const <Enquiry>[];
-            final filtered = _applyFilters(all);
-            final totalPages =
-                filtered.isEmpty ? 1 : ((filtered.length - 1) ~/ _pageSize) + 1;
-            final safePage = _currentPage.clamp(1, totalPages);
-            final startIndex = (safePage - 1) * _pageSize;
-            final endIndex = (startIndex + _pageSize).clamp(0, filtered.length);
-            final pageItems = filtered.isEmpty
-                ? const <Enquiry>[]
-                : filtered.sublist(startIndex, endIndex);
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(),
-                const SizedBox(height: 18),
-                _buildSummaryCards(all),
-                const SizedBox(height: 20),
-                _buildToolbar(filtered),
-                const SizedBox(height: 18),
-                _buildTableCard(
-                  snapshot: snapshot,
-                  filtered: filtered,
-                  pageItems: pageItems,
-                  startIndex: startIndex,
-                  endIndex: endIndex,
-                  safePage: safePage,
-                  totalPages: totalPages,
-                ),
-              ],
-            );
-          },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(),
+            const SizedBox(height: 18),
+            _buildSummaryCards(all),
+            const SizedBox(height: 20),
+            _buildToolbar(filtered),
+            const SizedBox(height: 18),
+            _buildTableCard(
+              enquiriesAsync: enquiriesAsync,
+              filtered: filtered,
+              pageItems: pageItems,
+              startIndex: startIndex,
+              endIndex: endIndex,
+              safePage: safePage,
+              totalPages: totalPages,
+            ),
+          ],
         ),
       ),
     );
@@ -612,7 +575,7 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen>
   }
 
   Widget _buildTableCard({
-    required AsyncSnapshot<List<Enquiry>> snapshot,
+    required AsyncValue<List<Enquiry>> enquiriesAsync,
     required List<Enquiry> filtered,
     required List<Enquiry> pageItems,
     required int startIndex,
@@ -637,14 +600,14 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (enquiriesAsync.isLoading && !enquiriesAsync.hasValue)
             const SizedBox(
               height: 240,
               child: Center(
                 child: CircularProgressIndicator(color: WebTokens.green),
               ),
             )
-          else if (snapshot.hasError)
+          else if (enquiriesAsync.hasError && !enquiriesAsync.hasValue)
             SizedBox(
               height: 240,
               child: Center(
@@ -658,7 +621,7 @@ class _WebEnquiriesScreenState extends ConsumerState<WebEnquiriesScreen>
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Failed to load enquiries: ${snapshot.error}',
+                      'Failed to load enquiries: ${enquiriesAsync.error}',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontFamily: WebTokens.fontFamily,

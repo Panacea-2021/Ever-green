@@ -295,6 +295,7 @@ class EquipmentApi {
 /// signed-in user's companies for client-side roles.
 final equipmentInfoProvider =
     FutureProvider.autoDispose.family<EquipmentInfo, String>((ref, link) {
+  cacheFor(ref, listCacheDuration);
   return ref
       .watch(equipmentApiProvider)
       .getInfo(link, user: ref.watch(currentUserProvider));
@@ -331,12 +332,14 @@ bool isForeignEquipmentFailure(Failure failure, UserRole role) {
 /// Every equipment row the current user can see (admins: all; others: their
 /// companies').
 final allEquipmentsProvider = FutureProvider.autoDispose<List<Equipment>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(equipmentsProvider(null).future);
 });
 
 /// Equipment verified by QR scan (`getVerifiedEquipments`).
 final verifiedEquipmentsProvider =
     FutureProvider.autoDispose<List<Equipment>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(equipmentApiProvider).getVerified();
 });
 
