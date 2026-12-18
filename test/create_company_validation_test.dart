@@ -6,6 +6,7 @@ import 'package:evergreen/core/models/backend_models.dart';
 import 'package:evergreen/features/amcs/data/amc_provider.dart';
 import 'package:evergreen/features/amcs/presentation/screens/create_amc_screen.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/users/data/user_provider.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:flutter/material.dart';
@@ -491,6 +492,178 @@ void main() {
     await tester.pump();
     await tapCreate();
     expect(repo.createCalls, 1);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  for (final isWeb in [true, false]) {
+    testWidgets(
+        'CreateAmcScreen identifies which email already exists (Company Email vs Company Manager Email) on ${isWeb ? "web" : "mobile"}',
+        (tester) async {
+      tester.view.physicalSize =
+          isWeb ? const Size(1280, 1200) : const Size(600, 932);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final repo = _RecordingAmcRepository();
+      const existingCompany = Company(
+        id: 10,
+        name: 'Existing Co',
+        branchName: 'Main',
+        email: 'company@existing.com',
+        pocEmail: 'poc@existing.com',
+      );
+      const existingUser = User(
+        id: '55',
+        name: 'Existing Mgr',
+        email: 'manager@existing.com',
+        role: UserRole.clientAdmin,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+            currentUserProvider.overrideWithValue(
+              const User(
+                id: '1',
+                name: 'Admin',
+                email: 'admin@test.com',
+                role: UserRole.superAdmin,
+              ),
+            ),
+            amcRepositoryProvider.overrideWithValue(repo),
+            companiesProvider.overrideWith((ref) async => const [existingCompany]),
+            usersListProvider.overrideWith((ref) async => const [existingUser]),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CreateAmcScreen(isWebOverride: isWeb),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder byHint(String hint) => find.byWidgetPredicate(
+            (w) => w is TextField && w.decoration?.hintText == hint,
+          );
+
+      await tester.enterText(
+        byHint('Enter company name'),
+        'New Co',
+      );
+      await tester.enterText(
+        byHint('Enter branch name'),
+        'North',
+      );
+      await tester.enterText(
+        byHint('Enter GST number'),
+        '29ABCDE1234F1Z5',
+      );
+      await tester.enterText(
+        byHint('Enter company address'),
+        'Plot 1',
+      );
+      await tester.enterText(byHint('Enter name'), 'New Manager');
+      await tester.ensureVisible(byHint('Enter 10-digit mobile number'));
+      await tester.enterText(byHint('Enter 10-digit mobile number'), '9876543210');
+      await tester.enterText(byHint('Enter password'), 'Strong123');
+
+      Future<void> tapCreate() async {
+        final btn = find.text('Create');
+        await tester.ensureVisible(btn);
+        await tester.tap(btn);
+        await tester.pumpAndSettle();
+      }
+
+      // 1) Duplicate Company Email identifies Company Email specifically.
+      await tester.ensureVisible(byHint('Enter company email'));
+      await tester.enterText(
+        byHint('Enter company email'),
+        'company@existing.com',
+      );
+      await tester.ensureVisible(byHint('Enter email'));
+      await tester.enterText(byHint('Enter email'), 'fresh.mgr@newco.com');
+      await tester.pump();
+      await tapCreate();
+
+      expect(repo.createCalls, 0);
+      expect(
+        find.textContaining('Company Email (company@existing.com) already exists'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Company Manager Email'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // 2) Valid Company Email + duplicate Manager Email identifies Company Manager Email specifically.
+      await tester.ensureVisible(byHint('Enter company email'));
+      await tester.enterText(byHint('Enter company email'), 'fresh@newco.com');
+      await tester.ensureVisible(byHint('Enter email'));
+      await tester.enterText(byHint('Enter email'), 'manager@existing.com');
+      await tester.pump();
+      await tapCreate();
+
+      expect(repo.createCalls, 0);
+      expect(
+        find.textContaining(
+          'Company Manager Email (manager@existing.com) already exists',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Company Email (fresh@newco.com)'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+  }
+
+  testWidgets(
+      'Web CreateAmcScreen maps backend duplicate email error to the matching email field',
+      (tester) async {
+    final repo = _RecordingAmcRepository()
+      ..error = FailureException(
+        ServerFailure(
+          message: 'Email company@dup.com already exists',
+          statusCode: 400,
+        ),
+      );
+
+    await _pumpWebCreate(
+      tester,
+      role: UserRole.superAdmin,
+      repo: repo,
+      companiesOverride: (_) async => const [],
+    );
+
+    Finder byHint(String hint) => find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == hint,
+        );
+
+    await tester.enterText(byHint('Enter company name'), 'Dup Co');
+    await tester.enterText(byHint('Enter branch name'), 'Main');
+    await tester.enterText(byHint('Enter company email'), 'company@dup.com');
+    await tester.enterText(byHint('Enter GST number'), '29ABCDE1234F1Z5');
+    await tester.enterText(byHint('Enter company address'), 'Hyd');
+    await tester.enterText(byHint('Enter name'), 'Manager');
+    await tester.enterText(byHint('Enter 10-digit mobile number'), '9876543210');
+    await tester.enterText(byHint('Enter email'), 'mgr@unique.com');
+    await tester.pump();
+
+    final createBtn = find.text('Create');
+    await tester.ensureVisible(createBtn);
+    await tester.tap(createBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pumpAndSettle();
+
+    expect(repo.createCalls, 1);
+    expect(
+      find.textContaining('Company Email (company@dup.com) is invalid or already exists'),
+      findsWidgets,
+    );
+    expect(find.textContaining('Company Manager Email'), findsNothing);
 
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();

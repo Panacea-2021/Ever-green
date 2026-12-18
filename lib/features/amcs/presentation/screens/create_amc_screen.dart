@@ -23,6 +23,7 @@ import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
 import '../../../audit/data/audit_logger.dart';
 import '../../../audit/domain/models/audit_log_entry.dart';
+import '../../../users/data/user_provider.dart';
 import '../../data/amc_provider.dart';
 import '../../domain/models/amc_contract.dart';
 
@@ -575,8 +576,175 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       return 'End date must be after the start date';
     }
 
+    final dupEmails = _duplicateEmailErrors();
+    if (dupEmails.containsKey('companyEmail')) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..addAll(dupEmails);
+      });
+      return dupEmails['companyEmail'];
+    }
+
     final mgrErrors = _managerFieldErrors();
     if (mgrErrors.isNotEmpty) return mgrErrors.values.first;
+    if (dupEmails.isNotEmpty) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..addAll(dupEmails);
+      });
+      return dupEmails.values.first;
+    }
+    return null;
+  }
+
+  /// Checks whether Company Email or Company Manager Email collides with an
+  /// existing company or user in the loaded caches so the user knows which
+  /// email field is conflicting before submitting.
+  Map<String, String> _duplicateEmailErrors() {
+    final errors = <String, String>{};
+    final companyEmail = _companyEmailController.text.trim();
+    final mgrEmail = _emailController.text.trim();
+    final normalizedCompanyEmail = companyEmail.toLowerCase();
+    final normalizedMgrEmail = mgrEmail.toLowerCase();
+
+    final currentCompanyId = _company?.id;
+    final currentPocId = _company?.poc?.id;
+    final currentPocEmail = (_company?.pocEmail ?? '').trim().toLowerCase();
+
+    final companies = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+    final users = ref.read(usersListProvider).valueOrNull ?? const [];
+
+    if (normalizedCompanyEmail.isNotEmpty &&
+        Validators.email(companyEmail) == null) {
+      final usedByCompany = companies.any(
+        (c) =>
+            c.id != currentCompanyId &&
+            (c.email.trim().toLowerCase() == normalizedCompanyEmail ||
+                (c.pocEmail ?? '').trim().toLowerCase() ==
+                    normalizedCompanyEmail),
+      );
+      final usedByUser = users.any(
+        (u) =>
+            u.email.trim().toLowerCase() == normalizedCompanyEmail &&
+            (currentPocId == null || u.backendId != currentPocId),
+      );
+      if (usedByCompany || usedByUser) {
+        errors['companyEmail'] =
+            'Company Email ($companyEmail) already exists. Please enter a different Company Email.';
+      }
+    }
+
+    if (normalizedMgrEmail.isNotEmpty && Validators.email(mgrEmail) == null) {
+      final isUnchangedOwnEmail =
+          widget.isEdit && currentPocEmail == normalizedMgrEmail;
+      if (!isUnchangedOwnEmail) {
+        final usedByCompany = companies.any(
+          (c) =>
+              c.id != currentCompanyId &&
+              ((c.pocEmail ?? '').trim().toLowerCase() == normalizedMgrEmail ||
+                  c.email.trim().toLowerCase() == normalizedMgrEmail),
+        );
+        final usedByUser = users.any(
+          (u) =>
+              u.email.trim().toLowerCase() == normalizedMgrEmail &&
+              (currentPocId == null || u.backendId != currentPocId),
+        );
+        if (usedByCompany || usedByUser) {
+          errors['managerEmail'] =
+              'Company Manager Email ($mgrEmail) already exists. Please enter a different Email.';
+        }
+      }
+    }
+    return errors;
+  }
+
+  ({Map<String, String> fieldErrors, String displayMessage})?
+      _mapBackendEmailError(String raw) {
+    final lower = raw.toLowerCase();
+    if (!lower.contains('email')) return null;
+
+    final companyEmail = _companyEmailController.text.trim();
+    final mgrEmail = _emailController.text.trim();
+    final normCompany = companyEmail.toLowerCase();
+    final normMgr = mgrEmail.toLowerCase();
+
+    final mentionsCompanyEmail =
+        lower.contains('company email') || lower.contains('company_email');
+    final mentionsManagerEmail = lower.contains('manager') ||
+        lower.contains('admin') ||
+        lower.contains('poc') ||
+        lower.contains('user');
+
+    if (mentionsCompanyEmail && !mentionsManagerEmail) {
+      final msg = companyEmail.isNotEmpty
+          ? 'Company Email ($companyEmail) is invalid or already exists ($raw).'
+          : 'Company Email error: $raw';
+      return (fieldErrors: {'companyEmail': msg}, displayMessage: msg);
+    }
+    if (mentionsManagerEmail && !mentionsCompanyEmail) {
+      final msg = mgrEmail.isNotEmpty
+          ? 'Company Manager Email ($mgrEmail) is invalid or already exists ($raw).'
+          : 'Company Manager Email error: $raw';
+      return (fieldErrors: {'managerEmail': msg}, displayMessage: msg);
+    }
+
+    if (normCompany.isNotEmpty &&
+        lower.contains(normCompany) &&
+        normCompany != normMgr) {
+      final msg =
+          'Company Email ($companyEmail) is invalid or already exists ($raw).';
+      return (fieldErrors: {'companyEmail': msg}, displayMessage: msg);
+    }
+    if (normMgr.isNotEmpty &&
+        lower.contains(normMgr) &&
+        normMgr != normCompany) {
+      final msg =
+          'Company Manager Email ($mgrEmail) is invalid or already exists ($raw).';
+      return (fieldErrors: {'managerEmail': msg}, displayMessage: msg);
+    }
+
+    final cacheMatches = _duplicateEmailErrors();
+    if (cacheMatches.isNotEmpty) {
+      return (
+        fieldErrors: cacheMatches,
+        displayMessage: cacheMatches.values.join(' '),
+      );
+    }
+
+    if (companyEmail.isNotEmpty && mgrEmail.isEmpty) {
+      final msg =
+          'Company Email ($companyEmail) is invalid or already exists ($raw).';
+      return (fieldErrors: {'companyEmail': msg}, displayMessage: msg);
+    }
+    if (mgrEmail.isNotEmpty && companyEmail.isEmpty) {
+      final msg =
+          'Company Manager Email ($mgrEmail) is invalid or already exists ($raw).';
+      return (fieldErrors: {'managerEmail': msg}, displayMessage: msg);
+    }
+    if (companyEmail.isNotEmpty && mgrEmail.isNotEmpty) {
+      if (normCompany == normMgr) {
+        return (
+          fieldErrors: {
+            'companyEmail':
+                'Company Email ($companyEmail) and Company Manager Email cannot use the same existing email ($raw).',
+            'managerEmail':
+                'Company Manager Email ($mgrEmail) and Company Email cannot use the same existing email ($raw).',
+          },
+          displayMessage:
+              'Company Email and Company Manager Email both use $companyEmail ($raw). Please check which email needs to be changed.',
+        );
+      }
+      return (
+        fieldErrors: {
+          'companyEmail': 'Check Company Email ($companyEmail): $raw',
+          'managerEmail': 'Check Company Manager Email ($mgrEmail): $raw',
+        },
+        displayMessage:
+            '$raw — please check Company Email ($companyEmail) and Company Manager Email ($mgrEmail).',
+      );
+    }
     return null;
   }
 
@@ -672,6 +840,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
 
     errors.addAll(_managerFieldErrors());
+    for (final entry in _duplicateEmailErrors().entries) {
+      errors.putIfAbsent(entry.key, () => entry.value);
+    }
 
     setState(() {
       _webErrors
@@ -881,8 +1052,16 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _saving = false);
-        _showError('$e');
+        final mappedEmail = _mapBackendEmailError('$e');
+        setState(() {
+          _saving = false;
+          if (mappedEmail != null) {
+            _webErrors
+              ..clear()
+              ..addAll(mappedEmail.fieldErrors);
+          }
+        });
+        _showError(mappedEmail?.displayMessage ?? '$e');
       }
     }
   }
@@ -1035,6 +1214,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       // Keep companiesProvider alive while Create is open so confirmation
       // polling always has an accurate baseline ID snapshot.
       ref.watch(companiesProvider);
+      ref.watch(usersListProvider);
     }
     if (_isWeb) return _webBuild();
     return GestureDetector(
@@ -1992,7 +2172,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     bool isPassword = false,
     TextCapitalization capitalization = TextCapitalization.none,
     List<TextInputFormatter>? inputFormatters,
+    bool hasError = false,
   }) {
+    final errorBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(32),
+      borderSide: const BorderSide(color: Color(0xFFD32F2F), width: 1.5),
+    );
     return Material(
       color: Colors.white,
       elevation: 2,
@@ -2038,14 +2223,19 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                       setState(() => _isPasswordVisible = !_isPasswordVisible),
                 )
               : null,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(32),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(32),
-            borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-          ),
+          enabledBorder: hasError
+              ? errorBorder
+              : OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(32),
+                  borderSide: BorderSide.none,
+                ),
+          focusedBorder: hasError
+              ? errorBorder
+              : OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(32),
+                  borderSide:
+                      const BorderSide(color: AppColors.primary, width: 1.5),
+                ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(32),
             borderSide: BorderSide.none,
@@ -2232,6 +2422,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 controller: _companyEmailController,
                 hint: 'Enter company email',
                 keyboardType: TextInputType.emailAddress,
+                hasError: _webErrors.containsKey('companyEmail'),
               ),
             ),
             const SizedBox(height: 16),
@@ -2383,6 +2574,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 controller: _emailController,
                 hint: 'Enter email',
                 keyboardType: TextInputType.emailAddress,
+                hasError: _webErrors.containsKey('managerEmail'),
               ),
             ),
             const SizedBox(height: 16),
