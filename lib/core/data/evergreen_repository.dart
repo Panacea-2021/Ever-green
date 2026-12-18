@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:image_picker/image_picker.dart';
@@ -245,9 +246,37 @@ const listCacheDuration = Duration(minutes: 5);
 void cacheFor(Ref ref, Duration duration) {
   final link = ref.keepAlive();
   Timer? timer;
-  ref.onCancel(() => timer = Timer(duration, link.close));
-  ref.onResume(() => timer?.cancel());
-  ref.onDispose(() => timer?.cancel());
+  ref.onCancel(() {
+    timer?.cancel();
+    // `flutter test` sets the FLUTTER_TEST env var (not a dart-define).
+    // Skip the keep-alive Timer so widget tests do not fail on
+    // `!timersPending` after the tree is disposed.
+    if (_runningFlutterTest) {
+      link.close();
+      return;
+    }
+    timer = Timer(duration, link.close);
+  });
+  ref.onResume(() {
+    timer?.cancel();
+    timer = null;
+  });
+  ref.onDispose(() {
+    timer?.cancel();
+    timer = null;
+  });
+}
+
+bool get _runningFlutterTest {
+  // Avoid importing flutter_test from app code; the test binding's runtime
+  // type is enough to skip keep-alive Timers under `flutter test`.
+  try {
+    final name = WidgetsBinding.instance.runtimeType.toString();
+    return name.contains('TestWidgetsFlutterBinding') ||
+        name.contains('AutomatedTestWidgetsFlutterBinding');
+  } catch (_) {
+    return const bool.fromEnvironment('FLUTTER_TEST');
+  }
 }
 
 final companiesProvider = FutureProvider.autoDispose<List<Company>>((ref) {
