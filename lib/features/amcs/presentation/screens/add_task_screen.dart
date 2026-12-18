@@ -366,13 +366,15 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   void _resetForm() {
     setState(() {
-      if (!_companyLocked) {
+      if (!_isEdit && !_companyLocked) {
         _companyName = null;
         _companyId = null;
       }
       _locationController.clear();
       _locationEdited = false;
-      _equipmentId = null;
+      if (!_isEdit) {
+        _equipmentId = null;
+      }
       _issueTypeController.clear();
       _pendingEditIssueTypeId = null;
       _pendingEditCallType = null;
@@ -554,7 +556,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           name: subject,
           description: description,
           issueType: issueType,
-          equipmentId: _equipmentId,
+          equipmentId: editing.equipmentId ?? _equipmentId,
           location: location,
           imageFiles: List.of(_selectedImages),
           retainedImages: List.of(_existingImages),
@@ -638,9 +640,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       if (c.id == _companyId) selectedCompany = c;
     }
 
-    // Company Manager / POC only raise tickets for their own company — fill
-    // and lock the company name so they never have to pick it.
-    if (role.isClientSide && companyList.isNotEmpty && !_isEdit) {
+    // Editing an existing task locks company, branch, and equipment.
+    if (_isEdit) {
+      _companyLocked = true;
+      if (selectedCompany != null) {
+        _companyName ??= selectedCompany.name;
+      }
+    } else if (role.isClientSide && companyList.isNotEmpty) {
       final uniqueNames = {for (final c in companyList) c.name};
       _companyLocked = uniqueNames.length == 1 || companyList.length == 1;
 
@@ -744,6 +750,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     Equipment? selectedEquipment;
     for (final e in equipmentList) {
       if (e.id == _equipmentId) selectedEquipment = e;
+    }
+    if (_isEdit &&
+        selectedEquipment == null &&
+        editing?.source?.equipment != null) {
+      selectedEquipment = editing!.source!.equipment;
     }
     if (!_locationEdited) {
       final loc = (selectedEquipment?.location ?? '').isNotEmpty
@@ -1267,6 +1278,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Future<void> _pickCompany() async {
+    if (_isEdit) return;
     final picked = await CompanyPickerScreen.open(
       context,
       selectedId: _companyId,
@@ -1293,6 +1305,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Future<void> _pickEquipment() async {
+    if (_isEdit) return;
     final companyId = _companyId;
     if (companyId == null) return;
     // Open the picker immediately on both web and mobile instead of blocking
@@ -1318,6 +1331,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   /// A pill field that opens a full-page picker; greyed out when [onTap] is
   /// null. Shows a lock icon when [locked] is true to indicate auto-selected value.
   Widget _pickerField({
+    Key? key,
     required String label,
     required String? value,
     required VoidCallback? onTap,
@@ -1325,6 +1339,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }) {
     final enabled = onTap != null;
     return Material(
+      key: key,
       color: enabled ? Colors.white : (locked ? const Color(0xFFF8FAF8) : const Color(0xFFF4F4F4)),
       elevation: enabled && !kIsWeb ? 2 : 0,
       shadowColor: Colors.black.withValues(alpha: 0.08),
@@ -1391,7 +1406,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     }
     // Company may be locked for client roles; branch stays selectable when
     // they have more than one linked branch.
-    final branchLocked = locked && branches.length <= 1;
+    final branchLocked = _isEdit || (locked && branches.length <= 1);
     return _buildInlineDropdownField<int>(
       label: 'Branch',
       value: _companyId,
@@ -1447,8 +1462,23 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     AsyncValue<List<Equipment>>? equipments,
     Equipment? selected,
   ) {
+    final e = selected;
+    if (_isEdit) {
+      return _pickerField(
+        key: const ValueKey('task-equipment-field'),
+        label: 'Equipment',
+        value: e == null
+            ? null
+            : e.egSerialNumber.isEmpty
+                ? e.name
+                : '${e.name} (${e.egSerialNumber})',
+        onTap: null,
+        locked: true,
+      );
+    }
     if (equipments == null) {
       return _pickerField(
+        key: const ValueKey('task-equipment-field'),
         label: 'Equipment (select a company first)',
         value: null,
         onTap: null,
@@ -1460,8 +1490,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         onTap: () => ref.invalidate(equipmentsProvider),
       );
     }
-    final e = selected;
     return _pickerField(
+      key: const ValueKey('task-equipment-field'),
       label: 'Equipment',
       value: e == null
           ? null
