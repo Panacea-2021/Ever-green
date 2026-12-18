@@ -1,10 +1,10 @@
-import 'dart:async';
-
 import 'package:evergreen/core/config/environment_config.dart';
 import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/models/backend_models.dart' as backend;
 import 'package:evergreen/features/amcs/presentation/screens/add_task_screen.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/tasks/data/task_provider.dart';
+import 'package:evergreen/features/tasks/domain/models/task_item.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:flutter/material.dart';
@@ -36,7 +36,6 @@ void main() {
     );
 
     var fetchCount = 0;
-    final refreshCompleter = Completer<List<backend.Equipment>>();
 
     final router = GoRouter(
       initialLocation: '/',
@@ -66,13 +65,20 @@ void main() {
             ),
           ),
           companiesProvider.overrideWith((ref) async => const [company]),
-          equipmentsProvider(10).overrideWith((ref) {
+          // Family(companyId) may read the null-key cache first.
+          equipmentsProvider(null).overrideWith((ref) async {
             fetchCount++;
-            if (fetchCount == 1) return Future.value(const [equipment]);
-            return refreshCompleter.future;
+            return const [equipment];
+          }),
+          equipmentsProvider(10).overrideWith((ref) async {
+            fetchCount++;
+            return const [equipment];
           }),
           issueTypesProvider.overrideWith((ref) async => const []),
           tasksProvider.overrideWith((ref) async => const []),
+          taskItemsProvider.overrideWithValue(
+            const AsyncData(<TaskItem>[]),
+          ),
         ],
         child: MaterialApp.router(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -89,12 +95,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Even before the background refresh resolves, the picker screen and its
-    // cached equipment item are already open and visible.
+    // Cached equipment list is shown immediately — Create Task no longer
+    // invalidates the provider on open (that made the picker feel slow).
     expect(find.text('Select Equipment'), findsOneWidget);
     expect(find.text('Chiller Unit'), findsOneWidget);
-
-    refreshCompleter.complete(const [equipment]);
-    await tester.pumpAndSettle();
+    expect(fetchCount, greaterThan(0));
   });
 }

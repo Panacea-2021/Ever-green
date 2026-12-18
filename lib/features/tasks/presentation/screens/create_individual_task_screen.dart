@@ -192,10 +192,15 @@ class _CreateIndividualTaskScreenState
       );
       if (ok && mounted) {
         ref.invalidate(tasksProvider);
-        if (context.canPop()) {
-          context.pop(true);
+        final router = GoRouter.maybeOf(context);
+        if (router != null) {
+          if (context.canPop()) {
+            context.pop(true);
+          } else {
+            context.go(Routes.tasks);
+          }
         } else {
-          context.go(Routes.tasks);
+          await Navigator.of(context).maybePop();
         }
       }
       return;
@@ -219,7 +224,12 @@ class _CreateIndividualTaskScreenState
     if (ok && mounted) {
       ref.invalidate(tasksProvider);
       // Sidebar opens this page with go(), so pop often no-ops — leave to Task Board.
-      context.go(Routes.tasks);
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        context.go(Routes.tasks);
+      } else {
+        await Navigator.of(context).maybePop();
+      }
     }
   }
 

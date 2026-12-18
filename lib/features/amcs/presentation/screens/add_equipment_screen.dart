@@ -422,10 +422,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           // Location
           _pillField(_locationController, 'Location'),
           const SizedBox(height: 19),
-          // Floor
-          _pillField(_floorController, 'Floor'),
-          const SizedBox(height: 19),
-
           // Floor (optional)
           _pillField(_floorController, 'Floor'),
           const SizedBox(height: 19),
@@ -589,10 +585,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                           (v) => setState(() => _selectedFrequency = v),
                         ),
                 ),
-              ),
-              _withWebError(
-                'floor',
-                _pillField(_floorController, 'Floor'),
               ),
             ]),
           ),
@@ -1187,7 +1179,11 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     final showBulkUpload = !_isEdit &&
         Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
     final bulkUploadButton = GestureDetector(
-      onTap: () => context.push(Routes.uploadEquipments),
+      onTap: () {
+        if (GoRouter.maybeOf(context) != null) {
+          context.push(Routes.uploadEquipments);
+        }
+      },
       child: Container(
         height: kIsWeb ? 40 : 46,
         alignment: Alignment.center,

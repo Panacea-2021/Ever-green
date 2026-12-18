@@ -702,7 +702,6 @@ class _EquipmentDetailsScreenState
       ('Manufacturer Year', v(e.manufacturerDate?.year.toString())),
       ('PM Frequency', v(e.tmFrequency?.label)),
       ('EG Serial Number', v(e.egSerialNumber)),
-      ('Floor', v(e.floor)),
       ('Description', v(e.description)),
     ];
 
