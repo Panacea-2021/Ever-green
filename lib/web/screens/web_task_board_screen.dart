@@ -978,6 +978,20 @@ class _PartyCell extends StatelessWidget {
           ),
           _darkGreen,
         ),
+        if (t.isIndividual && t.companyName.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          _line(
+            Icons.business_outlined,
+            t.companyName,
+            WebTokens.bodyText(
+              12,
+              color: WebTokens.body,
+              weight: FontWeight.w600,
+              h: 1.3,
+            ),
+            WebTokens.faint,
+          ),
+        ],
         if (detail.isNotEmpty) ...[
           const SizedBox(height: 4),
           _line(
@@ -1458,6 +1472,10 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                       _infoRow('Address', t.address),
                       const SizedBox(height: 6),
                       _infoRow('Contact', t.contactName),
+                      if (t.companyName.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _infoRow('Company', t.companyName),
+                      ],
                     ] else ...[
                       _infoRow('Equipment', t.equipment),
                       const SizedBox(height: 6),

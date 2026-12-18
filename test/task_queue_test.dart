@@ -267,7 +267,31 @@ void main() {
       expect(body.containsKey('call_type'), isFalse);
       expect(body.containsKey('issue_type_link'), isFalse);
       expect(body.containsKey('priority'), isFalse);
+      expect(body.containsKey('company_name'), isFalse);
       expect(body['images'], isEmpty);
+    });
+
+    test('includes company_name when set and preserves isIndividual', () {
+      final body = TaskActions.individualTaskBody(
+        name: 'Chiller service',
+        description: '',
+        companyName: 'Arctic Logistics',
+        contactName: 'Anil Kumar',
+        contactPhone: '9876543210',
+        address: 'Pune',
+      );
+      expect(body['company_name'], 'Arctic Logistics');
+
+      final rawRow = row(id: 9, individual: true);
+      (rawRow['task'] as Map<String, dynamic>)['company_name'] =
+          'Arctic Logistics';
+      final parsed = item(rawRow);
+      expect(parsed.isIndividual, isTrue);
+      expect(parsed.companyName, 'Arctic Logistics');
+      expect(
+        TaskItem.fromJson(parsed.toJson()).isIndividual,
+        isTrue,
+      );
     });
 
     test('a custom issue type sends only its id', () {

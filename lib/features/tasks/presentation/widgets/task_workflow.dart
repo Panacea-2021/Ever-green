@@ -1070,8 +1070,9 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
     final t = widget.task;
     final title = _title.text.trim();
     if (title.isEmpty) return _error('Title is required');
-    String? name, phone, address;
+    String? companyName, name, phone, address;
     if (t.isIndividual) {
+      companyName = _company.text.trim();
       name = _name.text.trim();
       phone = normalizeContactPhone(_phone.text);
       address = _address.text.trim();
@@ -1079,13 +1080,18 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
       final phoneError = validateContactPhone(phone);
       if (phoneError != null) return _error(phoneError);
       if (address.isEmpty) return _error('Address is required');
+      if (companyName == t.companyName) companyName = null;
       if (name == t.contactName) name = null;
       if (phone == t.contactPhone) phone = null;
       if (address == t.address) address = null;
     }
     final newTitle = title == t.title ? null : title;
     Navigator.pop(context);
-    if (newTitle == null && name == null && phone == null && address == null) {
+    if (newTitle == null &&
+        companyName == null &&
+        name == null &&
+        phone == null &&
+        address == null) {
       return;
     }
     final actions = ref.read(taskActionsProvider);
@@ -1094,6 +1100,7 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
       () => actions.update(
         t,
         name: newTitle,
+        companyName: companyName,
         contactName: name,
         contactPhone: phone,
         address: address,
@@ -1139,6 +1146,8 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
             if (t.isIndividual) ...[
               const SizedBox(height: 12),
               _field('Person name', _name),
+              const SizedBox(height: 12),
+              _field('Company name', _company),
               const SizedBox(height: 12),
               _field(
                 'Mobile number',

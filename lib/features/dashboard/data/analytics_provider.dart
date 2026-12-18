@@ -93,6 +93,9 @@ class DashboardAnalytics {
 }
 
 /// Admin-only (uses global stats endpoints).
+/// Reads only the providers rendered by Dashboard / Analytics cards (`users`,
+/// `taskCounts`, `companies`) so the heavy global equipment list never blocks
+/// initial dashboard rendering.
 final dashboardAnalyticsProvider =
     FutureProvider.autoDispose<DashboardAnalytics>((ref) async {
   cacheFor(ref, listCacheDuration);
@@ -100,11 +103,12 @@ final dashboardAnalyticsProvider =
     ref.watch(dashboardUsersProvider.future),
     ref.watch(taskCountsProvider.future),
     ref.watch(companiesProvider.future),
-    ref.watch(equipmentsProvider(null).future),
   ]);
   final users = results[0] as List<User>?;
   final companies = results[2] as List<Company>;
-  final equipment = results[3] as List<Equipment>;
+  final equipment = ref.exists(equipmentsProvider(null))
+      ? (ref.read(equipmentsProvider(null)).valueOrNull ?? const <Equipment>[])
+      : const <Equipment>[];
 
   final amcs = {for (final h in AmcHealth.values) h: 0};
   final seenCompanyIds = <int>{};

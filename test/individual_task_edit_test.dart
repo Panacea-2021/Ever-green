@@ -50,11 +50,13 @@ class _RecordingTaskActions extends TaskActions {
 
   TaskItem? updatedTask;
   String? updatedName;
+  String? updatedCompanyName;
   String? updatedContactName;
   String? updatedContactPhone;
   String? updatedAddress;
   String? updatedDescription;
   int createIndividualCalls = 0;
+  String? createdCompanyName;
 
   @override
   Future<void> update(
@@ -66,6 +68,7 @@ class _RecordingTaskActions extends TaskActions {
     String? location,
     TaskPriority? priority,
     DateTime? dueDate,
+    String? companyName,
     String? contactName,
     String? contactPhone,
     String? address,
@@ -74,6 +77,7 @@ class _RecordingTaskActions extends TaskActions {
     updatedTask = t;
     updatedName = name;
     updatedDescription = description;
+    updatedCompanyName = companyName;
     updatedContactName = contactName;
     updatedContactPhone = contactPhone;
     updatedAddress = address;
@@ -85,12 +89,14 @@ class _RecordingTaskActions extends TaskActions {
     required String description,
     backend.IssueType? issueType,
     TaskPriority? priority,
+    String? companyName,
     required String contactName,
     required String contactPhone,
     required String address,
     List imageFiles = const [],
   }) async {
     createIndividualCalls++;
+    createdCompanyName = companyName;
   }
 }
 
@@ -107,6 +113,7 @@ TaskItem _individualTask({int id = 505}) {
       'call_type': 'breakdown',
       'priority': 'high',
       'approval': 'approved',
+      'company_name': 'Polar Foods Pvt Ltd',
       'contact_name': 'Ramesh Kumar',
       'contact_phone': '9876543210',
       'address': '12 MG Road, Hyderabad',
@@ -152,6 +159,7 @@ void main() {
     expect(find.text('Update Individual Task'), findsOneWidget);
     expect(find.text('Create Individual Task'), findsNothing);
     expect(find.text('Person Name *'), findsOneWidget);
+    expect(find.text('Company Name'), findsOneWidget);
     expect(find.text('Mobile Number *'), findsOneWidget);
     expect(find.text('Address *'), findsOneWidget);
     expect(find.text('Issue Type'), findsOneWidget);
@@ -159,6 +167,7 @@ void main() {
     expect(find.text('Task Title *'), findsOneWidget);
     expect(find.text('Description'), findsOneWidget);
     expect(find.text('Attach Images'), findsOneWidget);
+    expect(find.text('Polar Foods Pvt Ltd'), findsOneWidget);
     expect(find.text('Ramesh Kumar'), findsOneWidget);
     expect(find.text('9876543210'), findsOneWidget);
     expect(find.text('12 MG Road, Hyderabad'), findsOneWidget);
@@ -179,9 +188,82 @@ void main() {
     expect(recorder.createIndividualCalls, 0);
     expect(recorder.updatedTask?.id, task.id);
     expect(recorder.updatedName, 'Walk-in freezer Fan');
+    expect(recorder.updatedCompanyName, 'Polar Foods Pvt Ltd');
     expect(recorder.updatedContactName, 'Ramesh Kumar');
     expect(recorder.updatedContactPhone, '9876543210');
     expect(recorder.updatedAddress, '12 MG Road, Hyderabad');
+  });
+
+  testWidgets(
+      'CreateIndividualTaskScreen create mode sends Company Name and redirects to Task Board even without pop history',
+      (tester) async {
+    late _RecordingTaskActions recorder;
+    final router = GoRouter(
+      initialLocation: Routes.createIndividualTask,
+      routes: [
+        GoRoute(
+          path: Routes.createIndividualTask,
+          builder: (_, __) => const CreateIndividualTaskScreen(),
+        ),
+        GoRoute(
+          path: Routes.tasks,
+          builder: (_, __) => const Scaffold(body: Text('Task Board Landing')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.manager),
+          issueTypesProvider.overrideWith(
+            (ref) async => const [backend.IssueType(id: 2, name: 'Cooling')],
+          ),
+          taskActionsProvider.overrideWith((ref) {
+            recorder = _RecordingTaskActions(ref);
+            return recorder;
+          }),
+        ],
+        child: MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Enter person name'),
+      'Suresh Nair',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Enter company name'),
+      'Fresh Freeze Logistics',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Enter mobile number'),
+      '9876543210',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Enter address'),
+      '45 Industrial Estate',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Enter task title'),
+      'Chiller compressor issue',
+    );
+    await tester.pump();
+
+    final saveBtn = find.byKey(const ValueKey('individual-task-save-button'));
+    await tester.ensureVisible(saveBtn);
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(recorder.createIndividualCalls, 1);
+    expect(recorder.createdCompanyName, 'Fresh Freeze Logistics');
+    expect(find.text('Task Board Landing'), findsOneWidget);
   });
 
   for (final role in const [UserRole.superAdmin, UserRole.manager]) {

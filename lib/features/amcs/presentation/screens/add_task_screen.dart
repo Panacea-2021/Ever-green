@@ -535,11 +535,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           ref.invalidate(activeTaskForEquipmentProvider(raisedOn));
         }
         // Sidebar opens Create Task with go(), so pop often fails — leave.
-        context.go(Routes.tasks);
-      } else if (context.canPop()) {
-        context.pop(true);
+        if (GoRouter.maybeOf(context) != null) {
+          context.go(Routes.tasks);
+        } else {
+          await Navigator.of(context).maybePop(true);
+        }
+      } else if (GoRouter.maybeOf(context) != null) {
+        if (context.canPop()) {
+          context.pop(true);
+        } else {
+          context.go(Routes.tasks);
+        }
       } else {
-        context.go(Routes.tasks);
+        await Navigator.of(context).maybePop(true);
       }
     }
   }

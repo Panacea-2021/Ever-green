@@ -337,7 +337,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.createIndividualTask,
         name: 'createIndividualTask',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final e = state.extra;
           final extraMap = e is Map ? Map<String, dynamic>.from(e) : null;
           final queryTaskId = state.uri.queryParameters['taskId'];
@@ -346,14 +346,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final editTask = extraMap?['task'] is TaskItem
               ? extraMap!['task'] as TaskItem
               : null;
-          return CreateIndividualTaskScreen(
-            key: ValueKey(
-              'individual-task-${queryTaskId ?? editTask?.id ?? 'new'}',
+          return _routePage(
+            state,
+            CreateIndividualTaskScreen(
+              key: ValueKey(
+                'individual-task-${queryTaskId ?? editTask?.id ?? 'new'}',
+              ),
+              isEdit: isEdit,
+              editTask: editTask,
+              editTaskId: queryTaskId ?? editTask?.id,
+              initialData: extraMap,
             ),
-            isEdit: isEdit,
-            editTask: editTask,
-            editTaskId: queryTaskId ?? editTask?.id,
-            initialData: extraMap,
           );
         },
       ),

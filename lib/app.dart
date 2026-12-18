@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/auth/permissions.dart';
 import 'core/data/evergreen_repository.dart';
 import 'core/push/notification_permission.dart';
 import 'core/push/push_service.dart';
@@ -16,12 +17,14 @@ import 'core/widgets/root_tab_back_handling.dart';
 import 'shared/providers/auth_state_provider.dart';
 import 'shared/widgets/global_scroll_to_top.dart';
 import 'shared/widgets/notification_popup_host.dart';
+import 'features/auth/domain/models/user_model.dart';
 import 'features/settings/data/settings_preferences.dart';
 import 'features/announcements/data/announcement_provider.dart';
 import 'features/notifications/data/notifications_provider.dart';
 import 'features/notifications/data/web_notification_watcher.dart';
 import 'features/dashboard/data/analytics_provider.dart';
 import 'features/dashboard/data/analytics_history_provider.dart';
+import 'features/dashboard/data/dashboard_repository.dart';
 import 'l10n/app_localizations.dart';
 import 'web/widgets/web_module_frame.dart';
 import 'web/widgets/web_success_toast.dart';
@@ -351,9 +354,16 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
           ref.read(notificationsControllerProvider.future).ignore();
           ref.read(unreadNotificationsCountProvider.future).ignore();
         }
-        // Prime dashboard data for all roles.
-        ref.read(dashboardAnalyticsProvider.future).ignore();
-        ref.read(analyticsHistoryProvider.future).ignore();
+        // Prime only the dashboard data needed by the signed-in role.
+        final role = currentUser?.role ?? UserRole.client;
+        ref.read(taskCountsProvider.future).ignore();
+        if (Permissions.canViewOrgOverview(role)) {
+          ref.read(dashboardAnalyticsProvider.future).ignore();
+          ref.read(companiesProvider.future).ignore();
+          ref.read(analyticsHistoryProvider.future).ignore();
+        } else if (role == UserRole.seniorTechnician) {
+          ref.read(analyticsHistoryProvider.future).ignore();
+        }
       });
     }
     if (!isAuth) {

@@ -675,6 +675,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
               [
                 if (t.isIndividual) ...[
                   t.contactName,
+                  if (t.companyName.isNotEmpty) t.companyName,
                   t.address,
                 ] else ...[
                   t.equipment,
@@ -823,6 +824,8 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
     final infos = <(IconData, String)>[
       if (t.isIndividual) ...[
         (Icons.person_outline, t.contactName),
+        if (t.companyName.isNotEmpty)
+          (Icons.apartment_outlined, t.companyName),
         (Icons.place_outlined, t.address),
       ] else ...[
         (Icons.precision_manufacturing_outlined, t.equipment),
