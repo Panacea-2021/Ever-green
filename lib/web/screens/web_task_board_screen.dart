@@ -500,10 +500,10 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
         columns: const [
           WebColumn('Task', flex: 4),
           WebColumn('Company / Contact', flex: 4),
-          WebColumn('Status', flex: 3),
+          WebColumn('Status', flex: 4),
           WebColumn('Created', flex: 3),
           WebColumn('Updated', flex: 3),
-          WebColumn('Actions', flex: 6),
+          WebColumn('Actions', flex: 7),
         ],
         onRowTap: (i) => context.push('${Routes.taskDetails}/${tasks[i].id}'),
         rows: [
@@ -556,7 +556,10 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
               ),
               _CreatedCell(task: t),
               _UpdatedCell(task: t),
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   SizedBox(
                     width: 70,
@@ -566,8 +569,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                       onTap: () => _handler.serviceReport(t),
                     ),
                   ),
-                  if (canAcceptFromCard(t, user)) ...[
-                    const SizedBox(width: 8),
+                  if (canAcceptFromCard(t, user))
                     SizedBox(
                       width: 76,
                       child: _SmallButton(
@@ -576,9 +578,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                         onTap: () => _handler.run(t, TaskAction.accept),
                       ),
                     ),
-                  ],
-                  if (canAssignFromCard(t, role)) ...[
-                    const SizedBox(width: 8),
+                  if (canAssignFromCard(t, role))
                     SizedBox(
                       width: 80,
                       child: _SmallButton(
@@ -587,9 +587,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                         onTap: () => _assign(t, reassign: t.hasAssignee),
                       ),
                     ),
-                  ],
-                  if (!t.isDeleted && _showOverflowActions(t, role)) ...[
-                    const SizedBox(width: 6),
+                  if (!t.isDeleted && _showOverflowActions(t, role))
                     _TaskActionsMenu(
                       task: t,
                       user: user,
@@ -598,7 +596,6 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                       onAssign: () => _assign(t, reassign: t.hasAssignee),
                       onDeleted: () => ref.invalidate(tasksProvider),
                     ),
-                  ],
                 ],
               ),
             ],
@@ -1104,13 +1101,17 @@ class _TablePriorityPill extends StatelessWidget {
         children: [
           Icon(Icons.flag_rounded, size: 12, color: color),
           const SizedBox(width: 4),
-          Text(
-            priority.label,
-            style: TextStyle(
-              fontFamily: WebTokens.fontFamily,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: color,
+          Flexible(
+            child: Text(
+              priority.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: WebTokens.fontFamily,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
             ),
           ),
         ],

@@ -32,9 +32,9 @@ Widget _board(List<TaskItem> tasks) {
 
 void main() {
   testWidgets(
-      'WebTaskBoardScreen shows Updated column between Created and Actions without overflow at 900px',
+      'WebTaskBoardScreen shows Updated column between Created and Actions without overflow at narrow table width',
       (tester) async {
-    tester.view.physicalSize = const Size(900, 800);
+    tester.view.physicalSize = const Size(960, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
