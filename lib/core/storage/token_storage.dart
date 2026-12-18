@@ -23,6 +23,10 @@ class TokenStorage {
 
   final FlutterSecureStorage _storage;
   final _sessionExpired = StreamController<void>.broadcast();
+  String? _cachedAccessToken;
+  bool _hasCachedAccessToken = false;
+  List<String>? _cachedPermissions;
+  List<Map<String, dynamic>>? _cachedRoles;
 
   TokenStorage()
       : _storage = const FlutterSecureStorage(
@@ -35,10 +39,19 @@ class TokenStorage {
   /// Fires when the backend rejects the stored token (HTTP 401).
   Stream<void> get sessionExpired => _sessionExpired.stream;
 
-  Future<void> saveAccessToken(String token) =>
-      _storage.write(key: _accessTokenKey, value: token);
+  Future<void> saveAccessToken(String token) async {
+    _cachedAccessToken = token;
+    _hasCachedAccessToken = true;
+    await _storage.write(key: _accessTokenKey, value: token);
+  }
 
-  Future<String?> getAccessToken() => _storage.read(key: _accessTokenKey);
+  Future<String?> getAccessToken() async {
+    if (_hasCachedAccessToken) return _cachedAccessToken;
+    final token = await _storage.read(key: _accessTokenKey);
+    _cachedAccessToken = token;
+    _hasCachedAccessToken = true;
+    return token;
+  }
 
   Future<bool> hasValidTokens() async {
     final accessToken = await getAccessToken();
@@ -71,6 +84,10 @@ class TokenStorage {
 
   /// Clears the session but keeps the device id.
   Future<void> clearAll() async {
+    _cachedAccessToken = null;
+    _hasCachedAccessToken = false;
+    _cachedPermissions = null;
+    _cachedRoles = null;
     await Future.wait([
       _storage.delete(key: _accessTokenKey),
       _storage.delete(key: _sessionUserKey),
@@ -84,32 +101,40 @@ class TokenStorage {
   // ============================================
 
   /// Save user permissions from login response
-  Future<void> savePermissions(List<String> permissions) =>
-      _storage.write(key: _permissionsKey, value: jsonEncode(permissions));
+  Future<void> savePermissions(List<String> permissions) async {
+    _cachedPermissions = List<String>.from(permissions);
+    await _storage.write(key: _permissionsKey, value: jsonEncode(permissions));
+  }
 
   /// Get cached permissions
   Future<List<String>> getPermissions() async {
+    if (_cachedPermissions != null) return _cachedPermissions!;
     final raw = await _storage.read(key: _permissionsKey);
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List<dynamic>;
-      return list.map((p) => p.toString()).toList();
+      _cachedPermissions = list.map((p) => p.toString()).toList();
+      return _cachedPermissions!;
     } catch (_) {
       return [];
     }
   }
 
   /// Save user roles from login response
-  Future<void> saveRoles(List<dynamic> roles) =>
-      _storage.write(key: _rolesKey, value: jsonEncode(roles));
+  Future<void> saveRoles(List<dynamic> roles) async {
+    _cachedRoles = roles.whereType<Map<String, dynamic>>().toList();
+    await _storage.write(key: _rolesKey, value: jsonEncode(roles));
+  }
 
   /// Get cached roles
   Future<List<Map<String, dynamic>>> getRoles() async {
+    if (_cachedRoles != null) return _cachedRoles!;
     final raw = await _storage.read(key: _rolesKey);
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List<dynamic>;
-      return list.whereType<Map<String, dynamic>>().toList();
+      _cachedRoles = list.whereType<Map<String, dynamic>>().toList();
+      return _cachedRoles!;
     } catch (_) {
       return [];
     }

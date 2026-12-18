@@ -216,6 +216,7 @@ final pendingScreenshotsProvider =
 /// A ticket's timeline (`user/getTaskTimeline`), oldest step first.
 final taskTimelineProvider = FutureProvider.autoDispose
     .family<List<TaskEvent>, int>((ref, taskId) async {
+  cacheFor(ref, listCacheDuration);
   final repo = ref.watch(evergreenRepositoryProvider);
   final body = unwrap(
     await repo.api.post<dynamic>(

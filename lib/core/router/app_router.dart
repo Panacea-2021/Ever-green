@@ -105,6 +105,10 @@ String _gatePath(String path) {
   return _gateVia[root] ?? path;
 }
 
+Page<void> _routePage(GoRouterState state, Widget child) => kIsWeb
+    ? NoTransitionPage<void>(key: state.pageKey, child: child)
+    : MaterialPage<void>(key: state.pageKey, child: child);
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   if (kIsWeb) {
     GoRouter.optionURLReflectsImperativeAPIs = true;
@@ -303,27 +307,32 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.notifications,
         name: 'notifications',
-        builder: (context, state) => const NotificationsScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const NotificationsScreen()),
       ),
       GoRoute(
         path: Routes.selectAmc,
         name: 'selectAmc',
-        builder: (context, state) => const SelectAmcScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const SelectAmcScreen()),
       ),
       GoRoute(
         path: Routes.announcements,
         name: 'announcements',
-        builder: (context, state) => const AnnouncementsScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const AnnouncementsScreen()),
       ),
       GoRoute(
         path: Routes.scanner,
         name: 'scanner',
-        builder: (context, state) => const ScannerScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const ScannerScreen()),
       ),
       GoRoute(
         path: Routes.assignTasks,
         name: 'assignTasks',
-        builder: (context, state) => const AssignTasksScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const AssignTasksScreen()),
       ),
       GoRoute(
         path: Routes.createIndividualTask,
@@ -394,31 +403,36 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.usersList,
         name: 'usersList',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final extra = state.extra;
           final tab = extra is Map ? extra['tab'] as int? : null;
-          return UsersListScreen(initialTab: tab ?? -1);
+          return _routePage(state, UsersListScreen(initialTab: tab ?? -1));
         },
       ),
       GoRoute(
         path: Routes.addUser,
         name: 'addUser',
-        builder: (context, state) => const AddUserScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const AddUserScreen()),
       ),
       GoRoute(
         path: Routes.techniciansList,
         name: 'techniciansList',
-        builder: (context, state) => const TechniciansListScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const TechniciansListScreen()),
       ),
       GoRoute(
         path: Routes.technicianTasks,
         name: 'technicianTasks',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final extra = state.extra;
           final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
-          return TechnicianTasksScreen(
-            technicianId: extraMap?['technicianId'],
-            technicianName: extraMap?['technicianName'],
+          return _routePage(
+            state,
+            TechnicianTasksScreen(
+              technicianId: extraMap?['technicianId'],
+              technicianName: extraMap?['technicianName'],
+            ),
           );
         },
       ),
@@ -426,76 +440,92 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.myTasks,
         name: 'myTasks',
-        builder: (context, state) => kIsWeb
-            ? const WebTaskBoardScreen(scope: TaskBoardScope.assignedToMe)
-            : const TaskBoardScreen(scope: TaskBoardScope.assignedToMe),
+        pageBuilder: (context, state) => _routePage(
+          state,
+          kIsWeb
+              ? const WebTaskBoardScreen(scope: TaskBoardScope.assignedToMe)
+              : const TaskBoardScreen(scope: TaskBoardScope.assignedToMe),
+        ),
       ),
       GoRoute(
         path: Routes.myServiceTasks,
         name: 'myServiceTasks',
-        builder: (context, state) => kIsWeb
-            ? const WebTaskBoardScreen(scope: TaskBoardScope.raisedByMe)
-            : const TaskBoardScreen(scope: TaskBoardScope.raisedByMe),
+        pageBuilder: (context, state) => _routePage(
+          state,
+          kIsWeb
+              ? const WebTaskBoardScreen(scope: TaskBoardScope.raisedByMe)
+              : const TaskBoardScreen(scope: TaskBoardScope.raisedByMe),
+        ),
       ),
       GoRoute(
         path: Routes.verifiedEquipments,
         name: 'verifiedEquipments',
-        builder: (context, state) => const VerifiedEquipmentsScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const VerifiedEquipmentsScreen()),
       ),
       GoRoute(
         path: Routes.equipmentList,
         name: 'equipmentList',
-        builder: (context, state) => const EquipmentListScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const EquipmentListScreen()),
       ),
       GoRoute(
         path: Routes.auditLog,
         name: 'auditLog',
-        builder: (context, state) => const AuditLogScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const AuditLogScreen()),
       ),
       GoRoute(
         path: Routes.amcRenewals,
         name: 'amcRenewals',
-        builder: (context, state) => const AmcRenewalsScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const AmcRenewalsScreen()),
       ),
       GoRoute(
         path: Routes.pmSchedule,
         name: 'pmSchedule',
-        builder: (context, state) => const PmScheduleScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const PmScheduleScreen()),
       ),
       GoRoute(
         path: Routes.analytics,
         name: 'analytics',
-        builder: (context, state) => const AnalyticsScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const AnalyticsScreen()),
       ),
       GoRoute(
         path: Routes.reports,
         name: 'reports',
-        builder: (context, state) => const ReportsScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const ReportsScreen()),
       ),
       GoRoute(
         path: Routes.enquiries,
         name: 'enquiries',
-        builder: (context, state) => const WebEnquiriesScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const WebEnquiriesScreen()),
       ),
       GoRoute(
         path: Routes.admin,
         name: 'admin',
-        builder: (context, state) => const AdminScreen(),
+        pageBuilder: (context, state) => _routePage(state, const AdminScreen()),
       ),
       GoRoute(
         path: Routes.editProfile,
         name: 'editProfile',
-        builder: (context, state) => const EditProfileScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const EditProfileScreen()),
       ),
       GoRoute(
         path: Routes.changePassword,
         name: 'changePassword',
-        builder: (context, state) => const ChangePasswordScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const ChangePasswordScreen()),
       ),
       GoRoute(
         path: Routes.taskBoard,
         name: 'taskBoard',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           TaskStatus? status;
           String? titleOverride;
           TaskBoardScope? scope;
@@ -507,30 +537,36 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             titleOverride = extra['title']?.toString();
             scope = extra['scope'] is TaskBoardScope ? extra['scope'] as TaskBoardScope : null;
           }
-          return kIsWeb
-              ? WebTaskBoardScreen(initialStatus: status, titleOverride: titleOverride, scope: scope)
-              : TaskBoardScreen(
-                  isRootTab: false,
-                  initialStatus: status,
-                  titleOverride: titleOverride,
-                  scope: scope,
-                );
+          return _routePage(
+            state,
+            kIsWeb
+                ? WebTaskBoardScreen(initialStatus: status, titleOverride: titleOverride, scope: scope)
+                : TaskBoardScreen(
+                    isRootTab: false,
+                    initialStatus: status,
+                    titleOverride: titleOverride,
+                    scope: scope,
+                  ),
+          );
         },
       ),
       GoRoute(
         path: Routes.ticketQueue,
         name: 'ticketQueue',
-        builder: (context, state) => const UnassignedQueueScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const UnassignedQueueScreen()),
       ),
       GoRoute(
         path: Routes.technicianPerformance,
         name: 'technicianPerformance',
-        builder: (context, state) => const TechnicianPerformanceScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const TechnicianPerformanceScreen()),
       ),
       GoRoute(
         path: Routes.globalSearch,
         name: 'globalSearch',
-        builder: (context, state) => const GlobalSearchScreen(),
+        pageBuilder: (context, state) =>
+            _routePage(state, const GlobalSearchScreen()),
       ),
       GoRoute(
         path: Routes.unauthorized,
@@ -540,68 +576,77 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '${Routes.companyDetails}/:companyId',
         name: 'companyDetails',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final companyId = state.pathParameters['companyId'] ?? '';
           final extra = state.extra;
           final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
-          if (kIsWeb) {
-            return WebCompanyDetailsScreen(
-              companyId: companyId,
-              companyName: extraMap?['companyName'],
-              location: extraMap?['location'],
-            );
-          }
-          return CompanyDetailsScreen(
-            companyId: companyId,
-            companyName: extraMap?['companyName'],
-            location: extraMap?['location'],
-            imageUrl: extraMap?['imageUrl'],
-          );
+          final screen = kIsWeb
+              ? WebCompanyDetailsScreen(
+                  companyId: companyId,
+                  companyName: extraMap?['companyName'],
+                  location: extraMap?['location'],
+                )
+              : CompanyDetailsScreen(
+                  companyId: companyId,
+                  companyName: extraMap?['companyName'],
+                  location: extraMap?['location'],
+                  imageUrl: extraMap?['imageUrl'],
+                );
+          return _routePage(state, screen);
         },
       ),
       GoRoute(
         path: '${Routes.companyTasks}/:companyId',
         name: 'companyTasks',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final companyId = state.pathParameters['companyId'] ?? '';
           final extra = state.extra;
           final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
-          return CompanyTasksScreen(
-            companyId: companyId,
-            companyName: extraMap?['companyName'],
+          return _routePage(
+            state,
+            CompanyTasksScreen(
+              companyId: companyId,
+              companyName: extraMap?['companyName'],
+            ),
           );
         },
       ),
       GoRoute(
         path: '${Routes.companyEquipments}/:companyId',
         name: 'companyEquipments',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final companyId = state.pathParameters['companyId'] ?? '';
           final extra = state.extra;
           final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
-          return CompanyEquipmentsScreen(
-            companyId: companyId,
-            companyName: extraMap?['companyName'],
+          return _routePage(
+            state,
+            CompanyEquipmentsScreen(
+              companyId: companyId,
+              companyName: extraMap?['companyName'],
+            ),
           );
         },
       ),
       GoRoute(
         path: '${Routes.equipmentDetails}/:equipmentId',
         name: 'equipmentDetails',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final equipmentId = state.pathParameters['equipmentId'] ?? '';
           final extra = state.extra;
           final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
-          return EquipmentDetailsScreen(
-            equipmentId: equipmentId,
-            equipmentName: extraMap?['equipmentName'],
-            location: extraMap?['location'],
-            imageUrl: extraMap?['imageUrl'],
-            make: extraMap?['make'],
-            model: extraMap?['model'],
-            serialNumber: extraMap?['serialNumber'],
-            companyId: extraMap?['companyId'] as String?,
-            companyName: extraMap?['companyName'] as String?,
+          return _routePage(
+            state,
+            EquipmentDetailsScreen(
+              equipmentId: equipmentId,
+              equipmentName: extraMap?['equipmentName'],
+              location: extraMap?['location'],
+              imageUrl: extraMap?['imageUrl'],
+              make: extraMap?['make'],
+              model: extraMap?['model'],
+              serialNumber: extraMap?['serialNumber'],
+              companyId: extraMap?['companyId'] as String?,
+              companyName: extraMap?['companyName'] as String?,
+            ),
           );
         },
       ),
@@ -659,25 +704,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '${Routes.taskDetails}/:taskId',
         name: 'taskDetails',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final taskId = state.pathParameters['taskId'] ?? '';
           final extra = state.extra;
           final extraMap = extra is Map ? Map<String, dynamic>.from(extra) : null;
-          return TaskDetailsScreen(
-            taskId: taskId,
-            taskTitle: extraMap?['taskTitle'],
-            location: extraMap?['location'],
-            status: extraMap?['status'],
-            imageUrl: extraMap?['imageUrl'],
-            companyName: extraMap?['companyName'],
-            clientName: extraMap?['clientName'],
-            mobile: extraMap?['mobile'],
-            technician: extraMap?['technician'],
-            technicianMobile: extraMap?['technicianMobile'],
-            createdOn: extraMap?['createdOn'],
-            serialNumber: extraMap?['serialNumber'],
-            description: extraMap?['description'],
-            lastUpdatedOn: extraMap?['lastUpdatedOn'],
+          return _routePage(
+            state,
+            TaskDetailsScreen(
+              taskId: taskId,
+              taskTitle: extraMap?['taskTitle'],
+              location: extraMap?['location'],
+              status: extraMap?['status'],
+              imageUrl: extraMap?['imageUrl'],
+              companyName: extraMap?['companyName'],
+              clientName: extraMap?['clientName'],
+              mobile: extraMap?['mobile'],
+              technician: extraMap?['technician'],
+              technicianMobile: extraMap?['technicianMobile'],
+              createdOn: extraMap?['createdOn'],
+              serialNumber: extraMap?['serialNumber'],
+              description: extraMap?['description'],
+              lastUpdatedOn: extraMap?['lastUpdatedOn'],
+            ),
           );
         },
       ),

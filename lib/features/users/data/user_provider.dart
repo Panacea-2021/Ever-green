@@ -42,6 +42,7 @@ List<UserRole> creatableUserRolesFor(
 /// Users visible to the signed-in admin (backend-scoped for client admins).
 /// Empty for roles the backend refuses.
 final usersListProvider = FutureProvider.autoDispose<List<User>>((ref) {
+  cacheFor(ref, listCacheDuration);
   final role = ref.watch(currentUserRoleProvider);
   if (!_canQueryUsers(role)) {
     return Future.value(const <User>[]);
