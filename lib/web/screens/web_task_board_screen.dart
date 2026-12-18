@@ -342,7 +342,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
   Widget _searchAndDateRow() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final stacked = constraints.maxWidth < 720;
+        final stacked = constraints.maxWidth < 780;
         final search = _searchField();
         final dates = _dateRangeField();
         if (stacked) {
@@ -351,16 +351,23 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
             children: [
               search,
               const SizedBox(height: 12),
-              dates,
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: dates,
+                ),
+              ),
             ],
           );
         }
+        // Search fills the row; date stays a compact control (not half-width).
         return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(child: search),
             const SizedBox(width: 12),
-            Expanded(child: dates),
+            SizedBox(width: 300, child: dates),
           ],
         );
       },
@@ -389,57 +396,67 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
 
   Widget _dateRangeField() {
     final range = _dateRange;
-    final label = range == null
-        ? 'Start date  –  End date'
-        : '${_formatBoardDate(range.start)}  –  ${_formatBoardDate(range.end)}';
+    final active = range != null;
+    final label = active
+        ? '${_formatBoardDate(range.start)} – ${_formatBoardDate(range.end)}'
+        : 'Custom date range';
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(12),
-      elevation: 0,
-      shadowColor: Colors.transparent,
+      color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: _pickDateRange,
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 48,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: active ? const Color(0xFFF3F8F4) : Colors.white,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: WebTokens.line),
+            border: Border.all(
+              color: active ? _green.withValues(alpha: 0.45) : WebTokens.line,
+              width: active ? 1.4 : 1,
+            ),
             boxShadow: WebTokens.softShadow,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
           child: Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.calendar_month_rounded,
-                color: WebTokens.faint,
+                color: active ? _green : WebTokens.faint,
                 size: 20,
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   label,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight:
-                        range == null ? FontWeight.w400 : FontWeight.w500,
-                    color: range == null ? WebTokens.faint : WebTokens.ink,
+                    fontFamily: 'Montserrat',
+                    fontSize: 13.5,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    color: active ? WebTokens.ink : WebTokens.faint,
                   ),
                 ),
               ),
-              if (range != null)
-                IconButton(
-                  tooltip: 'Clear dates',
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: WebTokens.faint,
-                    size: 18,
+              if (active)
+                Tooltip(
+                  message: 'Clear dates',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => setState(() {
+                      _dateRange = null;
+                      _page = 1;
+                    }),
+                    child: const Padding(
+                      padding: EdgeInsets.all(6),
+                      child: Icon(
+                        Icons.close_rounded,
+                        color: WebTokens.faint,
+                        size: 18,
+                      ),
+                    ),
                   ),
-                  onPressed: () => setState(() {
-                    _dateRange = null;
-                    _page = 1;
-                  }),
                 )
               else
                 const Icon(

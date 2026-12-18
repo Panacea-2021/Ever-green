@@ -108,7 +108,8 @@ class WebNotificationWatcher {
         _primed = true;
         if (catchUpMuted) {
           await _deliverMutedCatchup(items);
-        } else {
+        } else if (await _popupAllowed()) {
+          // Keep muted_at while push is off so re-enable can replay the window.
           await clearPushMutedAt(_ref.read(currentUserProvider));
         }
         return;
@@ -140,16 +141,15 @@ class WebNotificationWatcher {
   }
 
   Future<void> _deliverMutedCatchup(List<NotificationEntry> items) async {
-    if (!await _popupAllowed()) {
-      await clearPushMutedAt(_ref.read(currentUserProvider));
-      return;
-    }
+    // Do not clear muted_at until popups are allowed — otherwise a refresh
+    // while push is still off (or permission pending) would wipe catch-up.
+    if (!await _popupAllowed()) return;
     final user = _ref.read(currentUserProvider);
     final mutedAtMs = await readPushMutedAtMs(user);
-    await clearPushMutedAt(user);
 
     // No mute window recorded → nothing to catch up (e.g. first-time enable).
     if (mutedAtMs == null) return;
+    await clearPushMutedAt(user);
     final catchup = items.where((e) {
       final n = e.notification;
       if (n.isRead) return false;

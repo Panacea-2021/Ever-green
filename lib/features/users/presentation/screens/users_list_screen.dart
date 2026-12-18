@@ -1713,9 +1713,67 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     return id;
   }
 
+  /// Open tickets currently owned by [user] from the cached task list.
+  List<TechnicianActiveTask> _localActiveTasksFor(AppUser user) {
+    final id = user.backendId;
+    if (id <= 0) return const [];
+    final tasks = ref.read(repo.tasksProvider).valueOrNull ?? const [];
+    return [
+      for (final t in tasks)
+        if (t.deletedAt == null &&
+            t.status != backend.TaskStatus.closed &&
+            t.status != backend.TaskStatus.completed &&
+            (t.technician?.id == id || t.acceptedBy?.id == id))
+          TechnicianActiveTask(
+            taskId: t.id,
+            ticketNo: t.ticketNo,
+            name: t.name,
+            status: t.status.name,
+          ),
+    ];
+  }
+
+  Future<void> _deactivateWithReassign(
+    AppUser user,
+    List<TechnicianActiveTask> activeTasks,
+  ) async {
+    setState(() => _busyId = null);
+    final reassignTo = await _askReassignBeforeDeactivate(user, activeTasks);
+    if (reassignTo == null || !mounted) return;
+    setState(() => _busyId = user.id);
+    final retry = await ref.read(usersRepositoryProvider).setUserActive(
+          user.backendId,
+          isActive: false,
+          reassignTo: reassignTo,
+        );
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    retry.fold(
+      (f) => _snack(f.displayMessage, error: true),
+      (message) {
+        _snack(message);
+        ref.invalidate(usersListProvider);
+        ref.invalidate(repo.techniciansProvider);
+        ref.invalidate(repo.tasksProvider);
+      },
+    );
+  }
+
   Future<void> _toggleActive(AppUser user) async {
     setState(() => _busyId = user.id);
     final makingInactive = user.isActive;
+
+    // Show reassign UI before hitting the API when we already know this
+    // service engineer owns open tickets (avoids silent deactivate if the
+    // backend conflict payload is missing).
+    if (makingInactive && user.role.isTechnicianLevel) {
+      final localActive = _localActiveTasksFor(user);
+      if (localActive.isNotEmpty) {
+        await _deactivateWithReassign(user, localActive);
+        return;
+      }
+    }
+
     final result = await ref.read(usersRepositoryProvider).setUserActive(
           user.backendId,
           isActive: !user.isActive,
@@ -1727,29 +1785,9 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         result.isLeft()) {
       final failure = result.fold((l) => l, (_) => null);
       if (failure != null && UsersRepository.isActiveTasksConflict(failure)) {
-        final activeTasks = UsersRepository.activeTasksFromFailure(failure);
-        setState(() => _busyId = null);
-        final reassignTo = await _askReassignBeforeDeactivate(
+        await _deactivateWithReassign(
           user,
-          activeTasks,
-        );
-        if (reassignTo == null || !mounted) return;
-        setState(() => _busyId = user.id);
-        final retry = await ref.read(usersRepositoryProvider).setUserActive(
-              user.backendId,
-              isActive: false,
-              reassignTo: reassignTo,
-            );
-        if (!mounted) return;
-        setState(() => _busyId = null);
-        retry.fold(
-          (f) => _snack(f.displayMessage, error: true),
-          (message) {
-            _snack(message);
-            ref.invalidate(usersListProvider);
-            ref.invalidate(repo.techniciansProvider);
-            ref.invalidate(repo.tasksProvider);
-          },
+          UsersRepository.activeTasksFromFailure(failure),
         );
         return;
       }
