@@ -80,9 +80,12 @@ class ErrorHandler {
     Map<String, dynamic>? errors;
 
     if (data is Map<String, dynamic>) {
-      message = data['message']?.toString() ??
-          data['error']?.toString() ??
-          'Server error';
+      final rawMsg = (data['message'] ?? data['msg'] ?? data['error'])
+          ?.toString()
+          .trim();
+      if (rawMsg != null && rawMsg.isNotEmpty) {
+        message = rawMsg;
+      }
       final rawErrors = data['errors'];
       errors = rawErrors is Map<String, dynamic> ? rawErrors : null;
     }
@@ -110,7 +113,7 @@ class ErrorHandler {
 
       case 404:
         return Failure.server(
-          message: 'Resource not found',
+          message: message == 'Server error' ? 'Resource not found' : message,
           statusCode: statusCode,
         );
 

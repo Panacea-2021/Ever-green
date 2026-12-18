@@ -42,6 +42,7 @@ class _WebLoginPopupState extends ConsumerState<WebLoginPopup> {
 
   final _resetFormKey = GlobalKey<FormState>();
   final _resetMobileController = TextEditingController();
+  String? _loginError;
   bool _showReset = false;
   bool _resetLoading = false;
   String? _resetMessage;
@@ -66,6 +67,7 @@ class _WebLoginPopupState extends ConsumerState<WebLoginPopup> {
   void _toggleReset(bool showReset) {
     setState(() {
       _showReset = showReset;
+      _loginError = null;
       _resetMessage = null;
       _resetFailed = false;
       if (showReset && _resetMobileController.text.isEmpty) {
@@ -114,7 +116,14 @@ class _WebLoginPopupState extends ConsumerState<WebLoginPopup> {
     } catch (_) {}
   }
 
+  void _clearLoginError() {
+    if (_loginError != null) {
+      setState(() => _loginError = null);
+    }
+  }
+
   Future<void> _handleLogin() async {
+    _clearLoginError();
     if (!_formKey.currentState!.validate()) return;
 
     final phone = _mobileController.text.trim();
@@ -135,13 +144,8 @@ class _WebLoginPopupState extends ConsumerState<WebLoginPopup> {
         final router = GoRouter.of(context);
         Navigator.of(context, rootNavigator: true).pop();
         router.go(Routes.webDashboard);
-      } else if (next.errorMessage != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(next.errorMessage!),
-            backgroundColor: AppColors.error,
-          ),
-        );
+      } else if (!next.isLoading && next.errorMessage != null) {
+        setState(() => _loginError = next.errorMessage);
       }
     });
 
@@ -229,49 +233,76 @@ class _WebLoginPopupState extends ConsumerState<WebLoginPopup> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(40, 32, 32, 32),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Image.asset(
-                    WebLoginPopupStyles.logoImage,
-                    height: 40,
-                    filterQuality: FilterQuality.high,
-                  ),
-                  const SizedBox(width: 12),
-                  const Text('Evergreen', style: WebLoginPopupStyles.brandName),
-                ],
-              ),
-              const Spacer(),
-              const Text.rich(
-                TextSpan(
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    TextSpan(text: 'Reliable\nAppliance Care\nfor a\n'),
-                    TextSpan(
-                      text: 'Better Home',
-                      style: TextStyle(color: WebLoginPopupStyles.accentGreen),
+                    Row(
+                      children: [
+                        Image.asset(
+                          WebLoginPopupStyles.logoImage,
+                          height: 40,
+                          filterQuality: FilterQuality.high,
+                        ),
+                        const SizedBox(width: 12),
+                        const Text(
+                          'Evergreen',
+                          style: WebLoginPopupStyles.brandName,
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 16),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: 'Reliable\nAppliance Care\nfor a\n',
+                              ),
+                              TextSpan(
+                                text: 'Better Home',
+                                style: TextStyle(
+                                  color: WebLoginPopupStyles.accentGreen,
+                                ),
+                              ),
+                            ],
+                          ),
+                          style: WebLoginPopupStyles.headline,
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Expert repairs. Trusted service.\nA greener tomorrow.',
+                          style: WebLoginPopupStyles.tagline,
+                        ),
+                        const SizedBox(height: 28),
+                        _buildFeature(
+                          Icons.build_rounded,
+                          'Fast & Reliable\nService',
+                        ),
+                        const SizedBox(height: 16),
+                        _buildFeature(
+                          Icons.verified_user_rounded,
+                          'Certified\nTechnicians',
+                        ),
+                        const SizedBox(height: 16),
+                        _buildFeature(
+                          Icons.eco_rounded,
+                          'Eco-Friendly\nSolutions',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                   ],
                 ),
-                style: WebLoginPopupStyles.headline,
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Expert repairs. Trusted service.\nA greener tomorrow.',
-                style: WebLoginPopupStyles.tagline,
-              ),
-              const SizedBox(height: 28),
-              _buildFeature(Icons.build_rounded, 'Fast & Reliable\nService'),
-              const SizedBox(height: 16),
-              _buildFeature(
-                Icons.verified_user_rounded,
-                'Certified\nTechnicians',
-              ),
-              const SizedBox(height: 16),
-              _buildFeature(Icons.eco_rounded, 'Eco-Friendly\nSolutions'),
-              const Spacer(),
-            ],
+            ),
           ),
         ),
       ],
@@ -449,6 +480,7 @@ class _WebLoginPopupState extends ConsumerState<WebLoginPopup> {
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.next,
                 validator: Validators.phone,
+                onChanged: (_) => _clearLoginError(),
                 inputFormatters: [
                   FilteringTextInputFormatter.digitsOnly,
                   LengthLimitingTextInputFormatter(10),
@@ -468,6 +500,7 @@ class _WebLoginPopupState extends ConsumerState<WebLoginPopup> {
                 obscureText: _obscurePassword,
                 textInputAction: TextInputAction.done,
                 validator: Validators.loginPassword,
+                onChanged: (_) => _clearLoginError(),
                 onFieldSubmitted: (_) => _handleLogin(),
                 cursorColor: WebLoginPopupStyles.green,
                 style: WebLoginPopupStyles.fieldText,
@@ -501,7 +534,41 @@ class _WebLoginPopupState extends ConsumerState<WebLoginPopup> {
                   ),
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
+              if (_loginError != null) ...[
+                Container(
+                  key: const ValueKey('web-login-error-banner'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.08),
+                    borderRadius:
+                        BorderRadius.circular(WebLoginPopupStyles.fieldRadius),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        color: AppColors.error,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _loginError!,
+                          style: WebLoginPopupStyles.message
+                              .copyWith(color: AppColors.error),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ] else
+                const SizedBox(height: 8),
               SizedBox(
                 height: WebLoginPopupStyles.buttonHeight,
                 child: ElevatedButton(

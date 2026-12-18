@@ -51,8 +51,16 @@ class AuthRepositoryImpl implements AuthRepository {
         final token = body['access_token']?.toString();
         final data = body['data'];
         if (token == null || token.isEmpty || data is! Map<String, dynamic>) {
-          return const Left(
-            AuthenticationFailure(message: 'Unexpected sign-in response'),
+          final backendMsg =
+              (body['message'] ?? body['msg'] ?? body['error'])
+                  ?.toString()
+                  .trim();
+          return Left(
+            AuthenticationFailure(
+              message: (backendMsg != null && backendMsg.isNotEmpty)
+                  ? backendMsg
+                  : 'Invalid mobile number or password',
+            ),
           );
         }
         final user = User.fromBackend(data);
