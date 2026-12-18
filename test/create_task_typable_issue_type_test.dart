@@ -223,6 +223,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(result().issueType, isNull);
-    expect(find.text('Please choose an issue type'), findsOneWidget);
+    expect(find.text('Please enter issue'), findsOneWidget);
   });
 }
