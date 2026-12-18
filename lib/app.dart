@@ -112,6 +112,8 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     if (!ref.read(pushNotificationsEnabledProvider)) return;
     void openTarget() {
       if (payload.taskId != null) {
+        // Drop the stale tasks cache so Task Details can load a just-updated ticket.
+        ref.invalidate(tasksProvider);
         _router?.push('${Routes.taskDetails}/${payload.taskId}');
       } else {
         _router?.push(Routes.notifications);
@@ -195,6 +197,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     final body = n.description.trim();
     void openTarget() {
       if (n.taskId != null) {
+        ref.invalidate(tasksProvider);
         _router?.push('${Routes.taskDetails}/${n.taskId}');
       } else {
         _router?.push(Routes.notifications);
@@ -356,6 +359,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     final path = router.routerDelegate.currentConfiguration.uri.path;
     if (_entryPaths.contains(path)) return;
     _pendingTaskId = null;
+    ref.invalidate(tasksProvider);
     router.push('${Routes.taskDetails}/$id');
   }
 

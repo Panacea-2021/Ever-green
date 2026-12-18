@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/data/evergreen_repository.dart' show mediaUrl;
+import '../../../../core/data/evergreen_repository.dart'
+    show mediaUrl, tasksProvider;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -74,19 +75,81 @@ class TaskDetailsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(taskItemsProvider);
-    final tasks = async.value ?? const <TaskItem>[];
-    final match = tasks.where((t) => t.id == taskId).toList();
+    final async = ref.watch(taskByIdProvider(taskId));
+    final loaded = async.valueOrNull;
 
-    // Use passed values or fallback to provider data
-    final task = match.isNotEmpty ? match.first : null;
-
-    if (task == null && async.isLoading) {
+    if (loaded == null && async.isLoading) {
       return const Scaffold(
         backgroundColor: Colors.white,
         body: Center(child: CircularProgressIndicator(color: _green)),
       );
     }
+
+    if (loaded == null && async.hasError) {
+      return Scaffold(
+        backgroundColor: Colors.white,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 48, color: Colors.grey),
+                const SizedBox(height: 12),
+                const Text(
+                  'Could not load this task.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontFamily: 'Montserrat', fontSize: 16),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () {
+                    ref.invalidate(tasksProvider);
+                    ref.invalidate(taskByIdProvider(taskId));
+                  },
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (loaded == null) {
+      return Scaffold(
+        backgroundColor: Colors.white,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.search_off, size: 48, color: Colors.grey),
+                const SizedBox(height: 12),
+                Text(
+                  'Task #$taskId was not found or you do not have access.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontFamily: 'Montserrat', fontSize: 16),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () {
+                    ref.invalidate(tasksProvider);
+                    ref.invalidate(taskByIdProvider(taskId));
+                  },
+                  child: const Text('Refresh'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Non-null after the guards above. Kept nullable-shaped (`TaskItem?`) so
+    // the rest of this screen's existing null-aware expressions stay valid.
+    final TaskItem? task = loaded;
 
     final equipment = task?.source?.equipment;
     final serial = equipment == null

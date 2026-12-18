@@ -24,6 +24,52 @@ final taskItemsProvider =
       .whenData((tasks) => tasks.map(TaskItem.fromService).toList());
 });
 
+/// Match a ticket by backend `tasks.id` (route `/task-details/:taskId`).
+TaskItem? findTaskItemById(Iterable<TaskItem> tasks, String taskId) {
+  final id = taskId.trim();
+  if (id.isEmpty) return null;
+  for (final t in tasks) {
+    if (t.id == id || '${t.taskId}' == id) return t;
+  }
+  return null;
+}
+
+/// Resolves one ticket for Task Details / notification deep-links.
+///
+/// Prefers [taskItemsProvider] (including test overrides), then the shared
+/// [tasksProvider] cache; on a miss (common right after a push creates or
+/// updates a ticket while the 5-minute list cache is stale) fetches a fresh
+/// `getAllTasks` so the page is not left empty.
+final taskByIdProvider =
+    FutureProvider.autoDispose.family<TaskItem?, String>((ref, taskId) async {
+  final id = taskId.trim();
+  if (id.isEmpty) return null;
+
+  final fromItems = findTaskItemById(
+    ref.watch(taskItemsProvider).valueOrNull ?? const [],
+    id,
+  );
+  if (fromItems != null) return fromItems;
+
+  TaskItem? lookup(List<ServiceTask> rows) =>
+      findTaskItemById(rows.map(TaskItem.fromService), id);
+
+  try {
+    final cached = await ref.watch(tasksProvider.future);
+    final hit = lookup(cached);
+    if (hit != null) return hit;
+  } catch (_) {
+    // Fall through to a direct fetch when the shared list failed.
+  }
+
+  try {
+    // Miss against the keep-alive cache (new ticket from a push, etc.).
+    return lookup(await ref.read(evergreenRepositoryProvider).getTasks());
+  } catch (_) {
+    return null;
+  }
+});
+
 /// Scopes [all] tasks to match the exact task list shown on the signed-in
 /// role's primary Tasks / My Tasks / My Service Tasks board.
 List<TaskItem> scopeTasksForRoleBoard(
