@@ -63,6 +63,15 @@ class _RecordingAmcRepository implements AmcRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+Future<void> _selectBranch(WidgetTester tester, String branch) async {
+  final picker = find.byKey(const Key('companyBranchDropdown'));
+  await tester.ensureVisible(picker);
+  await tester.tap(picker);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(branch).last);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _pumpWebCreate(
   WidgetTester tester, {
   required UserRole role,
@@ -137,13 +146,13 @@ void main() {
       // 2. Fill mandatory Company fields, pick AMC Category -> requires Start/End Dates.
       // Partially/invalidly filling Company Manager triggers manager validation.
       await tester.enterText(fields.at(0), 'Frostline Foods');
-      await tester.enterText(fields.at(1), 'Hyderabad');
-      await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
-      await tester.enterText(fields.at(4), 'Plot 14, Madhapur');
-      await tester.enterText(fields.at(5), 'Priya');
-      await tester.enterText(fields.at(6), '12345');
-      await tester.enterText(fields.at(7), 'not-an-email');
-      await tester.enterText(fields.at(8), '123');
+      await _selectBranch(tester, 'Hyderabad');
+      await tester.enterText(fields.at(2), '29ABCDE1234F1Z5');
+      await tester.enterText(fields.at(3), 'Plot 14, Madhapur');
+      await tester.enterText(fields.at(4), 'Priya');
+      await tester.enterText(fields.at(5), '12345');
+      await tester.enterText(fields.at(6), 'not-an-email');
+      await tester.enterText(fields.at(7), '123');
       await tester.pump();
 
       final catField = find.text('AMC Category (NC AMC / C AMC)');
@@ -163,25 +172,25 @@ void main() {
 
       // 10-digit numbers not starting with 6-9 (e.g. 1000000000) or all
       // identical digits (e.g. 9999999999) are also rejected.
-      await tester.enterText(fields.at(6), '1000000000');
-      await tester.enterText(fields.at(7), 'priya@frostline.com');
-      await tester.enterText(fields.at(8), 'Strong123');
+      await tester.enterText(fields.at(5), '1000000000');
+      await tester.enterText(fields.at(6), 'priya@frostline.com');
+      await tester.enterText(fields.at(7), 'Strong123');
       await tapCreate();
       expect(repo.createCalls, 0);
       expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
 
-      await tester.enterText(fields.at(6), '9999999999');
+      await tester.enterText(fields.at(5), '9999999999');
       await tapCreate();
       expect(repo.createCalls, 0);
       expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
 
-      await tester.enterText(fields.at(6), '9000000000');
+      await tester.enterText(fields.at(5), '9000000000');
       await tapCreate();
       expect(repo.createCalls, 0);
       expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
 
       // Clearing Password while manager fields are entered requires Password.
-      await tester.enterText(fields.at(8), '');
+      await tester.enterText(fields.at(7), '');
       await tapCreate();
       expect(find.text('Please enter Password'), findsOneWidget);
 
@@ -194,9 +203,9 @@ void main() {
       await tester.tap(find.text('Regular').last);
       await tester.pumpAndSettle();
 
-      await tester.enterText(fields.at(6), '9876543210');
-      await tester.enterText(fields.at(7), 'priya@frostline.com');
-      await tester.enterText(fields.at(8), 'Strong123');
+      await tester.enterText(fields.at(5), '9876543210');
+      await tester.enterText(fields.at(6), 'priya@frostline.com');
+      await tester.enterText(fields.at(7), 'Strong123');
       await tester.pump();
 
       await tapCreate();
@@ -219,9 +228,9 @@ void main() {
 
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), 'Frostline Foods');
-      await tester.enterText(fields.at(1), 'Hyderabad');
-      await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
-      await tester.enterText(fields.at(4), 'Plot 14, Madhapur');
+      await _selectBranch(tester, 'Hyderabad');
+      await tester.enterText(fields.at(2), '29ABCDE1234F1Z5');
+      await tester.enterText(fields.at(3), 'Plot 14, Madhapur');
       await tester.pump();
 
       final createBtn = find.text('Create');
@@ -289,7 +298,7 @@ void main() {
       expect(find.text('End Date'), findsOneWidget);
 
       final fields = find.byType(TextField);
-      await tester.enterText(fields.at(3), ''); // Clear GST
+      await tester.enterText(fields.at(2), ''); // Clear GST
       final updateBtn = find.text('Update');
       await tester.ensureVisible(updateBtn);
       await tester.tap(updateBtn);
@@ -344,7 +353,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final fields = find.byType(TextField);
-      await tester.enterText(fields.at(4), 'Hitech City, Hyderabad');
+      await tester.enterText(fields.at(3), 'Hitech City, Hyderabad');
       final updateBtn = find.text('Update');
       await tester.ensureVisible(updateBtn);
       await tester.tap(updateBtn);
@@ -388,12 +397,12 @@ void main() {
 
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), 'Existing Co');
-      await tester.enterText(fields.at(1), 'Main Branch');
-      await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
-      await tester.enterText(fields.at(4), 'Hyderabad');
-      await tester.enterText(fields.at(5), 'Existing Manager');
-      await tester.enterText(fields.at(6), '9876543210');
-      await tester.enterText(fields.at(7), 'mgr@existing.com');
+      await _selectBranch(tester, 'Hyderabad');
+      await tester.enterText(fields.at(2), '29ABCDE1234F1Z5');
+      await tester.enterText(fields.at(3), 'Hyderabad');
+      await tester.enterText(fields.at(4), 'Existing Manager');
+      await tester.enterText(fields.at(5), '9876543210');
+      await tester.enterText(fields.at(6), 'mgr@existing.com');
       await tester.pump();
 
       final createBtn = find.text('Create');
@@ -461,7 +470,7 @@ void main() {
         );
 
     await tester.enterText(byHint('Enter company name'), 'Frostline Foods');
-    await tester.enterText(byHint('Enter branch name'), 'Hyderabad');
+    await _selectBranch(tester, 'Hyderabad');
     await tester.enterText(byHint('Enter GST number'), '29ABCDE1234F1Z5');
     await tester.enterText(
       byHint('Enter company address'),
@@ -554,10 +563,7 @@ void main() {
         byHint('Enter company name'),
         'New Co',
       );
-      await tester.enterText(
-        byHint('Enter branch name'),
-        'North',
-      );
+      await _selectBranch(tester, 'Hyderabad');
       await tester.enterText(
         byHint('Enter GST number'),
         '29ABCDE1234F1Z5',
@@ -642,7 +648,7 @@ void main() {
         );
 
     await tester.enterText(byHint('Enter company name'), 'Dup Co');
-    await tester.enterText(byHint('Enter branch name'), 'Main');
+    await _selectBranch(tester, 'Hyderabad');
     await tester.enterText(byHint('Enter company email'), 'company@dup.com');
     await tester.enterText(byHint('Enter GST number'), '29ABCDE1234F1Z5');
     await tester.enterText(byHint('Enter company address'), 'Hyd');

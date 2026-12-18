@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../web/widgets/web_upload_content.dart';
 import '../../../amcs/data/amc_provider.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../data/xlsx_template.dart';
 
 class UploadAmcScreen extends ConsumerStatefulWidget {
@@ -451,9 +452,48 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
       _result = null;
     });
     try {
+      List<String>? activeBranchNames;
+      try {
+        final active = await ref.read(activeBranchesProvider.future);
+        activeBranchNames = [
+          for (final b in active)
+            if (b.name.trim().isNotEmpty) b.name.trim(),
+        ];
+      } catch (_) {}
+
+      final checkBytes = _fileBytes;
+      if (checkBytes != null &&
+          activeBranchNames != null &&
+          activeBranchNames.isNotEmpty) {
+        final invalidBranches = findInvalidBranchesInCompanyWorkbook(
+          checkBytes,
+          activeBranchNames,
+        );
+        if (invalidBranches.isNotEmpty) {
+          if (!mounted) return;
+          setState(() => isUploading = false);
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                'Unknown or inactive branch(es): ${invalidBranches.join(', ')}. Please add or activate them in Branches first.',
+              ),
+              backgroundColor: const Color(0xFFD32F2F),
+            ),
+          );
+          return;
+        }
+      }
+
+      final uploadBytes = checkBytes != null && activeBranchNames != null
+          ? normalizeCompanyUploadWorkbook(
+              checkBytes,
+              activeBranches: activeBranchNames,
+            )
+          : _fileBytes;
+
       final result = await ref.read(amcRepositoryProvider).uploadCompanyData(
             path: _filePath,
-            bytes: _fileBytes,
+            bytes: uploadBytes,
             fileName: name,
           );
       if (result.added > 0) ref.invalidate(companiesProvider);

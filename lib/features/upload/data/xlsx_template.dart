@@ -403,12 +403,25 @@ const Map<String, String> equipmentUploadHeaderAliases = {
 /// `Mobile Number`, `Manager Email`, `Password`, `Image URL`) and UI values
 /// (`Non-AMC`, `C-AMC`, `NC-AMC`) are converted to the backend
 /// `uploadCompanyData` keys, while removing any legacy `admin_location` column.
-Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
+/// When [activeBranches] is provided, matching `branch_name` cells are
+/// normalized to their canonical active branch casing.
+Uint8List normalizeCompanyUploadWorkbook(
+  Uint8List xlsxBytes, {
+  Iterable<String>? activeBranches,
+}) {
+  final canonicalBranches = <String, String>{
+    for (final b in activeBranches ?? const <String>[])
+      if (b.trim().isNotEmpty) b.trim().toLowerCase(): b.trim(),
+  };
   return _normalizeWorkbook(
     xlsxBytes,
     headerAliases: companyUploadHeaderAliases,
     removedHeaderKeys: const {'admin_location'},
     valueMapper: (mappedHeader, normalizedValue) {
+      if (mappedHeader == 'branch_name' && canonicalBranches.isNotEmpty) {
+        final rawKey = normalizedValue.replaceAll('_', ' ').trim();
+        return canonicalBranches[rawKey] ?? canonicalBranches[normalizedValue];
+      }
       if (mappedHeader == 'service_type') {
         return switch (normalizedValue) {
           'amc' => 'amc',
@@ -427,6 +440,93 @@ Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
       return null;
     },
   );
+}
+
+/// Returns the distinct non-empty branch names in row 2+ of an uploaded
+/// company `.xlsx` workbook that do not match any entry in [activeBranches]
+/// (case-insensitive). Returns an empty list if all branches match or
+/// [activeBranches] is empty.
+List<String> findInvalidBranchesInCompanyWorkbook(
+  Uint8List xlsxBytes,
+  Iterable<String> activeBranches,
+) {
+  final allowed = <String>{
+    for (final b in activeBranches)
+      if (b.trim().isNotEmpty) b.trim().toLowerCase(),
+  };
+  if (xlsxBytes.isEmpty || allowed.isEmpty) return const [];
+  try {
+    final archive = ZipDecoder().decodeBytes(xlsxBytes);
+    var sharedStrings = const <String>[];
+    for (final f in archive) {
+      if (f.isFile && f.name == 'xl/sharedStrings.xml') {
+        final raw = f.readBytes();
+        if (raw != null) {
+          sharedStrings = _parseSharedStrings(utf8.decode(raw));
+        }
+        break;
+      }
+    }
+    final rowRe = RegExp(
+      r'<row\b[^>]*\br="(\d+)"[^>]*>(.*?)</row>',
+      dotAll: true,
+    );
+    final cellRe = RegExp(
+      r'<c\b([^>]*)>(.*?)</c>|<c\b([^/>]*)\s*/>',
+      dotAll: true,
+    );
+    final refRe = RegExp(r'''\br="([A-Z]+)\d+"''');
+
+    final seenInvalid = <String>{};
+    final invalid = <String>[];
+
+    for (final f in archive) {
+      if (!f.isFile ||
+          !f.name.startsWith('xl/worksheets/sheet') ||
+          !f.name.endsWith('.xml')) {
+        continue;
+      }
+      final rawBytes = f.readBytes();
+      if (rawBytes == null) continue;
+      final xml = utf8.decode(rawBytes);
+
+      String? branchCol;
+      for (final rowMatch in rowRe.allMatches(xml)) {
+        final rowNum = int.tryParse(rowMatch.group(1) ?? '') ?? 0;
+        final rowBody = rowMatch.group(2) ?? '';
+        for (final cellMatch in cellRe.allMatches(rowBody)) {
+          final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
+          final inner = cellMatch.group(2);
+          if (inner == null) continue;
+          final text = _readCellText(attrs, inner, sharedStrings);
+          if (text == null) continue;
+          final col = refRe.firstMatch(attrs)?.group(1);
+          if (col == null) continue;
+          if (rowNum == 1) {
+            final key = text
+                .trim()
+                .replaceAll('*', '')
+                .trim()
+                .toLowerCase()
+                .replaceAll(RegExp(r'[\s\-_]+'), '_');
+            if (companyUploadHeaderAliases[key] == 'branch_name') {
+              branchCol = col;
+            }
+          } else if (branchCol != null && col == branchCol) {
+            final val = text.trim();
+            if (val.isNotEmpty && !allowed.contains(val.toLowerCase())) {
+              if (seenInvalid.add(val.toLowerCase())) {
+                invalid.add(val);
+              }
+            }
+          }
+        }
+      }
+    }
+    return invalid;
+  } catch (_) {
+    return const [];
+  }
 }
 
 /// Normalizes an uploaded equipment `.xlsx` workbook so `Floor` and

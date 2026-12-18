@@ -13,6 +13,9 @@ import '../../../../shared/widgets/app_drawer.dart';
 import '../../../../shared/widgets/count_badge.dart';
 import '../../../../shared/widgets/custom_menu_icon.dart';
 import '../../domain/models/amc_contract.dart';
+import '../../../branches/data/branch_provider.dart';
+import '../../../branches/domain/branch.dart';
+import '../../../branches/presentation/widgets/branch_picker.dart';
 import '../widgets/amc_async_states.dart';
 import '../widgets/company_status_dialogs.dart';
 
@@ -47,6 +50,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
   final TextEditingController _searchController = TextEditingController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String _searchQuery = '';
+  String? _branchFilter;
   _TypeFilter _serviceTypeFilter = _TypeFilter.all;
 
   @override
@@ -63,8 +67,16 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
     super.dispose();
   }
 
-  List<Company> _visible(List<Company> companies) =>
-      _searched(companies).where(_serviceTypeFilter.matches).toList();
+  bool _matchesBranch(Company c) {
+    final bf = _branchFilter?.trim().toLowerCase();
+    if (bf == null || bf.isEmpty) return true;
+    return c.branchName.trim().toLowerCase() == bf;
+  }
+
+  List<Company> _visible(List<Company> companies) => _searched(companies)
+      .where(_matchesBranch)
+      .where(_serviceTypeFilter.matches)
+      .toList();
 
   /// [companies] matching the search box, before the service-type filter.
   List<Company> _searched(List<Company> companies) {
@@ -88,11 +100,20 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
   @override
   Widget build(BuildContext context) {
     final companiesAsync = ref.watch(companiesProvider);
+    final managedBranches =
+        ref.watch(branchesProvider).valueOrNull ?? const <Branch>[];
     final canManage =
         Permissions.canManageAmcs(ref.watch(currentUserRoleProvider));
-    final searched = _searched(companiesAsync.valueOrNull ?? const []);
+    final allCompanies = companiesAsync.valueOrNull ?? const <Company>[];
+    final branchOptions = collectBranchFilterOptions(
+      managedBranches: managedBranches,
+      itemBranches: allCompanies.map((c) => c.branchName),
+    );
+    final searched = _searched(allCompanies);
+    final branchMatched = searched.where(_matchesBranch).toList();
     final counts = {
-      for (final t in _TypeFilter.values) t: searched.where(t.matches).length,
+      for (final t in _TypeFilter.values)
+        t: branchMatched.where(t.matches).length,
     };
     return PopScope(
       canPop: false,
@@ -140,6 +161,14 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                   _buildTypeFilter(
                     companiesAsync.hasValue ? counts : const {},
                   ),
+                  if (branchOptions.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    BranchFilterStrip(
+                      branches: branchOptions,
+                      selectedBranch: _branchFilter,
+                      onSelected: (v) => setState(() => _branchFilter = v),
+                    ),
+                  ],
 
                   const SizedBox(height: 12),
 

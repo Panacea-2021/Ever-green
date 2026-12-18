@@ -352,7 +352,12 @@ void main() {
           );
 
       await tester.enterText(byHint('Enter company name'), 'New Co');
-      await tester.enterText(byHint('Enter branch name'), 'Main');
+      final branchPicker = find.byKey(const Key('companyBranchDropdown'));
+      await tester.ensureVisible(branchPicker);
+      await tester.tap(branchPicker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hyderabad').last);
+      await tester.pumpAndSettle();
       await tester.enterText(byHint('Enter GST number'), '29ABCDE1234F1Z5');
       await tester.enterText(byHint('Enter company address'), 'Hyd');
       await tester.enterText(byHint('Enter name'), 'Manager');

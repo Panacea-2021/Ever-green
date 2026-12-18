@@ -35,6 +35,7 @@ abstract class Routes {
   static const String scanner = '/scanner';
   static const String assignTasks = '/assign-tasks';
   static const String createAmc = '/create-amc';
+  static const String branches = '/branches';
 
   // Upload routes
   static const String uploadEquipments = '/upload-equipments';

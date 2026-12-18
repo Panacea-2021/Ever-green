@@ -21,6 +21,7 @@ import '../../features/amcs/presentation/screens/add_equipment_screen.dart';
 import '../../features/amcs/presentation/screens/add_task_screen.dart';
 import '../../features/amcs/presentation/screens/amcs_screen.dart';
 import '../../features/amcs/presentation/screens/create_amc_screen.dart';
+import '../../features/branches/presentation/screens/branches_screen.dart';
 import '../../features/amcs/presentation/screens/company_details_screen.dart';
 import '../../features/amcs/presentation/screens/company_equipments_screen.dart';
 import '../../features/amcs/presentation/screens/company_tasks_screen.dart';
@@ -359,6 +360,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           );
         },
+      ),
+      GoRoute(
+        path: Routes.branches,
+        name: 'branches',
+        builder: (context, state) => const BranchesScreen(),
       ),
       GoRoute(
         path: Routes.createAmc,

@@ -289,6 +289,16 @@ class AppDrawer extends ConsumerWidget {
                               context.push(Routes.createAmc);
                             },
                           ),
+                        if (Permissions.canManageBranches(role))
+                          _buildMenuItem(
+                            context,
+                            icon: Icons.account_tree_outlined,
+                            title: 'Branches',
+                            onTap: () {
+                              Navigator.pop(context);
+                              context.push(Routes.branches);
+                            },
+                          ),
                         if (Permissions.canViewRenewals(role))
                           _buildMenuItem(
                             context,

@@ -151,6 +151,12 @@ class WebSideNav extends ConsumerWidget {
           route: Routes.createAmc,
           svgIcon: 'assets/images/menu_flag.svg',
         ),
+      if (Permissions.canManageBranches(role))
+        WebNavEntry(
+          label: 'Branches',
+          route: Routes.branches,
+          icon: Icons.account_tree_outlined,
+        ),
       if (Permissions.canViewRenewals(role))
         WebNavEntry(
           label: l10n?.amcRenewals ?? 'AMC Renewals',

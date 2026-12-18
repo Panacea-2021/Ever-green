@@ -197,6 +197,65 @@ void main() {
     expect(outXml, contains('>nc_amc</t>'));
   });
 
+  test(
+      'normalizeCompanyUploadWorkbook normalizes branch_name casing and findInvalidBranchesInCompanyWorkbook flags unknown branches',
+      () {
+    final built = buildXlsxTemplate(
+      companyTemplateHeaders,
+      rows: [
+        [
+          'Acme Cooling',
+          'hyderabad',
+          'acme@co.com',
+          '36ABCDE1234F1Z5',
+          'Road 1',
+          '',
+          'AMC',
+          'C-AMC',
+          '2026-01-01',
+          '2027-01-01',
+          'Ravi',
+          '9876543210',
+          'ravi@acme.com',
+          'Pass@123',
+        ],
+        [
+          'Beta Cold',
+          'UnknownCity',
+          'beta@co.com',
+          '36ABCDE1234F1Z6',
+          'Road 2',
+          '',
+          'Regular',
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
+        ],
+      ],
+    );
+
+    const active = ['Hyderabad', 'Bangalore', 'Chennai'];
+    expect(
+      findInvalidBranchesInCompanyWorkbook(built, active),
+      ['UnknownCity'],
+    );
+
+    final normalized = normalizeCompanyUploadWorkbook(
+      built,
+      activeBranches: active,
+    );
+    final archive = ZipDecoder().decodeBytes(normalized);
+    final sheetXml = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(sheetXml, contains('>Hyderabad</t>'));
+    expect(sheetXml, isNot(contains('>hyderabad</t>')));
+  });
+
   test('service engineer designations and excluded Location column', () {
     expect(technicianTemplateHeaders, [
       'Name',

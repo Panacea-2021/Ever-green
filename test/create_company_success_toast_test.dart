@@ -141,16 +141,21 @@ Future<void> _openCreate(WidgetTester tester) async {
 
 Future<void> _fillRequiredFields(WidgetTester tester) async {
   final fields = find.byType(TextField);
-  // Company name, branch, company email, GST, address, manager name,
-  // manager mobile, manager email, manager password.
+  // Company name, company email, GST, address, manager name,
+  // manager mobile, manager email, manager password (Branch uses picker).
   expect(fields, findsWidgets);
   await tester.enterText(fields.at(0), 'New Test Company');
-  await tester.enterText(fields.at(1), 'Hyderabad');
-  await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
-  await tester.enterText(fields.at(4), 'Hitech City, Hyderabad');
-  await tester.enterText(fields.at(5), 'Priya');
-  await tester.enterText(fields.at(6), '9876543210');
-  await tester.enterText(fields.at(7), 'priya@newtest.com');
+  final branchPicker = find.byKey(const Key('companyBranchDropdown'));
+  await tester.ensureVisible(branchPicker);
+  await tester.tap(branchPicker);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Hyderabad').last);
+  await tester.pumpAndSettle();
+  await tester.enterText(fields.at(2), '29ABCDE1234F1Z5');
+  await tester.enterText(fields.at(3), 'Hitech City, Hyderabad');
+  await tester.enterText(fields.at(4), 'Priya');
+  await tester.enterText(fields.at(5), '9876543210');
+  await tester.enterText(fields.at(6), 'priya@newtest.com');
   await tester.pump();
 }
 

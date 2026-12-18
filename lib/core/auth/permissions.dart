@@ -124,6 +124,8 @@ class Permissions {
   static bool canManageAmcs(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
 
+  static bool canManageBranches(UserRole role) => role == UserRole.superAdmin;
+
   static bool canManageTasks(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
 

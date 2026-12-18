@@ -100,6 +100,7 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.profile,
     Routes.changePassword,
     Routes.settings,
+    Routes.branches,
     Routes.admin,
   };
 
@@ -136,6 +137,7 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.createIndividualTask,
     Routes.addEquipment,
     Routes.createAmc,
+    Routes.branches,
     Routes.uploadEquipments,
     Routes.uploadTechnicians,
     Routes.uploadAmc,
@@ -158,6 +160,7 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.addEquipment: 'Add Equipment',
     Routes.addTask: 'Create Task',
     Routes.createAmc: 'Create Company',
+    Routes.branches: 'Branches',
     Routes.createIndividualTask: 'Create Individual Task',
     Routes.notifications: 'Notifications',
     Routes.announcements: 'Announcements',

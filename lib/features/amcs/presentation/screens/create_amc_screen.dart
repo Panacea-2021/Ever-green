@@ -16,6 +16,9 @@ import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../../features/branches/data/branch_provider.dart';
+import '../../../../features/branches/domain/branch.dart';
+import '../../../../features/branches/presentation/widgets/branch_picker.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_form_kit.dart';
@@ -65,7 +68,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   // Company Information
   final _companyController = TextEditingController();
-  final _branchNameController = TextEditingController();
   final _companyEmailController = TextEditingController();
   final _gstController = TextEditingController();
   final _addressController = TextEditingController();
@@ -81,9 +83,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       _isWeb ? CompanyServiceType.amc : null;
   AmcType? _amcType;
 
-  // Branch selection for web dropdown
+  // Dynamic branch selection (persisted as company.branchName)
   String? _selectedBranch;
-  static const List<String> _branchOptions = ['Hyderabad', 'Bangalore'];
+  String? _legacyBranchName;
   static const List<String> _serviceTypeOptions = [
     'AMC',
     'Non-AMC',
@@ -361,11 +363,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final c = _company;
     if (c == null) return;
     _companyController.text = c.name;
-    _branchNameController.text = c.branchName;
-    // Set the selected branch for dropdown if it matches one of the options
-    if (_branchOptions.contains(c.branchName)) {
-      _selectedBranch = c.branchName;
-    }
+    final existingBranch = c.branchName.trim();
+    _selectedBranch = existingBranch.isEmpty ? null : existingBranch;
+    _legacyBranchName = existingBranch.isEmpty ? null : existingBranch;
     _companyEmailController.text = c.email;
     _gstController.text = c.gstNumber ?? '';
     _addressController.text = c.location ?? '';
@@ -388,7 +388,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   void dispose() {
     _pollTimer?.cancel();
     _companyController.dispose();
-    _branchNameController.dispose();
     _companyEmailController.dispose();
     _gstController.dispose();
     _addressController.dispose();
@@ -469,7 +468,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   /// user gets the message before a round trip.
   String? _validate() {
     final name = _companyController.text.trim();
-    final branch = _branchNameController.text.trim();
+    final branch = (_selectedBranch ?? '').trim();
     final gst = _gstController.text.trim().toUpperCase();
     final email = _companyEmailController.text.trim();
     final address = _addressController.text.trim();
@@ -880,7 +879,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final errors = <String, String>{};
 
     final name = _companyController.text.trim();
-    final branch = _branchNameController.text.trim();
+    final branch = (_selectedBranch ?? '').trim();
     final companyEmail = _companyEmailController.text.trim();
     final gst = _gstController.text.trim().toUpperCase();
     final address = _addressController.text.trim();
@@ -999,7 +998,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     setState(() => _saving = true);
     final repo = ref.read(amcRepositoryProvider);
     final company = _companyController.text.trim();
-    final branch = _branchNameController.text.trim();
+    final branch = (_selectedBranch ?? '').trim();
     final original = _company;
 
     // On edit, only send client admin fields that changed so an unchanged
@@ -1622,10 +1621,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'branchName',
           WebForm.labeledField(
             'Enter Branch Name *',
-            _webField(
-              controller: _branchNameController,
-              hint: 'Enter branch name',
-              icon: Icons.account_tree_outlined,
+            _buildWebBranchPicker(
               hasError: _webErrors.containsKey('branchName'),
             ),
           ),
@@ -1987,6 +1983,135 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               color: Colors.black.withValues(alpha: 0.55),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  List<String> _selectableBranchOptions() {
+    final branchesAsync = ref.watch(activeBranchesProvider);
+    final legacy = widget.isEdit ? _legacyBranchName : null;
+    if (branchesAsync.hasValue) {
+      return mergeSelectableBranches(
+        branchesAsync.valueOrNull ?? const <Branch>[],
+        legacyBranch: legacy,
+      );
+    }
+    final companyBranches = <String>{
+      for (final c in ref.read(companiesProvider).valueOrNull ?? const [])
+        if (c.branchName.trim().isNotEmpty) c.branchName.trim(),
+    };
+    final fallback = [
+      for (final name in {...defaultMasterBranches, ...companyBranches})
+        Branch(id: 0, name: name),
+    ];
+    return mergeSelectableBranches(fallback, legacyBranch: legacy);
+  }
+
+  Future<void> _pickBranch() async {
+    final options = _selectableBranchOptions();
+    final picked = await showSearchableBranchPicker(
+      context,
+      ref,
+      branches: options,
+      selectedBranch: _selectedBranch,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedBranch = picked;
+      _webErrors.remove('branchName');
+    });
+  }
+
+  Widget _buildWebBranchPicker({bool hasError = false}) {
+    final options = _selectableBranchOptions();
+    final displayBranch = matchManagedBranchName(_selectedBranch, options) ??
+        (_selectedBranch?.trim().isNotEmpty == true ? _selectedBranch : null);
+    const errorRed = Color(0xFFD32F2F);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const Key('companyBranchDropdown'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: _pickBranch,
+        child: Container(
+          height: 52,
+          padding: const EdgeInsets.only(left: 13, right: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFAFCFA),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: hasError ? errorRed : _webFieldBorder,
+              width: hasError ? 1.4 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              _webIcon(Icons.account_tree_outlined),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  displayBranch ?? 'Select branch',
+                  style: displayBranch == null ? _webHintStyle : _webValueStyle,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: Colors.black.withValues(alpha: 0.55),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileBranchPicker({bool hasError = false}) {
+    final options = _selectableBranchOptions();
+    final displayBranch = matchManagedBranchName(_selectedBranch, options) ??
+        (_selectedBranch?.trim().isNotEmpty == true ? _selectedBranch : null);
+    return Material(
+      color: Colors.white,
+      elevation: 2,
+      shadowColor: Colors.black.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(32),
+      child: InkWell(
+        key: const Key('companyBranchDropdown'),
+        borderRadius: BorderRadius.circular(32),
+        onTap: _pickBranch,
+        child: Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(32),
+            border: hasError
+                ? Border.all(color: const Color(0xFFD32F2F), width: 1.4)
+                : null,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  displayBranch ?? 'Select branch',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: displayBranch == null
+                        ? Colors.black.withValues(alpha: 0.4)
+                        : Colors.black,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.arrow_drop_down,
+                color: Colors.black.withValues(alpha: 0.6),
+                size: 26,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2532,9 +2657,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             const SizedBox(height: 16),
             WebForm.labeledField(
               'Enter Branch Name *',
-              _pillField(
-                controller: _branchNameController,
-                hint: 'Enter branch name',
+              _buildMobileBranchPicker(
+                hasError: _webErrors.containsKey('branchName'),
               ),
             ),
             const SizedBox(height: 16),

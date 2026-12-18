@@ -7,6 +7,9 @@ import '../../core/data/evergreen_repository.dart';
 import '../../core/models/backend_models.dart';
 import '../../core/router/routes.dart';
 import '../../features/amcs/domain/models/amc_contract.dart';
+import '../../features/branches/data/branch_provider.dart';
+import '../../features/branches/domain/branch.dart';
+import '../../features/branches/presentation/widgets/branch_picker.dart';
 import '../../features/amcs/presentation/widgets/amc_async_states.dart';
 import '../../features/amcs/presentation/widgets/company_status_dialogs.dart';
 import '../../shared/providers/auth_state_provider.dart';
@@ -72,6 +75,7 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
   static const Color _danger = Color(0xFFD32F2F);
 
   _TypeFilter _typeFilter = _TypeFilter.all;
+  String? _branchFilter;
   final ScrollController _filterScrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -83,13 +87,22 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
     super.dispose();
   }
 
+  bool _matchesBranch(Company c) {
+    final bf = _branchFilter?.trim().toLowerCase();
+    if (bf == null || bf.isEmpty) return true;
+    return c.branchName.trim().toLowerCase() == bf;
+  }
+
   List<Company> _visible(List<Company> companies) {
     final seen = <int>{};
     final q = _searchQuery.trim().toLowerCase();
     return companies.where((c) {
-      if (!seen.add(c.id) || !_typeFilter.matches(c)) return false;
+      if (!seen.add(c.id) || !_typeFilter.matches(c) || !_matchesBranch(c)) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return c.name.toLowerCase().contains(q) ||
+          c.branchName.toLowerCase().contains(q) ||
           c.displayName.toLowerCase().contains(q);
     }).toList();
   }
@@ -150,6 +163,12 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
       },
     );
     final all = companiesAsync.valueOrNull ?? const <Company>[];
+    final managedBranches =
+        ref.watch(branchesProvider).valueOrNull ?? const <Branch>[];
+    final branchOptions = collectBranchFilterOptions(
+      managedBranches: managedBranches,
+      itemBranches: all.map((c) => c.branchName),
+    );
 
     return Scaffold(
       backgroundColor: WebTokens.cream,
@@ -165,15 +184,33 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  WebSearchBar(
-                    controller: _searchController,
-                    query: _searchQuery,
-                    hintText: 'Search by company name or branch...',
-                    onChanged: (value) => setState(() => _searchQuery = value),
-                    onClear: () {
-                      _searchController.clear();
-                      setState(() => _searchQuery = '');
-                    },
+                  Row(
+                    children: [
+                      Expanded(
+                        child: WebSearchBar(
+                          controller: _searchController,
+                          query: _searchQuery,
+                          hintText: 'Search by company name or branch...',
+                          onChanged: (value) =>
+                              setState(() => _searchQuery = value),
+                          onClear: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        ),
+                      ),
+                      if (branchOptions.isNotEmpty) ...[
+                        const SizedBox(width: 12),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 220),
+                          child: WebBranchFilterDropdown(
+                            branches: branchOptions,
+                            selectedBranch: _branchFilter,
+                            onChanged: (v) => setState(() => _branchFilter = v),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 16),
                   _toolbar(all),
@@ -203,7 +240,11 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
             color: type.color,
             count: all.isEmpty
                 ? null
-                : all.where((c) => type.matches(c)).map((c) => c.id).toSet().length,
+                : all
+                    .where((c) => type.matches(c) && _matchesBranch(c))
+                    .map((c) => c.id)
+                    .toSet()
+                    .length,
             selected: _typeFilter == type,
             onTap: () => setState(() => _typeFilter = type),
           ),

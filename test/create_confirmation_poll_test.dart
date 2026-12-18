@@ -315,13 +315,18 @@ void main() {
 
     final fields = find.byType(TextField);
     await tester.enterText(fields.at(0), 'Polar Logistics');
-    await tester.enterText(fields.at(1), 'Chennai');
-    await tester.enterText(fields.at(2), 'ops@polar.com');
-    await tester.enterText(fields.at(3), '29ABCDE1234F1Z5');
-    await tester.enterText(fields.at(4), 'Guindy Industrial Estate');
-    await tester.enterText(fields.at(5), 'Karthik');
-    await tester.enterText(fields.at(6), '9876543210');
-    await tester.enterText(fields.at(7), 'karthik@polar.com');
+    final branchPicker = find.byKey(const Key('companyBranchDropdown'));
+    await tester.ensureVisible(branchPicker);
+    await tester.tap(branchPicker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chennai').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(fields.at(1), 'ops@polar.com');
+    await tester.enterText(fields.at(2), '29ABCDE1234F1Z5');
+    await tester.enterText(fields.at(3), 'Guindy Industrial Estate');
+    await tester.enterText(fields.at(4), 'Karthik');
+    await tester.enterText(fields.at(5), '9876543210');
+    await tester.enterText(fields.at(6), 'karthik@polar.com');
     await tester.pump();
 
     await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -280));
