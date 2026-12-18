@@ -482,7 +482,7 @@ void main() {
       await tester.pump();
       await tapCreate();
       expect(repo.createCalls, 0);
-      expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+      expect(find.text('Please enter a valid Mobile Number'), findsWidgets);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     }
@@ -668,4 +668,49 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   });
+
+  for (final isWeb in [true, false]) {
+    testWidgets(
+        'CreateAmcScreen shows live error immediately when entering 1000000000/9000000000/9999999999 (web=$isWeb)',
+        (tester) async {
+      final repo = _RecordingAmcRepository();
+      tester.view.physicalSize = const Size(1280, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+            companiesProvider.overrideWith((ref) async => const []),
+            usersListProvider.overrideWith((ref) async => const []),
+            amcRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CreateAmcScreen(isWebOverride: isWeb),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final mobileField = find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            w.decoration?.hintText == 'Enter 10-digit mobile number',
+      );
+      await tester.ensureVisible(mobileField);
+
+      for (final dummy in ['1000000000', '9000000000', '9999999999']) {
+        await tester.enterText(mobileField, dummy);
+        await tester.pump();
+        expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+      }
+
+      await tester.enterText(mobileField, '9876543210');
+      await tester.pump();
+      expect(find.text('Please enter a valid Mobile Number'), findsNothing);
+    });
+  }
 }

@@ -591,7 +591,14 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
 
     final mgrErrors = _managerFieldErrors();
-    if (mgrErrors.isNotEmpty) return mgrErrors.values.first;
+    if (mgrErrors.isNotEmpty) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..addAll(mgrErrors);
+      });
+      return mgrErrors.values.first;
+    }
     if (dupEmails.isNotEmpty) {
       setState(() {
         _webErrors
@@ -750,6 +757,51 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       );
     }
     return null;
+  }
+
+  void _onManagerMobileChanged(String value) {
+    final v = value.trim();
+    String? err;
+    if (v.isNotEmpty) {
+      final invalidPrefix = !RegExp(r'^[6-9]').hasMatch(v);
+      final completeInvalid = v.length == 10 && !_isValidMobile(v);
+      if (invalidPrefix || completeInvalid) {
+        err = 'Please enter a valid Mobile Number';
+      }
+    }
+    setState(() {
+      if (err != null) {
+        _webErrors['managerMobile'] = err;
+      } else {
+        _webErrors.remove('managerMobile');
+      }
+    });
+  }
+
+  Widget _withMobileError(String key, Widget child) {
+    final err = _webErrors[key];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        child,
+        if (err != null) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Text(
+              err,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12,
+                color: Color(0xFFD32F2F),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   /// Validates Company Manager Details only when the user enters any manager
@@ -1661,6 +1713,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter 10-digit mobile number',
               icon: Icons.phone_outlined,
               keyboardType: TextInputType.phone,
+              hasError: _webErrors.containsKey('managerMobile'),
+              onChanged: _onManagerMobileChanged,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(10),
@@ -1759,18 +1813,22 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     bool isPassword = false,
     TextCapitalization capitalization = TextCapitalization.none,
     List<TextInputFormatter>? inputFormatters,
+    bool hasError = false,
+    ValueChanged<String>? onChanged,
   }) {
     OutlineInputBorder border(Color color, [double width = 1]) =>
         OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: color, width: width),
         );
+    const errorRed = Color(0xFFD32F2F);
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
       textCapitalization: capitalization,
       obscureText: isPassword && !_isPasswordVisible,
       inputFormatters: inputFormatters,
+      onChanged: onChanged,
       cursorColor: AppColors.primary,
       textAlignVertical: TextAlignVertical.center,
       style: _webValueStyle,
@@ -1797,9 +1855,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                     setState(() => _isPasswordVisible = !_isPasswordVisible),
               )
             : null,
-        enabledBorder: border(_webFieldBorder),
-        border: border(_webFieldBorder),
-        focusedBorder: border(AppColors.primary, 1.5),
+        enabledBorder:
+            hasError ? border(errorRed, 1.4) : border(_webFieldBorder),
+        border: hasError ? border(errorRed, 1.4) : border(_webFieldBorder),
+        focusedBorder:
+            hasError ? border(errorRed, 1.6) : border(AppColors.primary, 1.5),
       ),
     );
   }
@@ -2176,6 +2236,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     TextCapitalization capitalization = TextCapitalization.none,
     List<TextInputFormatter>? inputFormatters,
     bool hasError = false,
+    ValueChanged<String>? onChanged,
   }) {
     final errorBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(32),
@@ -2192,6 +2253,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         textCapitalization: capitalization,
         obscureText: isPassword && !_isPasswordVisible,
         inputFormatters: inputFormatters,
+        onChanged: onChanged,
         cursorColor: AppColors.primary,
         textAlignVertical: TextAlignVertical.center,
         style: const TextStyle(
@@ -2558,16 +2620,21 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               _pillField(controller: _nameController, hint: 'Enter name'),
             ),
             const SizedBox(height: 16),
-            WebForm.labeledField(
-              'Mobile Number',
-              _pillField(
-                controller: _mobileController,
-                hint: 'Enter 10-digit mobile number',
-                keyboardType: TextInputType.phone,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(10),
-                ],
+            _withMobileError(
+              'managerMobile',
+              WebForm.labeledField(
+                'Mobile Number',
+                _pillField(
+                  controller: _mobileController,
+                  hint: 'Enter 10-digit mobile number',
+                  keyboardType: TextInputType.phone,
+                  hasError: _webErrors.containsKey('managerMobile'),
+                  onChanged: _onManagerMobileChanged,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(10),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 16),
