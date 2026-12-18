@@ -160,6 +160,20 @@ void main() {
       expect(find.text('Please enter a valid Email'), findsOneWidget);
       expect(find.text('Password must be 6 to 20 characters'), findsOneWidget);
 
+      // 10-digit numbers not starting with 6-9 (e.g. 1000000000) or all
+      // identical digits (e.g. 9999999999) are also rejected.
+      await tester.enterText(fields.at(6), '1000000000');
+      await tester.enterText(fields.at(7), 'priya@frostline.com');
+      await tester.enterText(fields.at(8), 'Strong123');
+      await tapCreate();
+      expect(repo.createCalls, 0);
+      expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+
+      await tester.enterText(fields.at(6), '9999999999');
+      await tapCreate();
+      expect(repo.createCalls, 0);
+      expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+
       // Clearing Password while manager fields are entered requires Password.
       await tester.enterText(fields.at(8), '');
       await tapCreate();

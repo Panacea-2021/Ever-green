@@ -54,7 +54,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   static final RegExp _gstPattern =
       RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
-  static final RegExp _mobilePattern = RegExp(r'^\d{10}$');
+  static final RegExp _mobilePattern = RegExp(r'^[6-9]\d{9}$');
+  static final RegExp _repeatedDigitsPattern = RegExp(r'^(\d)\1{9}$');
+
+  static bool _isValidMobile(String value) =>
+      _mobilePattern.hasMatch(value) && !_repeatedDigitsPattern.hasMatch(value);
 
   // Company Information
   final _companyController = TextEditingController();
@@ -593,7 +597,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
     if (mgrMobile.isEmpty) {
       errors['managerMobile'] = 'Please fill Mobile Number';
-    } else if (!_mobilePattern.hasMatch(mgrMobile)) {
+    } else if (!_isValidMobile(mgrMobile)) {
       errors['managerMobile'] = 'Please enter a valid Mobile Number';
     }
     if (mgrEmail.isEmpty) {
