@@ -6,6 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../data/user_provider.dart';
 
 /// Everything the caller needs to persist an edit made in [EditUserDialog].
 class EditUserDialogResult {
@@ -43,6 +44,7 @@ class EditUserDialog extends StatefulWidget {
     required this.initialCompanyIds,
     this.showPassword = false,
     this.existingManagersByCompany = const {},
+    this.existingPhones = const {},
   });
 
   final String userName;
@@ -59,6 +61,9 @@ class EditUserDialog extends StatefulWidget {
   /// Web-only (Super Admin / EG Manager): maps `companyId -> managerName` for
   /// companies that already have another Company Manager assigned.
   final Map<int, String> existingManagersByCompany;
+
+  /// Normalized 10-digit mobile numbers already used by other users/companies.
+  final Set<String> existingPhones;
 
   @override
   State<EditUserDialog> createState() => _EditUserDialogState();
@@ -134,10 +139,16 @@ class _EditUserDialogState extends State<EditUserDialog> {
       }
     }
     String? phoneError;
+    final normPhone = normalizeMobileDigits(phone);
+    final initialNorm = normalizeMobileDigits(widget.initialPhone);
     if (phone.isEmpty) {
       phoneError = 'Mobile number is required';
     } else if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
       phoneError = 'Mobile number must be 10 digits';
+    } else if (normPhone != initialNorm &&
+        widget.existingPhones.contains(normPhone)) {
+      phoneError =
+          'Mobile number ($normPhone) already exists. Please use a different mobile number.';
     }
     setState(() {
       _nameError = Validators.personName(name);
@@ -256,6 +267,20 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 keyboardType: TextInputType.phone,
                 hintText: 'Enter 10-digit mobile number',
                 errorText: _phoneError,
+                onChanged: (value) {
+                  final norm = normalizeMobileDigits(value);
+                  final initialNorm = normalizeMobileDigits(widget.initialPhone);
+                  setState(() {
+                    if (norm.length == 10 &&
+                        norm != initialNorm &&
+                        widget.existingPhones.contains(norm)) {
+                      _phoneError =
+                          'Mobile number ($norm) already exists. Please use a different mobile number.';
+                    } else {
+                      _phoneError = null;
+                    }
+                  });
+                },
                 inputFormatters: [
                   FilteringTextInputFormatter.digitsOnly,
                   LengthLimitingTextInputFormatter(10),
@@ -674,6 +699,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
     bool obscureText = false,
     Widget? suffix,
     List<TextInputFormatter>? inputFormatters,
+    ValueChanged<String>? onChanged,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -687,6 +713,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
           textCapitalization: textCapitalization,
           obscureText: obscureText,
           inputFormatters: inputFormatters,
+          onChanged: onChanged,
           style: const TextStyle(fontSize: 14),
           decoration: _inputDecoration(
             hintText: hintText,

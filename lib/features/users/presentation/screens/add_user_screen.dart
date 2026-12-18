@@ -45,6 +45,30 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   bool _isPasswordVisible = true;
   bool _sendCredentials = true;
   bool _isSaving = false;
+  String? _mobileDuplicateError;
+
+  String? _duplicateMobileError(
+    String phone, {
+    List<User>? usersOverride,
+  }) {
+    final users =
+        usersOverride ?? ref.read(usersListProvider).valueOrNull ?? const [];
+    final companies =
+        ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    return duplicateMobileConflictMessage(
+      phone: phone,
+      users: users,
+      companies: companies,
+    );
+  }
+
+  void _onMobileChanged(String value) {
+    final v = value.trim();
+    final nextErr = v.length == 10 ? _duplicateMobileError(v) : null;
+    if (nextErr != _mobileDuplicateError) {
+      setState(() => _mobileDuplicateError = nextErr);
+    }
+  }
 
   // Web-only embedded AMC picker state.
   bool _amcPickerOpen = false;
@@ -496,7 +520,34 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final isClientAdminPocCreate =
         actor == UserRole.clientAdmin && role == UserRole.client;
     final submittedEmail = _emailController.text.trim().toLowerCase();
-    final cachedUsers = ref.read(usersListProvider).valueOrNull;
+    final usersAsync = ref.read(usersListProvider);
+    var cachedUsers = usersAsync.valueOrNull;
+    if (cachedUsers == null &&
+        (actor == UserRole.superAdmin ||
+            actor == UserRole.manager ||
+            actor == UserRole.clientAdmin)) {
+      try {
+        cachedUsers = await ref.read(usersListProvider.future);
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    final duplicateMobile = _duplicateMobileError(
+      _mobileController.text.trim(),
+      usersOverride: cachedUsers ?? const <User>[],
+    );
+    if (duplicateMobile != null) {
+      setState(() => _mobileDuplicateError = duplicateMobile);
+      _formKey.currentState?.validate();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(duplicateMobile),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      return;
+    }
     final existedBefore = cachedUsers != null &&
         cachedUsers.any((u) => u.email.trim().toLowerCase() == submittedEmail);
 
@@ -597,7 +648,19 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       resolved = true;
       _cancelPollTimer();
       if (!mounted) return;
-      setState(() => _isSaving = false);
+      final lowerMsg = e.failure.displayMessage.toLowerCase();
+      final isPhoneConflict = (lowerMsg.contains('mobile') ||
+              lowerMsg.contains('phone')) &&
+          (lowerMsg.contains('already') ||
+              lowerMsg.contains('exists') ||
+              lowerMsg.contains('duplicate') ||
+              lowerMsg.contains('registered'));
+      setState(() {
+        _isSaving = false;
+        if (isPhoneConflict) {
+          _mobileDuplicateError = e.failure.displayMessage;
+        }
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(e.failure.displayMessage),
@@ -699,7 +762,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final user = ref.watch(currentUserProvider);
     final companies =
         ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
-    if (_isWeb && _isSingleManagerActor(actorRole)) {
+    if (_isSingleManagerActor(actorRole) ||
+        actorRole == UserRole.clientAdmin) {
       ref.watch(usersListProvider);
     }
     if (actorRole == UserRole.clientAdmin) {
@@ -731,6 +795,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
               controller: _mobileController,
               hintText: '10-digit number',
               keyboardType: TextInputType.phone,
+              errorText: _mobileDuplicateError,
+              onChanged: _onMobileChanged,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(10),
@@ -742,7 +808,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                 if (!RegExp(r'^\d{10}$').hasMatch(value)) {
                   return 'Must be 10 digits';
                 }
-                return null;
+                return _duplicateMobileError(value);
               },
             ),
           ],
@@ -963,6 +1029,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     bool isPassword = false,
     String? Function(String?)? validator,
     List<TextInputFormatter>? inputFormatters,
+    String? errorText,
+    ValueChanged<String>? onChanged,
   }) {
     return TextFormField(
       controller: controller,
@@ -970,6 +1038,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       obscureText: isPassword && !_isPasswordVisible,
       validator: validator,
       inputFormatters: inputFormatters,
+      onChanged: onChanged,
       style: const TextStyle(
         fontFamily: 'Montserrat',
         fontSize: 14,
@@ -978,6 +1047,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       ),
       decoration: InputDecoration(
         hintText: hintText,
+        errorText: errorText,
         hintStyle: TextStyle(
           fontFamily: 'Montserrat',
           fontSize: 13.5,
@@ -1479,7 +1549,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final user = ref.watch(currentUserProvider);
     final companies =
         ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
-    if (_isWeb && _isSingleManagerActor(actorRole)) {
+    if (_isSingleManagerActor(actorRole) ||
+        actorRole == UserRole.clientAdmin) {
       ref.watch(usersListProvider);
     }
     if (actorRole == UserRole.clientAdmin) {
@@ -1597,6 +1668,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                           controller: _mobileController,
                           hintText: 'Mobile Number',
                           keyboardType: TextInputType.phone,
+                          errorText: _mobileDuplicateError,
+                          onChanged: _onMobileChanged,
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
                             LengthLimitingTextInputFormatter(10),
@@ -1608,7 +1681,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                             if (!RegExp(r'^\d{10}$').hasMatch(value)) {
                               return 'Mobile number must be 10 digits';
                             }
-                            return null;
+                            return _duplicateMobileError(value);
                           },
                         ),
                       ],
@@ -1991,6 +2064,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     bool isPassword = false,
     String? Function(String?)? validator,
     List<TextInputFormatter>? inputFormatters,
+    String? errorText,
+    ValueChanged<String>? onChanged,
   }) {
     return TextFormField(
       controller: controller,
@@ -1998,6 +2073,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       obscureText: isPassword && !_isPasswordVisible,
       validator: validator,
       inputFormatters: inputFormatters,
+      onChanged: onChanged,
       style: const TextStyle(
         fontFamily: 'Montserrat',
         fontSize: 14,
@@ -2006,6 +2082,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       ),
       decoration: InputDecoration(
         hintText: hintText,
+        errorText: errorText,
         hintStyle: TextStyle(
           fontFamily: 'Montserrat',
           fontSize: 14,

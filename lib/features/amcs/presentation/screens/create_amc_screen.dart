@@ -671,6 +671,56 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     return errors;
   }
 
+  String? _duplicateMobileError() {
+    final mgrMobile = _mobileController.text.trim();
+    if (mgrMobile.isEmpty || !_isValidMobile(mgrMobile)) return null;
+
+    final currentCompanyId = _company?.id;
+    final currentPocId = _company?.poc?.id;
+    final currentPocPhone = normalizeMobileDigits(
+      _company?.poc?.phone ?? _company?.managerPhone ?? '',
+    );
+    final normalizedTarget = normalizeMobileDigits(mgrMobile);
+    if (widget.isEdit &&
+        currentPocPhone.isNotEmpty &&
+        currentPocPhone == normalizedTarget) {
+      return null;
+    }
+
+    final companies =
+        ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+    final users = ref.read(usersListProvider).valueOrNull ?? const [];
+    return duplicateMobileConflictMessage(
+      phone: mgrMobile,
+      users: users,
+      companies: companies,
+      excludeUserId: currentPocId?.toString(),
+      excludeCompanyId: currentCompanyId,
+      excludePhone: widget.isEdit ? currentPocPhone : null,
+    );
+  }
+
+  ({Map<String, String> fieldErrors, String displayMessage})?
+      _mapBackendMobileError(String raw) {
+    final lower = raw.toLowerCase();
+    final mentionsMobile = lower.contains('mobile') ||
+        lower.contains('phone') ||
+        lower.contains('contact');
+    final mentionsConflict = lower.contains('already') ||
+        lower.contains('exists') ||
+        lower.contains('duplicate') ||
+        lower.contains('registered') ||
+        lower.contains('unique') ||
+        lower.contains('in use');
+    if (!mentionsMobile || !mentionsConflict) return null;
+
+    final mgrMobile = _mobileController.text.trim();
+    final msg = mgrMobile.isNotEmpty
+        ? 'Mobile number ($mgrMobile) already exists ($raw). Please use a different mobile number.'
+        : raw;
+    return (fieldErrors: {'managerMobile': msg}, displayMessage: msg);
+  }
+
   ({Map<String, String> fieldErrors, String displayMessage})?
       _mapBackendEmailError(String raw) {
     final lower = raw.toLowerCase();
@@ -767,6 +817,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       final completeInvalid = v.length == 10 && !_isValidMobile(v);
       if (invalidPrefix || completeInvalid) {
         err = 'Please enter a valid Mobile Number';
+      } else if (v.length == 10) {
+        err = _duplicateMobileError();
       }
     }
     setState(() {
@@ -826,6 +878,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       errors['managerMobile'] = 'Please fill Mobile Number';
     } else if (!_isValidMobile(mgrMobile)) {
       errors['managerMobile'] = 'Please enter a valid Mobile Number';
+    } else {
+      final dupMobile = _duplicateMobileError();
+      if (dupMobile != null) errors['managerMobile'] = dupMobile;
     }
     if (mgrEmail.isEmpty) {
       errors['managerEmail'] = 'Please enter Email';
@@ -1109,15 +1164,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     } catch (e) {
       if (mounted) {
         final mappedEmail = _mapBackendEmailError('$e');
+        final mappedMobile = _mapBackendMobileError('$e');
+        final mapped = mappedEmail ?? mappedMobile;
         setState(() {
           _saving = false;
-          if (mappedEmail != null) {
+          if (mapped != null) {
             _webErrors
               ..clear()
-              ..addAll(mappedEmail.fieldErrors);
+              ..addAll(mapped.fieldErrors);
           }
         });
-        _showError(mappedEmail?.displayMessage ?? '$e');
+        _showError(mapped?.displayMessage ?? '$e');
       }
     }
   }

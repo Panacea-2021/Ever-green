@@ -1570,6 +1570,12 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
             excludeUserId: user.id,
           )
         : const <int, String>{};
+    final existingPhones = existingMobileNumbers(
+      users: usersAsync.valueOrNull ?? const <User>[],
+      companies: companies,
+      excludeUserId: user.id,
+      excludePhone: user.mobile,
+    );
     final edit = await showDialog<EditUserDialogResult>(
       context: context,
       builder: (dialogContext) => EditUserDialog(
@@ -1582,6 +1588,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         initialCompanyIds: selectedCompanies,
         showPassword: viewerIsSuperAdmin,
         existingManagersByCompany: existingManagersByCompany,
+        existingPhones: existingPhones,
       ),
     );
     if (edit == null || !mounted) return;

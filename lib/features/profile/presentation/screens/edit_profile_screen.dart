@@ -7,12 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/models/backend_models.dart' show Company;
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../users/data/user_provider.dart';
 import '../../../users/data/users_repository.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
@@ -243,6 +245,29 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    final phone = _phoneController.text.trim();
+    final role = ref.read(currentUserRoleProvider);
+    final usersAsync = ref.read(usersListProvider);
+    var existingUsers = usersAsync.valueOrNull;
+    if (existingUsers == null && canListUsers(role)) {
+      try {
+        existingUsers = await ref.read(usersListProvider.future);
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    final duplicatePhone = duplicateMobileConflictMessage(
+      phone: phone,
+      users: existingUsers ?? const <User>[],
+      companies: ref.read(companiesProvider).valueOrNull ?? const <Company>[],
+      excludeUserId: user.id,
+      excludePhone: user.phone,
+    );
+    if (duplicatePhone != null) {
+      _formKey.currentState?.validate();
+      _snack(duplicatePhone, error: true);
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     String? avatarUrl;
@@ -261,7 +286,6 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
     final name = _nameController.text.trim();
     final email = _emailController.text.trim();
-    final phone = _phoneController.text.trim();
     final location = _locationController.text.trim();
     final bio = _bioController.text.trim();
     final result = await ref.read(usersRepositoryProvider).updateUser(
@@ -412,7 +436,21 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                     if (!RegExp(r'^\d{10}$').hasMatch(v)) {
                                       return 'Mobile number must be 10 digits';
                                     }
-                                    return null;
+                                    final currentUser =
+                                        ref.read(currentUserProvider);
+                                    return duplicateMobileConflictMessage(
+                                      phone: v,
+                                      users: ref
+                                              .read(usersListProvider)
+                                              .valueOrNull ??
+                                          const <User>[],
+                                      companies: ref
+                                              .read(companiesProvider)
+                                              .valueOrNull ??
+                                          const <Company>[],
+                                      excludeUserId: currentUser?.id,
+                                      excludePhone: currentUser?.phone,
+                                    );
                                   },
                                 ),
                                 const SizedBox(height: 16),
