@@ -191,6 +191,8 @@ class User {
   final String name;
   final UserRole role;
   final String phone;
+  final String branchName;
+  final String address;
   final String location;
   final String? designation;
   final List<UserCompany> companies;
@@ -208,6 +210,8 @@ class User {
     required this.name,
     this.role = UserRole.client,
     this.phone = '',
+    this.branchName = '',
+    this.address = '',
     this.location = '',
     this.designation,
     this.companies = const [],
@@ -248,6 +252,11 @@ class User {
       );
     }
     final designation = json['designation']?.toString();
+    final rawBranch =
+        (json['branch_name'] ?? json['branchName'])?.toString().trim();
+    final resolvedBranch = (rawBranch != null && rawBranch.isNotEmpty)
+        ? rawBranch
+        : (companies.isNotEmpty ? companies.first.branchName : '');
     return User(
       id: '${json['id']}',
       email: json['email']?.toString() ?? '',
@@ -255,6 +264,8 @@ class User {
       role:
           UserRoleX.fromBackend(json['access_level']?.toString(), designation),
       phone: json['phone']?.toString() ?? '',
+      branchName: resolvedBranch,
+      address: (json['address'] ?? json['company_address'])?.toString() ?? '',
       location: json['location']?.toString() ?? '',
       designation: designation,
       companies: companies,
@@ -277,6 +288,8 @@ class User {
       name: json['name']?.toString() ?? '',
       role: UserRoleX.fromKey(json['role'] as String?),
       phone: json['phone']?.toString() ?? '',
+      branchName: (json['branchName'] ?? json['branch_name'])?.toString() ?? '',
+      address: json['address']?.toString() ?? '',
       location: json['location']?.toString() ?? '',
       designation: json['designation']?.toString(),
       companies: (json['companies'] as List? ?? const [])
@@ -300,6 +313,8 @@ class User {
       'name': name,
       'role': role.key,
       'phone': phone,
+      'branchName': branchName,
+      'address': address,
       'location': location,
       'designation': designation,
       'companies': companies.map((c) => c.toJson()).toList(),
@@ -319,6 +334,8 @@ class User {
     String? name,
     UserRole? role,
     String? phone,
+    String? branchName,
+    String? address,
     String? location,
     String? designation,
     List<UserCompany>? companies,
@@ -336,6 +353,8 @@ class User {
       name: name ?? this.name,
       role: role ?? this.role,
       phone: phone ?? this.phone,
+      branchName: branchName ?? this.branchName,
+      address: address ?? this.address,
       location: location ?? this.location,
       designation: designation ?? this.designation,
       companies: companies ?? this.companies,

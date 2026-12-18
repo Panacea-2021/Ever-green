@@ -29,6 +29,8 @@ class _StubUsersRepository implements UsersRepository {
     required String email,
     required String password,
     required UserRole role,
+    String branchName = '',
+    String address = '',
     String location = '',
     List<int> companyIds = const [],
     bool sendCredentials = true,

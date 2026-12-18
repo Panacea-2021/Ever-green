@@ -18,6 +18,8 @@ import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
+import '../../../branches/domain/branch.dart';
 import '../../../../features/users/data/user_provider.dart';
 import '../../data/users_repository.dart';
 
@@ -39,9 +41,12 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController(text: generatePassword());
   final _companyController = TextEditingController();
+  final _addressController = TextEditingController();
+  final _locationController = TextEditingController();
 
   UserRole? _selectedRole;
   int? _selectedCompanyId;
+  String? _selectedBranch;
   bool _isPasswordVisible = true;
   bool _sendCredentials = true;
   bool _isSaving = false;
@@ -102,6 +107,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     _emailController.dispose();
     _passwordController.dispose();
     _companyController.dispose();
+    _addressController.dispose();
+    _locationController.dispose();
     _amcSearchController.dispose();
     _amcFocusNode.dispose();
     _accessTypeController.dispose();
@@ -165,6 +172,119 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     );
   }
 
+  List<String> _branchOptions() {
+    final branchesAsync = ref.watch(branchesProvider);
+    final companies =
+        ref.watch(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    return mergeDatabaseBranches(
+      allBranches: branchesAsync.valueOrNull ?? const <Branch>[],
+      branchesLoaded: branchesAsync.hasValue,
+      companies: companies,
+      selectedBranch: _selectedBranch,
+    );
+  }
+
+  List<String> _branchOptionsRead() {
+    final branchesAsync = ref.read(branchesProvider);
+    final companies =
+        ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+    return mergeDatabaseBranches(
+      allBranches: branchesAsync.valueOrNull ?? const <Branch>[],
+      branchesLoaded: branchesAsync.hasValue,
+      companies: companies,
+      selectedBranch: _selectedBranch,
+    );
+  }
+
+  ({String branch, String address, String location}) _resolvePocDefaults(
+    int companyId, {
+    required List<Company> companies,
+    required List<User> users,
+    User? signedInUser,
+  }) {
+    Company? comp;
+    for (final c in companies) {
+      if (c.id == companyId) {
+        comp = c;
+        break;
+      }
+    }
+
+    User? manager;
+    if (signedInUser?.role == UserRole.clientAdmin &&
+        (signedInUser!.companies.isEmpty ||
+            signedInUser.companies.any((c) => c.id == companyId))) {
+      manager = signedInUser;
+    } else {
+      for (final u in users) {
+        if (u.role == UserRole.clientAdmin &&
+            u.companies.any((c) => c.id == companyId)) {
+          manager = u;
+          break;
+        }
+      }
+    }
+
+    String pickFirst(Iterable<String?> candidates) {
+      for (final c in candidates) {
+        final v = c?.trim() ?? '';
+        if (v.isNotEmpty) return v;
+      }
+      return '';
+    }
+
+    final managerCompany = manager?.companies
+        .where((c) => c.id == companyId)
+        .firstOrNull;
+    final rawBranch = pickFirst([
+      manager?.branchName,
+      managerCompany?.branchName,
+      comp?.branchName,
+    ]);
+    final branch = rawBranch.isEmpty
+        ? ''
+        : (matchManagedBranchName(rawBranch, _branchOptionsRead()) ?? rawBranch);
+    final address = pickFirst([
+      manager?.address,
+      comp?.raw['address']?.toString(),
+      comp?.location,
+      manager?.location,
+    ]);
+    final location = pickFirst([
+      manager?.location,
+      comp?.raw['city']?.toString(),
+      comp?.location,
+    ]);
+    return (branch: branch, address: address, location: location);
+  }
+
+  void _applyPocDefaultsForCompany(
+    int companyId, {
+    List<Company>? companiesOverride,
+    List<User>? usersOverride,
+    User? signedInUserOverride,
+  }) {
+    final companies = companiesOverride ??
+        ref.read(repo.companiesProvider).valueOrNull ??
+        const <Company>[];
+    final users =
+        usersOverride ?? ref.read(usersListProvider).valueOrNull ?? const <User>[];
+    final signedIn = signedInUserOverride ?? ref.read(currentUserProvider);
+    final resolved = _resolvePocDefaults(
+      companyId,
+      companies: companies,
+      users: users,
+      signedInUser: signedIn,
+    );
+    _selectedBranch = resolved.branch.isEmpty ? null : resolved.branch;
+    if (_addressController.text != resolved.address) {
+      _addressController.text = resolved.address;
+    }
+    if (_locationController.text != resolved.location) {
+      _locationController.text = resolved.location;
+    }
+  }
+
   /// Keeps both the display name and the backend company id in the form state
   /// so the selection survives further edits and is sent on save.
   void _selectCompany(Company company) {
@@ -174,6 +294,16 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       _companyController.text = company.displayName;
       _amcPickerOpen = false;
       _amcQuery = '';
+      if (_selectedRole == UserRole.client) {
+        _applyPocDefaultsForCompany(company.id);
+      } else if (_selectedRole == UserRole.clientAdmin) {
+        final companyBranch = company.branchName.trim();
+        if (companyBranch.isNotEmpty) {
+          _selectedBranch =
+              matchManagedBranchName(companyBranch, _branchOptionsRead()) ??
+                  companyBranch;
+        }
+      }
     });
     _amcSearchController.clear();
   }
@@ -211,6 +341,14 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       if (!value.isClientSide) {
         _selectedCompanyId = null;
         _companyController.clear();
+        _addressController.clear();
+        _locationController.clear();
+      } else if (value == UserRole.client && _selectedCompanyId != null) {
+        _applyPocDefaultsForCompany(_selectedCompanyId!);
+      } else if (value == UserRole.client) {
+        _selectedBranch = null;
+        _addressController.clear();
+        _locationController.clear();
       }
     });
   }
@@ -385,11 +523,20 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         _companyController.text = pick.displayName;
       }
     }
+    if (_selectedCompanyId != null) {
+      _applyPocDefaultsForCompany(
+        _selectedCompanyId!,
+        companiesOverride: companies,
+        usersOverride: const <User>[],
+        signedInUserOverride: user,
+      );
+    }
   }
 
-  /// Read-only field for auto-filled Access Type / Company (client admin).
-  Widget _buildLockedValueField(String value) {
+  /// Read-only field for auto-filled Access Type / Company (client admin / POC).
+  Widget _buildLockedValueField(String value, {Key? fieldKey}) {
     return Container(
+      key: fieldKey,
       height: kIsWeb ? 48 : 52,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
@@ -418,6 +565,94 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     );
   }
 
+  InputDecoration _formInputDecoration(String hintText, {bool isWeb = true}) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: isWeb ? 14 : 13.5,
+        fontWeight: FontWeight.w400,
+        color: Colors.grey.shade400,
+      ),
+      errorMaxLines: 2,
+      filled: true,
+      fillColor: isWeb ? Colors.white : const Color(0xFFF8FAF8),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFDCE5DE)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFDCE5DE)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: _green, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Colors.red, width: 1),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Colors.red, width: 1.5),
+      ),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: isWeb ? 16 : 14,
+        vertical: 14,
+      ),
+    );
+  }
+
+  Widget _buildBranchDropdown(List<String> branchOptions, {required bool isWeb}) {
+    final current = _selectedBranch?.trim();
+    final matched = matchManagedBranchName(current, branchOptions);
+    final effectiveValue = matched ??
+        ((current != null && current.isNotEmpty) ? current : null);
+    final options = <String>[
+      ...branchOptions,
+      if (effectiveValue != null &&
+          !branchOptions.any(
+            (b) => b.toLowerCase() == effectiveValue.toLowerCase(),
+          ))
+        effectiveValue,
+    ];
+    return KeyedSubtree(
+      key: const Key('addUserBranchDropdown'),
+      child: DropdownButtonFormField<String>(
+        key: ValueKey('addUserBranch-${effectiveValue ?? ''}'),
+        initialValue: effectiveValue,
+        isExpanded: true,
+        dropdownColor: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        style: const TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          color: Colors.black87,
+        ),
+        decoration: _formInputDecoration('Select branch', isWeb: isWeb),
+        hint: Text(
+          options.isEmpty ? 'No branches available' : 'Select branch',
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: isWeb ? 14 : 13.5,
+            color: Colors.grey.shade400,
+          ),
+        ),
+        items: [
+          for (final b in options)
+            DropdownMenuItem<String>(
+              value: b,
+              child: Text(b, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (value) => setState(() => _selectedBranch = value),
+      ),
+    );
+  }
+
   /// Client-side users must belong to an AMC (company); technicians never do.
   bool get _needsCompany => _selectedRole?.isClientSide ?? false;
 
@@ -427,6 +662,18 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       _selectedRole == UserRole.superAdmin ||
       _selectedRole == UserRole.manager ||
       (_selectedRole?.isTechnicianLevel ?? false);
+
+  bool _showBranchField(UserRole actorRole) =>
+      actorRole == UserRole.clientAdmin ||
+      _selectedRole == UserRole.manager ||
+      (_selectedRole?.isTechnicianLevel ?? false) ||
+      (_selectedRole?.isClientSide ?? false);
+
+  bool _showAddressLocationFields(UserRole actorRole) =>
+      actorRole == UserRole.clientAdmin || (_selectedRole?.isClientSide ?? false);
+
+  bool _isPocLocked(UserRole actorRole) =>
+      actorRole == UserRole.clientAdmin || _selectedRole == UserRole.client;
 
   Future<void> _handleSave() async {
     if (_isSaving) return;
@@ -619,6 +866,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                 email: _emailController.text.trim(),
                 password: _passwordController.text,
                 role: role,
+                branchName: (_selectedBranch ?? '').trim(),
+                address: _addressController.text.trim(),
+                location: _locationController.text.trim(),
                 companyIds: _needsCompany && _selectedCompanyId != null
                     ? [_selectedCompanyId!]
                     : const [],
@@ -684,6 +934,17 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<List<User>>>(usersListProvider, (_, next) {
+      if (!mounted || next.valueOrNull == null) return;
+      if (_selectedRole == UserRole.client && _selectedCompanyId != null) {
+        setState(() {
+          _applyPocDefaultsForCompany(
+            _selectedCompanyId!,
+            usersOverride: next.valueOrNull,
+          );
+        });
+      }
+    });
     if (_isWeb) return _buildWebScaffold();
 
     return Scaffold(
@@ -769,6 +1030,11 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     }
     if (actorRole == UserRole.clientAdmin) {
       _applyClientAdminDefaults(user: user, companies: companies);
+    }
+    final pocLocked = _isPocLocked(actorRole);
+    final branchOptions = _branchOptions();
+    if (_showBranchField(actorRole)) {
+      ref.watch(branchesProvider);
     }
 
     Widget nameField() => Column(
@@ -1001,6 +1267,60 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     else
                       _buildMobileCompanyField(),
                   ],
+                  if (_showBranchField(actorRole)) ...[
+                    const SizedBox(height: 14),
+                    _buildMobileFieldLabel('Branch'),
+                    const SizedBox(height: 6),
+                    if (pocLocked)
+                      _buildLockedValueField(
+                        (_selectedBranch ?? '').isEmpty
+                            ? (_selectedCompanyId == null
+                                ? 'Select Company / AMC'
+                                : '—')
+                            : _selectedBranch!,
+                        fieldKey: const Key('addUserBranchLockedField'),
+                      )
+                    else
+                      _buildBranchDropdown(branchOptions, isWeb: false),
+                  ],
+                  if (_showAddressLocationFields(actorRole)) ...[
+                    const SizedBox(height: 14),
+                    _buildMobileFieldLabel('Address'),
+                    const SizedBox(height: 6),
+                    if (pocLocked)
+                      _buildLockedValueField(
+                        _addressController.text.trim().isEmpty
+                            ? (_selectedCompanyId == null
+                                ? 'Select Company / AMC'
+                                : '—')
+                            : _addressController.text.trim(),
+                        fieldKey: const Key('addUserAddressLockedField'),
+                      )
+                    else
+                      _buildMobileTextField(
+                        fieldKey: const Key('addUserAddressField'),
+                        controller: _addressController,
+                        hintText: 'Enter address',
+                      ),
+                    const SizedBox(height: 14),
+                    _buildMobileFieldLabel('Location'),
+                    const SizedBox(height: 6),
+                    if (pocLocked)
+                      _buildLockedValueField(
+                        _locationController.text.trim().isEmpty
+                            ? (_selectedCompanyId == null
+                                ? 'Select Company / AMC'
+                                : '—')
+                            : _locationController.text.trim(),
+                        fieldKey: const Key('addUserLocationLockedField'),
+                      )
+                    else
+                      _buildMobileTextField(
+                        fieldKey: const Key('addUserLocationField'),
+                        controller: _locationController,
+                        hintText: 'Enter location',
+                      ),
+                  ],
                 ],
               );
             },
@@ -1023,6 +1343,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   }
 
   Widget _buildMobileTextField({
+    Key? fieldKey,
     required TextEditingController controller,
     required String hintText,
     TextInputType keyboardType = TextInputType.text,
@@ -1033,6 +1354,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     ValueChanged<String>? onChanged,
   }) {
     return TextFormField(
+      key: fieldKey,
       controller: controller,
       keyboardType: keyboardType,
       obscureText: isPassword && !_isPasswordVisible,
@@ -1556,6 +1878,11 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     if (actorRole == UserRole.clientAdmin) {
       _applyClientAdminDefaults(user: user, companies: companies);
     }
+    final pocLocked = _isPocLocked(actorRole);
+    final branchOptions = _branchOptions();
+    if (_showBranchField(actorRole)) {
+      ref.watch(branchesProvider);
+    }
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -1846,6 +2173,106 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                   ),
                 ],
               ),
+              if (_showBranchField(actorRole)) ...[
+                const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Branch',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.black87,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          if (pocLocked)
+                            _buildLockedValueField(
+                              (_selectedBranch ?? '').isEmpty
+                                  ? (_selectedCompanyId == null
+                                      ? 'Select Company / AMC'
+                                      : '—')
+                                  : _selectedBranch!,
+                              fieldKey: const Key('addUserBranchLockedField'),
+                            )
+                          else
+                            _buildBranchDropdown(branchOptions, isWeb: true),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: _showAddressLocationFields(actorRole)
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Location',
+                                  style: TextStyle(
+                                    fontFamily: 'Montserrat',
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.black87,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                if (pocLocked)
+                                  _buildLockedValueField(
+                                    _locationController.text.trim().isEmpty
+                                        ? (_selectedCompanyId == null
+                                            ? 'Select Company / AMC'
+                                            : '—')
+                                        : _locationController.text.trim(),
+                                    fieldKey:
+                                        const Key('addUserLocationLockedField'),
+                                  )
+                                else
+                                  _buildTextField(
+                                    fieldKey: const Key('addUserLocationField'),
+                                    controller: _locationController,
+                                    hintText: 'Location',
+                                  ),
+                              ],
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ],
+              if (_showAddressLocationFields(actorRole)) ...[
+                const SizedBox(height: 16),
+                const Text(
+                  'Address',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                if (pocLocked)
+                  _buildLockedValueField(
+                    _addressController.text.trim().isEmpty
+                        ? (_selectedCompanyId == null
+                            ? 'Select Company / AMC'
+                            : '—')
+                        : _addressController.text.trim(),
+                    fieldKey: const Key('addUserAddressLockedField'),
+                  )
+                else
+                  _buildTextField(
+                    fieldKey: const Key('addUserAddressField'),
+                    controller: _addressController,
+                    hintText: 'Address',
+                  ),
+              ],
               const SizedBox(height: 16),
             ],
           ),
@@ -2057,6 +2484,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   }
 
   Widget _buildTextField({
+    Key? fieldKey,
     required TextEditingController controller,
     required String hintText,
     TextInputType keyboardType = TextInputType.text,
@@ -2067,6 +2495,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     ValueChanged<String>? onChanged,
   }) {
     return TextFormField(
+      key: fieldKey,
       controller: controller,
       keyboardType: keyboardType,
       obscureText: isPassword && !_isPasswordVisible,

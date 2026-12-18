@@ -26,6 +26,8 @@ class UsersRepository {
     required String email,
     required String password,
     required UserRole role,
+    String branchName = '',
+    String address = '',
     String location = '',
     List<int> companyIds = const [],
     bool sendCredentials = true,
@@ -39,6 +41,8 @@ class UsersRepository {
         'email': email,
         'password': password,
         'location': location,
+        if (branchName.trim().isNotEmpty) 'branch_name': branchName.trim(),
+        if (address.trim().isNotEmpty) 'address': address.trim(),
         'access_level': role.accessLevel,
         if (designation != null && designation.trim().isNotEmpty)
           'designation': designation.trim()

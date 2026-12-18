@@ -1989,23 +1989,16 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   }
 
   List<String> _selectableBranchOptions() {
-    final branchesAsync = ref.watch(activeBranchesProvider);
+    final branchesAsync = ref.watch(branchesProvider);
+    final companies =
+        ref.watch(companiesProvider).valueOrNull ?? const <Company>[];
     final legacy = widget.isEdit ? _legacyBranchName : null;
-    if (branchesAsync.hasValue) {
-      return mergeSelectableBranches(
-        branchesAsync.valueOrNull ?? const <Branch>[],
-        legacyBranch: legacy,
-      );
-    }
-    final companyBranches = <String>{
-      for (final c in ref.read(companiesProvider).valueOrNull ?? const [])
-        if (c.branchName.trim().isNotEmpty) c.branchName.trim(),
-    };
-    final fallback = [
-      for (final name in {...defaultMasterBranches, ...companyBranches})
-        Branch(id: 0, name: name),
-    ];
-    return mergeSelectableBranches(fallback, legacyBranch: legacy);
+    return mergeDatabaseBranches(
+      allBranches: branchesAsync.valueOrNull ?? const <Branch>[],
+      branchesLoaded: branchesAsync.hasValue,
+      companies: companies,
+      selectedBranch: legacy,
+    );
   }
 
   Future<void> _pickBranch() async {

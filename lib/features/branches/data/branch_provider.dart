@@ -399,3 +399,46 @@ List<String> mergeSelectableBranches(
   }
   return result;
 }
+
+/// Builds dynamic dropdown branch options combining master branches from
+/// [allBranches] and distinct branch names present on database [companies]
+/// (excluding branches explicitly marked inactive in [allBranches]), while
+/// preserving [selectedBranch] so the dropdown value always remains valid.
+List<String> mergeDatabaseBranches({
+  required Iterable<Branch> allBranches,
+  bool branchesLoaded = true,
+  Iterable<Company> companies = const [],
+  String? selectedBranch,
+}) {
+  final inactiveLower = <String>{
+    for (final b in allBranches)
+      if (!b.isActive && b.name.trim().isNotEmpty) b.name.trim().toLowerCase(),
+  };
+
+  final byLower = <String, String>{};
+  final seedSource = branchesLoaded
+      ? [
+          for (final b in allBranches)
+            if (b.isActive && b.name.trim().isNotEmpty) b.name.trim(),
+        ]
+      : defaultMasterBranches;
+
+  for (final name in seedSource) {
+    byLower.putIfAbsent(name.toLowerCase(), () => name);
+  }
+  for (final c in companies) {
+    final clean = c.branchName.trim();
+    if (clean.isEmpty) continue;
+    final lower = clean.toLowerCase();
+    if (inactiveLower.contains(lower)) continue;
+    byLower.putIfAbsent(lower, () => clean);
+  }
+
+  final sel = selectedBranch?.trim() ?? '';
+  final list = byLower.values.toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  if (sel.isNotEmpty && !byLower.containsKey(sel.toLowerCase())) {
+    return [sel, ...list];
+  }
+  return list;
+}
