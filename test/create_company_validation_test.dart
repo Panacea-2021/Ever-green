@@ -728,7 +728,7 @@ void main() {
 
   for (final isWeb in [true, false]) {
     testWidgets(
-        'Update Company exposes all Service Type options (AMC, NC-AMC, C-AMC, Non-AMC, Regular) on ${isWeb ? "web" : "mobile"}',
+        'Update Company Service Type shows only AMC, Non-AMC, Regular (not NC-AMC/C-AMC) on ${isWeb ? "web" : "mobile"}',
         (tester) async {
       final repo = _RecordingAmcRepository();
       tester.view.physicalSize =
@@ -771,13 +771,16 @@ void main() {
       await tester.tap(serviceDropdown);
       await tester.pumpAndSettle();
 
-      for (final option in ['AMC', 'NC-AMC', 'C-AMC', 'Non-AMC', 'Regular']) {
+      for (final option in ['AMC', 'Non-AMC', 'Regular']) {
         expect(find.text(option), findsWidgets);
       }
+      expect(find.text('NC-AMC'), findsNothing);
+      expect(find.text('C-AMC'), findsNothing);
 
-      await tester.tap(find.text('NC-AMC').last);
+      await tester.tap(find.text('AMC').last);
       await tester.pumpAndSettle();
 
+      expect(find.text('AMC Category'), findsOneWidget);
       expect(find.text('Start Date'), findsOneWidget);
       expect(find.text('End Date'), findsOneWidget);
     });

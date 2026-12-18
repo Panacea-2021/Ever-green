@@ -89,35 +89,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     'Non-AMC',
     'Regular',
   ];
-  static const List<String> _editServiceTypeOptions = [
-    'AMC',
-    'NC-AMC',
-    'C-AMC',
-    'Non-AMC',
-    'Regular',
-  ];
   static const List<String> _amcCategoryOptions = ['NC-AMC', 'C-AMC'];
   static const String _serviceTypeHint = 'AMC (AMC / Non-AMC / Regular)';
   bool _serviceTypeSelected = false;
 
-  String? get _mobileServiceTypeValue {
-    if (!widget.isEdit) return _serviceType?.label;
-    if (_serviceType == CompanyServiceType.amc) {
-      return _amcType?.label ?? CompanyServiceType.amc.label;
-    }
-    return _serviceType?.label;
-  }
-
   /// Only AMC companies (including NC/C AMC) carry a contract date range.
   bool get _isAmc => _serviceType == CompanyServiceType.amc;
-
-  /// Field label: NC-AMC / C-AMC when set, otherwise AMC / Non-AMC / Regular.
-  String get _classificationLabel {
-    if (_serviceType == CompanyServiceType.amc) {
-      return _amcType?.label ?? CompanyServiceType.amc.label;
-    }
-    return _serviceType?.label ?? _serviceTypeHint;
-  }
 
   /// AMC sub-category shown in the AMC Category dropdown: 'NC AMC' / 'C AMC'
   /// when the company is an AMC and a category is chosen, else null (shows the
@@ -125,32 +102,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   String? get _amcCategoryValue {
     if (_serviceType != CompanyServiceType.amc || _amcType == null) return null;
     return _amcType!.label.replaceAll('-', ' ');
-  }
-
-  void _setClassification(String value) {
-    setState(() {
-      _serviceTypeSelected = true;
-      switch (value) {
-        case 'AMC':
-          _serviceType = CompanyServiceType.amc;
-        case 'NC-AMC':
-          _serviceType = CompanyServiceType.amc;
-          _amcType = AmcType.ncAmc;
-        case 'C-AMC':
-          _serviceType = CompanyServiceType.amc;
-          _amcType = AmcType.cAmc;
-        case 'Non-AMC':
-          _serviceType = CompanyServiceType.nonAmc;
-          _amcType = null;
-          _startDate = null;
-          _endDate = null;
-        case 'Regular':
-          _serviceType = CompanyServiceType.regular;
-          _amcType = null;
-          _startDate = null;
-          _endDate = null;
-      }
-    });
   }
 
   void _setServiceType(String? value) {
@@ -197,11 +148,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     required double fieldWidth,
     double offsetY = 56,
     bool categoryOnly = false,
-    bool amcEntry = true,
-    bool plainAmcEntry = false,
   }) {
     late OverlayEntry entry;
-    var amcExpanded = _isAmc || amcEntry;
     entry = OverlayEntry(
       builder: (overlayContext) {
         return StatefulBuilder(
@@ -211,7 +159,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               required VoidCallback onTap,
               bool indent = false,
               bool selected = false,
-              Widget? trailing,
             }) {
               return InkWell(
                 onTap: onTap,
@@ -231,7 +178,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           ),
                         ),
                       ),
-                      if (trailing != null) trailing,
                       if (selected)
                         const Icon(
                           Icons.check,
@@ -256,11 +202,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 });
                 return;
               }
-              if (plainAmcEntry && value == 'AMC') {
-                _setServiceType('AMC');
-                return;
-              }
-              _setClassification(value);
+              _setServiceType(value);
             }
 
             return Stack(
@@ -288,46 +230,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           shrinkWrap: true,
                           padding: EdgeInsets.zero,
                           children: [
-                            if (!categoryOnly && plainAmcEntry)
+                            if (!categoryOnly) ...[
                               row(
                                 label: 'AMC',
                                 selected: _isAmc,
                                 onTap: () => pick('AMC'),
                               ),
-                            if (!categoryOnly && amcEntry) ...[
-                              row(
-                                label: 'AMC',
-                                selected: _isAmc && _amcType == null,
-                                trailing: GestureDetector(
-                                  onTap: () => setOverlayState(
-                                    () => amcExpanded = !amcExpanded,
-                                  ),
-                                  child: Icon(
-                                    amcExpanded
-                                        ? Icons.expand_less
-                                        : Icons.expand_more,
-                                    size: 20,
-                                    color: Colors.black54,
-                                  ),
-                                ),
-                                onTap: () => pick('AMC'),
-                              ),
-                              if (amcExpanded) ...[
-                                row(
-                                  label: 'NC-AMC',
-                                  indent: true,
-                                  selected: _amcType == AmcType.ncAmc,
-                                  onTap: () => pick('NC-AMC'),
-                                ),
-                                row(
-                                  label: 'C-AMC',
-                                  indent: true,
-                                  selected: _amcType == AmcType.cAmc,
-                                  onTap: () => pick('C-AMC'),
-                                ),
-                              ],
-                            ],
-                            if (!categoryOnly) ...[
                               row(
                                 label: 'Non-AMC',
                                 selected:
@@ -1983,8 +1891,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                   _openServiceTypeMenu(
                     link: link,
                     fieldWidth: box.size.width,
-                    amcEntry: widget.isEdit,
-                    plainAmcEntry: !widget.isEdit,
                   );
                 },
                 child: Align(
@@ -1994,10 +1900,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                       style: _webValueStyle,
                       children: [
                         TextSpan(
-                          text: (!widget.isEdit && _isAmc) ||
-                                  (_isAmc && _amcType == null)
+                          text: _isAmc
                               ? 'AMC'
-                              : _classificationLabel,
+                              : (_serviceType?.label ?? _serviceTypeHint),
                           style: !widget.isEdit &&
                                   !_serviceTypeSelected &&
                                   _isAmc &&
@@ -2609,12 +2514,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               'Service Type',
               _pillDropdown(
                 hint: _serviceTypeHint,
-                value: _mobileServiceTypeValue,
-                items:
-                    widget.isEdit ? _editServiceTypeOptions : _serviceTypeOptions,
-                onChanged: (value) {
-                  if (value != null) _setClassification(value);
-                },
+                value: _serviceType?.label,
+                items: _serviceTypeOptions,
+                onChanged: _setServiceType,
               ),
             ),
 
