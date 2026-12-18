@@ -1792,6 +1792,17 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             ],
           ),
           const SizedBox(height: 8),
+          if ((e.location ?? '').trim().isNotEmpty ||
+              (e.floor ?? '').trim().isNotEmpty) ...[
+            Row(
+              children: [
+                Expanded(child: _buildSpecItem('Location', v(e.location))),
+                const SizedBox(width: 16),
+                Expanded(child: _buildSpecItem('Floor', v(e.floor))),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
           Row(
             children: [
               Expanded(child: _buildSpecItem('S.No', v(e.serialNumber))),

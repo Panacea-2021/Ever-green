@@ -2,7 +2,13 @@ import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/models/backend_models.dart';
 import 'package:evergreen/features/amcs/data/equipment_provider.dart';
 import 'package:evergreen/features/amcs/presentation/screens/add_equipment_screen.dart';
+import 'package:evergreen/features/amcs/presentation/screens/add_task_screen.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/tasks/data/task_provider.dart';
+import 'package:evergreen/features/tasks/domain/models/task_item.dart';
+import 'package:evergreen/features/tasks/presentation/screens/task_details_screen.dart';
+import 'package:evergreen/features/users/data/user_provider.dart';
+import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -161,5 +167,164 @@ void main() {
 
     expect(fakeApi.updatedId, 42);
     expect(fakeApi.updatedFields?['floor'], '3rd Floor');
+  });
+
+  testWidgets('TaskDetailsScreen displays equipment Floor directly',
+      (tester) async {
+    final directTask = TaskItem.fromService(
+      ServiceTask.fromJson({
+        'id': 91,
+        'status': 'open',
+        'task': {
+          'id': 901,
+          'ticket_no': 'EG-00901',
+          'name': 'Freezer Check',
+          'equipment': {
+            'id': 42,
+            'name': 'Walk-In Chiller',
+            'location': 'Kitchen Wing',
+            'floor': '2nd Floor',
+            'eg_serial_number': 'EG-42',
+          },
+        },
+      }),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.manager),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              email: 'mgr@example.com',
+              name: 'Manager',
+              role: UserRole.manager,
+            ),
+          ),
+          taskItemsProvider.overrideWithValue(AsyncData([directTask])),
+          usersListProvider.overrideWith((ref) async => const []),
+          taskTimelineProvider(901).overrideWith((ref) async => const []),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: TaskDetailsScreen(taskId: '901'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Floor'), findsOneWidget);
+    expect(find.text('2nd Floor'), findsOneWidget);
+    expect(find.text('Kitchen Wing · Floor: 2nd Floor'), findsOneWidget);
+  });
+
+  testWidgets(
+      'TaskDetailsScreen displays Floor via equipmentInfoProvider fallback',
+      (tester) async {
+    final fallbackTask = TaskItem.fromService(
+      ServiceTask.fromJson({
+        'id': 92,
+        'status': 'open',
+        'task': {
+          'id': 902,
+          'ticket_no': 'EG-00902',
+          'name': 'Chiller Noise',
+          'equipment': {
+            'id': 43,
+            'name': 'Rooftop Chiller',
+            'location': 'East Block',
+            'eg_serial_number': 'EG-43',
+          },
+        },
+      }),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.manager),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              email: 'mgr@example.com',
+              name: 'Manager',
+              role: UserRole.manager,
+            ),
+          ),
+          taskItemsProvider.overrideWithValue(AsyncData([fallbackTask])),
+          usersListProvider.overrideWith((ref) async => const []),
+          taskTimelineProvider(902).overrideWith((ref) async => const []),
+          equipmentInfoProvider('43').overrideWith(
+            (ref) async => EquipmentInfo(
+              equipment: Equipment.fromJson(const {
+                'id': 43,
+                'name': 'Rooftop Chiller',
+                'location': 'East Block',
+                'floor': '5th Floor',
+              }),
+              history: const [],
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: TaskDetailsScreen(taskId: '902'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Floor'), findsOneWidget);
+    expect(find.text('5th Floor'), findsOneWidget);
+  });
+
+  testWidgets('AddTaskScreen Equipment Specifications shows Floor',
+      (tester) async {
+    final equipment = Equipment.fromJson(const {
+      'id': 77,
+      'name': 'Cold Room',
+      'company_link': 3,
+      'location': 'Block B',
+      'floor': 'Basement 2',
+      'eg_serial_number': 'EG-77',
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.manager),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              email: 'mgr@example.com',
+              name: 'Manager',
+              role: UserRole.manager,
+            ),
+          ),
+          companiesProvider.overrideWith(
+            (ref) async => const [Company(id: 3, name: 'Acme Foods')],
+          ),
+          equipmentsProvider(3).overrideWith((ref) async => [equipment]),
+          issueTypesProvider.overrideWith((ref) async => const []),
+          activeTaskForEquipmentProvider(77).overrideWith((ref) async => null),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AddTaskScreen(
+            companyId: '3',
+            companyName: 'Acme Foods',
+            preselectEquipmentId: 77,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Floor : '), findsOneWidget);
+    expect(find.text('Basement 2'), findsOneWidget);
   });
 }

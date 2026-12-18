@@ -2025,11 +2025,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       if (kIsWeb) {
         ref.invalidate(equipmentsProvider);
         ref.invalidate(equipmentInfoProvider);
+        if (_isEdit) ref.invalidate(tasksProvider);
         showWebSuccessToast(context, successMsg);
       } else {
         _snack(successMsg);
         ref.invalidate(equipmentsProvider);
         ref.invalidate(equipmentInfoProvider);
+        if (_isEdit) ref.invalidate(tasksProvider);
       }
       if (mounted) {
         final createdFor = _companyId;

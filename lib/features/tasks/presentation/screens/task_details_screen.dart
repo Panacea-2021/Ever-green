@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/data/evergreen_repository.dart' show mediaUrl;
+import '../../../../core/data/evergreen_repository.dart'
+    show equipmentsProvider, mediaUrl;
+import '../../../../core/models/backend_models.dart' show Equipment;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../amcs/data/equipment_provider.dart' show equipmentInfoProvider;
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/task_provider.dart';
 import '../../../users/data/user_provider.dart' show usersListProvider;
@@ -89,6 +92,48 @@ class TaskDetailsScreen extends ConsumerWidget {
     }
 
     final equipment = task?.source?.equipment;
+    String resolveFloor() {
+      final direct = (equipment?.floor ?? '').trim();
+      if (direct.isNotEmpty) return direct;
+      final raw = task?.source?.raw ?? const <String, dynamic>{};
+      final rawTask = raw['task'] is Map ? raw['task'] as Map : raw;
+      for (final key in const [
+        'floor',
+        'floor_name',
+        'floorName',
+        'equipment_floor',
+        'equipmentFloor',
+      ]) {
+        final v = '${rawTask[key] ?? raw[key] ?? ''}'.trim();
+        if (v.isNotEmpty && v != 'null') return v;
+      }
+      final eqId = equipment?.id;
+      if (eqId == null || eqId <= 0) return '';
+      Equipment? matchIn(List<Equipment>? list) {
+        if (list == null) return null;
+        for (final e in list) {
+          if (e.id == eqId) return e;
+        }
+        return null;
+      }
+
+      if (ref.exists(equipmentsProvider(null))) {
+        final cached = matchIn(ref.watch(equipmentsProvider(null)).valueOrNull);
+        final f = (cached?.floor ?? '').trim();
+        if (f.isNotEmpty) return f;
+      }
+      final cid = equipment?.company?.id ?? equipment?.companyId;
+      if (cid != null && ref.exists(equipmentsProvider(cid))) {
+        final cached = matchIn(ref.watch(equipmentsProvider(cid)).valueOrNull);
+        final f = (cached?.floor ?? '').trim();
+        if (f.isNotEmpty) return f;
+      }
+      final info = ref.watch(equipmentInfoProvider('$eqId')).valueOrNull;
+      return (info?.equipment.floor ?? '').trim();
+    }
+
+    final individual = task?.isIndividual ?? false;
+    final floor = individual ? '' : resolveFloor();
     final serial = equipment == null
         ? ''
         : [equipment.egSerialNumber, equipment.serialNumber ?? '']
@@ -96,15 +141,19 @@ class TaskDetailsScreen extends ConsumerWidget {
             .join(' / ');
     final taskImg = task?.imageUrl ?? '';
 
-    final individual = task?.isIndividual ?? false;
     final title = taskTitle ?? task?.title ?? 'Task';
     final taskLocation = task?.source?.location ?? '';
-    final loc = location ??
+    final rawLoc = location ??
         (taskLocation.isNotEmpty ? taskLocation : null) ??
         (individual ? task?.address : null) ??
         task?.source?.company?.location ??
         equipment?.location ??
         '';
+    final loc = (!individual &&
+            floor.isNotEmpty &&
+            !rawLoc.toLowerCase().contains(floor.toLowerCase()))
+        ? (rawLoc.isEmpty ? floor : '$rawLoc · Floor: $floor')
+        : rawLoc;
     final stat = status ?? task?.lifecycleLabel ?? 'Not Started';
     final img = imageUrl ??
         (taskImg.startsWith('http')
@@ -295,6 +344,7 @@ class TaskDetailsScreen extends ConsumerWidget {
           lastUpdated,
           task?.source?.equipment?.serviceType?.name,
           equipmentImageUrl: task?.source?.equipment?.imageUrl,
+          floor: individual ? null : floor,
           priority: task?.priority.label,
           workDone: task?.resolutionNotes,
           feedback: task?.feedback,
@@ -1249,6 +1299,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     String lastUpdated,
     String? serviceType, {
     String? equipmentImageUrl,
+    String? floor,
     String? priority,
     String? workDone,
     String? feedback,
@@ -1363,6 +1414,16 @@ class TaskDetailsScreen extends ConsumerWidget {
                             child: _infoField(
                               'Equipment S.No',
                               serialNo.isEmpty ? '-' : serialNo,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (floor != null) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField(
+                              'Floor',
+                              floor.isEmpty ? '-' : floor,
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -1496,6 +1557,11 @@ class TaskDetailsScreen extends ConsumerWidget {
                         _mobileDetailRow(
                           'Equipment S.No',
                           serialNo.isEmpty ? '-' : serialNo,
+                        ),
+                      if (floor != null)
+                        _mobileDetailRow(
+                          'Floor',
+                          floor.isEmpty ? '-' : floor,
                         ),
                       const SizedBox(height: 10),
                       Container(
