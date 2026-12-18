@@ -17,8 +17,22 @@ import '../../features/dashboard/data/analytics_history_provider.dart';
 import '../../features/reports/data/reports_provider.dart';
 import '../../features/dashboard/data/analytics_provider.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
+import '../../features/users/data/user_provider.dart' show usersListProvider;
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
+
+void _retryDashboardData(WidgetRef ref) {
+  ref
+    ..invalidate(tasksProvider)
+    ..invalidate(taskCountsProvider)
+    ..invalidate(usersListProvider)
+    ..invalidate(dashboardUsersProvider)
+    ..invalidate(userStatsProvider)
+    ..invalidate(companiesProvider)
+    ..invalidate(monthlyStatsProvider)
+    ..invalidate(dashboardAnalyticsProvider)
+    ..invalidate(analyticsHistoryProvider);
+}
 
 /// Authenticated web dashboard with charts and visualizations
 class WebDashboardScreen extends ConsumerWidget {
@@ -91,10 +105,7 @@ class WebDashboardScreen extends ConsumerWidget {
                     if (taskCountsAsync.hasError) ...[
                       _DashboardDataError(
                         message: l10n?.taskTotalsCouldNotBeLoaded ?? 'Task totals could not be loaded.',
-                        onRetry: () {
-                          ref.invalidate(tasksProvider);
-                          ref.invalidate(taskCountsProvider);
-                        },
+                        onRetry: () => _retryDashboardData(ref),
                       ),
                       const SizedBox(height: 20),
                     ],
@@ -226,10 +237,7 @@ class _WebOrganizationSections extends ConsumerWidget {
         return _DashboardDataError(
           message: l10n?.orgAnalyticsCouldNotBeLoaded ?? 'Organization analytics could not be loaded.',
           error: analytics.error ?? history.error,
-          onRetry: () {
-            ref.invalidate(dashboardAnalyticsProvider);
-            ref.invalidate(analyticsHistoryProvider);
-          },
+          onRetry: () => _retryDashboardData(ref),
         );
       }
       // Render Business Summary immediately with available company/task

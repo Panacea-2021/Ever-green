@@ -99,20 +99,45 @@ class DashboardAnalytics {
 final dashboardAnalyticsProvider =
     FutureProvider.autoDispose<DashboardAnalytics>((ref) async {
   cacheFor(ref, listCacheDuration);
-  final results = await Future.wait([
-    ref.watch(dashboardUsersProvider.future),
-    ref.watch(taskCountsProvider.future),
-    ref.watch(companiesProvider.future),
-  ]);
-  final users = results[0] as List<User>?;
-  final companies = results[2] as List<Company>;
+
+  Object? firstError;
+  StackTrace? firstTrace;
+  Future<T?> capture<T>(Future<T> future) async {
+    try {
+      return await future;
+    } catch (e, st) {
+      firstError ??= e;
+      firstTrace ??= st;
+      return null;
+    }
+  }
+
+  final usersFuture = capture(ref.watch(dashboardUsersProvider.future));
+  final countsFuture = capture(ref.watch(taskCountsProvider.future));
+  final companiesFuture = capture(ref.watch(companiesProvider.future));
+
+  final users = await usersFuture;
+  final counts = await countsFuture;
+  final companies = await companiesFuture;
+  UserStats? stats;
+  if (users == null) {
+    stats = await capture(ref.watch(userStatsProvider.future));
+  }
+
+  if (users == null && stats == null && counts == null && companies == null) {
+    Error.throwWithStackTrace(
+      firstError ?? StateError('Organization analytics unavailable'),
+      firstTrace ?? StackTrace.current,
+    );
+  }
+
   final equipment = ref.exists(equipmentsProvider(null))
       ? (ref.read(equipmentsProvider(null)).valueOrNull ?? const <Equipment>[])
       : const <Equipment>[];
 
   final amcs = {for (final h in AmcHealth.values) h: 0};
   final seenCompanyIds = <int>{};
-  for (final c in companies) {
+  for (final c in companies ?? const <Company>[]) {
     if ((c.id > 0 && !seenCompanyIds.add(c.id)) || !c.isAmc) continue;
     final h = AmcHealth.of(c);
     amcs[h] = amcs[h]! + 1;
@@ -125,9 +150,9 @@ final dashboardAnalyticsProvider =
   return DashboardAnalytics(
     usersByRole: usersByRoleOf(
       users: users,
-      stats: users == null ? await ref.watch(userStatsProvider.future) : null,
+      stats: stats,
     ),
-    tasksByStatus: tasksByStatusOf(results[1] as TaskCounts),
+    tasksByStatus: tasksByStatusOf(counts ?? const TaskCounts({})),
     amcsByStatus: amcs,
     equipmentByStatus: byCondition,
   );

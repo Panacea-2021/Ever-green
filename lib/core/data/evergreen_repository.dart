@@ -242,9 +242,17 @@ const listCacheDuration = Duration(minutes: 5);
 
 /// Keeps an auto-dispose provider's value for [duration] after its last
 /// listener leaves, so moving between screens does not refetch it.
+/// Closes immediately if the provider emits an [AsyncError] so transient
+/// failures are never stuck in cache.
 void cacheFor(Ref ref, Duration duration) {
   final link = ref.keepAlive();
   Timer? timer;
+  ref.listenSelf((_, next) {
+    if (next is AsyncError) {
+      timer?.cancel();
+      link.close();
+    }
+  });
   ref.onCancel(() => timer = Timer(duration, link.close));
   ref.onResume(() => timer?.cancel());
   ref.onDispose(() => timer?.cancel());

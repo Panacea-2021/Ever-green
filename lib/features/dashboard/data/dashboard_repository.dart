@@ -225,15 +225,29 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
 /// role.
 final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) async {
   cacheFor(ref, listCacheDuration);
-  final serviceTasks = await ref.watch(tasksProvider.future);
   final role = ref.watch(currentUserRoleProvider);
   final user = ref.watch(currentUserProvider);
-  final scoped = scopeTasksForRoleBoard(
-    serviceTasks.map(ti.TaskItem.fromService),
-    role: role,
-    userId: user?.backendId ?? 0,
-  );
-  return TaskCounts(countByServiceStatus(scoped));
+  try {
+    final serviceTasks = await ref.watch(tasksProvider.future);
+    final scoped = scopeTasksForRoleBoard(
+      serviceTasks.map(ti.TaskItem.fromService),
+      role: role,
+      userId: user?.backendId ?? 0,
+    );
+    return TaskCounts(countByServiceStatus(scoped));
+  } catch (_) {
+    // Fall back to the lightweight aggregate endpoint if the full task list
+    // temporarily fails (e.g. 500/502/503 on a heavy payload), except for
+    // seniorTechnician where getAllTasksCount is global rather than role-scoped.
+    if (role != UserRole.seniorTechnician) {
+      try {
+        return await ref.read(dashboardRepositoryProvider).getTaskCounts();
+      } catch (_) {
+        rethrow;
+      }
+    }
+    rethrow;
+  }
 });
 
 /// Admin-only: watch it only for Super Admin / Manager.
