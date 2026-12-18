@@ -249,11 +249,36 @@ String formatTaskDuration(Duration d) {
   return '${minutes}m';
 }
 
+/// True when [e] is a self-claim "Assigned" step (technician accepted an
+/// open unassigned ticket). Manual and auto-assignment keep their Assigned
+/// row; those have a different actor than the engineer who was assigned.
+bool isSelfClaimAssignedEvent(TaskEvent e) {
+  if (e.type != TaskEventType.assigned) return false;
+  if (e.actorRole == 'system') return false;
+  final actor = e.actorName.trim().toLowerCase();
+  if (actor == 'automatic assignment') return false;
+  final targetId = e.targetId;
+  final actorId = e.actorId;
+  if (actorId != null && targetId != null) return actorId == targetId;
+  final target = (e.targetName ?? '').trim().toLowerCase();
+  return target.isNotEmpty && target == actor;
+}
+
+/// Timeline rows shown in Task Details: drops redundant self-claim
+/// "Assigned to …" entries when the engineer accepted directly.
+List<TaskEvent> visibleTimelineEvents(List<TaskEvent> events) {
+  final sorted = [...events]..sort((a, b) => a.at.compareTo(b.at));
+  return [
+    for (final e in sorted)
+      if (!isSelfClaimAssignedEvent(e)) e,
+  ];
+}
+
 /// The steps a service report shows (same rules as the backend's
 /// `reportTimeline`): raised, latest assignment, acceptance, first start,
 /// any escalations / de-escalations, last completion and closing.
 List<(DateTime, String, String)> reportSteps(List<TaskEvent> events) {
-  final sorted = [...events]..sort((a, b) => a.at.compareTo(b.at));
+  final sorted = visibleTimelineEvents(events);
   TaskEvent? first(Set<TaskEventType> types) {
     for (final e in sorted) {
       if (types.contains(e.type)) return e;

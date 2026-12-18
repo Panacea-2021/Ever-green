@@ -30,6 +30,7 @@ class UsersRepository {
     List<int> companyIds = const [],
     bool sendCredentials = true,
     String? designation,
+    String? avatarUrl,
   }) async {
     final result = await _api.post<dynamic>(
       'user/createUser',
@@ -46,6 +47,8 @@ class UsersRepository {
           'designation': role.designation,
         if (companyIds.isNotEmpty) 'company_link': companyIds,
         'send_credentials': sendCredentials,
+        if (avatarUrl != null && avatarUrl.trim().isNotEmpty)
+          'avatar_url': avatarUrl.trim(),
       },
     );
     return result.map((body) {
@@ -98,18 +101,42 @@ class UsersRepository {
   }
 
   /// `POST user/setUserActive {user_link, is_active}`.
+  /// When deactivating a service engineer who still has live tickets, pass
+  /// [reassignTo] so those tickets move before the account is closed.
   Future<Either<Failure, String>> setUserActive(
     int id, {
     required bool isActive,
+    int? reassignTo,
   }) async {
     final result = await _api.post<dynamic>(
       'user/setUserActive',
-      data: {'user_link': id, 'is_active': isActive},
+      data: {
+        'user_link': id,
+        'is_active': isActive,
+        if (reassignTo != null) 'reassign_to': reassignTo,
+      },
     );
     return result.map(
       (body) =>
           _message(body, isActive ? 'User activated' : 'User deactivated'),
     );
+  }
+
+  /// Active tickets from a setUserActive conflict (`errors.active_tasks`).
+  static List<TechnicianActiveTask> activeTasksFromFailure(Failure failure) {
+    if (failure is! ServerFailure) return const [];
+    final raw = failure.errors?['active_tasks'];
+    if (raw is! List) return const [];
+    return [
+      for (final row in raw)
+        if (row is Map)
+          TechnicianActiveTask(
+            taskId: int.tryParse('${row['task_id']}') ?? 0,
+            ticketNo: '${row['ticket_no'] ?? ''}',
+            name: '${row['name'] ?? ''}',
+            status: '${row['status'] ?? ''}',
+          ),
+    ].where((t) => t.taskId > 0).toList();
   }
 
   /// `POST user/deleteUser {user_link}`.
@@ -154,4 +181,19 @@ class UsersRepository {
     final message = body is Map ? body['message']?.toString().trim() : null;
     return (message == null || message.isEmpty) ? fallback : message;
   }
+}
+
+/// One live ticket still assigned to a service engineer being deactivated.
+class TechnicianActiveTask {
+  const TechnicianActiveTask({
+    required this.taskId,
+    required this.ticketNo,
+    required this.name,
+    required this.status,
+  });
+
+  final int taskId;
+  final String ticketNo;
+  final String name;
+  final String status;
 }

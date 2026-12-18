@@ -1605,6 +1605,42 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.update_outlined,
+                            size: 14,
+                            color: Colors.black.withValues(alpha: 0.4),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: RichText(
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              text: TextSpan(
+                                style: const TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: 'Updated At : ',
+                                    style: TextStyle(
+                                      color: Colors.black.withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: TaskBoardCard.formatDate(t.updatedAt),
+                                    style: const TextStyle(color: WebTokens.ink),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       if (t.isOverdue()) ...[
                         const SizedBox(height: 8),
                         Container(

@@ -72,10 +72,14 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_board(tasks: [
-      _task(title: 'Pump repair', companyName: 'Evergreen'),
-      _task(title: 'Motor replacement', companyName: 'ACME'),
-    ]));
+    await tester.pumpWidget(
+      _board(
+        tasks: [
+          _task(title: 'Pump repair', companyName: 'Evergreen'),
+          _task(title: 'Motor replacement', companyName: 'ACME'),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Pump repair'), findsOneWidget);
@@ -93,10 +97,14 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_board(tasks: [
-      _task(title: 'Pump repair', companyName: 'Evergreen'),
-      _task(title: 'Motor replacement', companyName: 'ACME'),
-    ]));
+    await tester.pumpWidget(
+      _board(
+        tasks: [
+          _task(title: 'Pump repair', companyName: 'Evergreen'),
+          _task(title: 'Motor replacement', companyName: 'ACME'),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
 
     await _enterSearch(tester, 'acme');
@@ -112,9 +120,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_board(tasks: [
-      _task(title: 'Pump repair', companyName: 'Evergreen'),
-    ]));
+    await tester.pumpWidget(
+      _board(
+        tasks: [
+          _task(title: 'Pump repair', companyName: 'Evergreen'),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
 
     await _enterSearch(tester, 'nonexistent');
@@ -130,10 +142,14 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_board(tasks: [
-      _task(title: 'Pump repair', companyName: 'Evergreen'),
-      _task(title: 'Motor replacement', companyName: 'ACME'),
-    ]));
+    await tester.pumpWidget(
+      _board(
+        tasks: [
+          _task(title: 'Pump repair', companyName: 'Evergreen'),
+          _task(title: 'Motor replacement', companyName: 'ACME'),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
 
     await _enterSearch(tester, 'pum');
@@ -152,14 +168,18 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(_board(tasks: [
-      _task(title: 'Alpha task', companyName: 'Evergreen'),
-      _task(
-        title: 'Beta task',
-        companyName: 'Evergreen',
-        status: TaskStatus.hold,
+    await tester.pumpWidget(
+      _board(
+        tasks: [
+          _task(title: 'Alpha task', companyName: 'Evergreen'),
+          _task(
+            title: 'Beta task',
+            companyName: 'Evergreen',
+            status: TaskStatus.hold,
+          ),
+        ],
       ),
-    ]));
+    );
     await tester.pumpAndSettle();
 
     // Select the Open filter: Beta (Hold) is excluded.

@@ -33,6 +33,7 @@ class _StubUsersRepository implements UsersRepository {
     List<int> companyIds = const [],
     bool sendCredentials = true,
     String? designation,
+    String? avatarUrl,
   }) =>
       _onCreate();
 

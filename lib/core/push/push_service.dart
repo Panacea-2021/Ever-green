@@ -29,9 +29,41 @@ String? pushPrefKeyForUser(User? user) {
   return null;
 }
 
+/// When push is turned off we store "muted since" so turning it back on can
+/// surface every notification that arrived during the mute window.
+String? pushMutedAtKeyForUser(User? user) {
+  final base = pushPrefKeyForUser(user);
+  return base == null ? null : '${base}_muted_at_ms';
+}
+
+Future<void> markPushMutedNow(User? user) async {
+  final key = pushMutedAtKeyForUser(user);
+  if (key == null) return;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setInt(key, DateTime.now().millisecondsSinceEpoch);
+}
+
+Future<int?> readPushMutedAtMs(User? user) async {
+  final key = pushMutedAtKeyForUser(user);
+  if (key == null) return null;
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getInt(key);
+}
+
+Future<void> clearPushMutedAt(User? user) async {
+  final key = pushMutedAtKeyForUser(user);
+  if (key == null) return;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.remove(key);
+}
+
 /// Reactive state mirroring whether push notifications are currently enabled
 /// for the signed-in user.
 final pushNotificationsEnabledProvider = StateProvider<bool>((ref) => false);
+
+/// Bumped when the user turns push back on so the live watchers flush every
+/// notification that arrived while muted (instead of treating them as baseline).
+final pushCatchupEpochProvider = StateProvider<int>((ref) => 0);
 
 class ForegroundPushPayload {
   final String title;
@@ -111,6 +143,8 @@ class PushService {
     'EverGreen updates',
     description: 'Ticket and service updates',
     importance: Importance.high,
+    playSound: true,
+    enableVibration: true,
   );
 
   /// Never throws: the app must still start if Firebase is unavailable.

@@ -49,6 +49,7 @@ dependencies:
   mobile_scanner: ^7.4.2
   image_picker: ^1.2.4
   file_picker: ^11.0.3
+  audioplayers: ^6.5.0
 
 dependency_overrides:
   # Override to avoid objective_c native build issues on Windows with spaces in path
@@ -70,6 +71,7 @@ flutter:
     - assets/images/landing/
     - assets/icons/
     - assets/videos/
+    - assets/sounds/
 
   fonts:
     - family: Montserrat

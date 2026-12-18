@@ -39,6 +39,7 @@ class PickerScaffold<T> extends StatefulWidget {
 
 class _PickerScaffoldState<T> extends State<PickerScaffold<T>> {
   String _query = '';
+  String _pendingQuery = '';
 
   @override
   Widget build(BuildContext context) {
@@ -226,9 +227,19 @@ class _PickerScaffoldState<T> extends State<PickerScaffold<T>> {
     );
   }
 
+  void _onQueryChanged(String value) {
+    _pendingQuery = value;
+    // Debounce so fuzzy filter does not run on every keystroke for large lists.
+    Future<void>.delayed(const Duration(milliseconds: 120), () {
+      if (!mounted || _pendingQuery != value) return;
+      if (_query == value) return;
+      setState(() => _query = value);
+    });
+  }
+
   Widget _webSearch() {
     return TextField(
-      onChanged: (v) => setState(() => _query = v),
+      onChanged: _onQueryChanged,
       cursorColor: pickerGreen,
       textInputAction: TextInputAction.search,
       style: const TextStyle(
@@ -287,11 +298,9 @@ class _PickerScaffoldState<T> extends State<PickerScaffold<T>> {
             }
             return Padding(
               padding: const EdgeInsets.only(bottom: gap),
-              child: IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: cells,
-                ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: cells,
               ),
             );
           },
@@ -335,7 +344,7 @@ class _PickerScaffoldState<T> extends State<PickerScaffold<T>> {
       borderRadius: BorderRadius.circular(32),
       child: TextField(
         autofocus: false,
-        onChanged: (v) => setState(() => _query = v),
+        onChanged: _onQueryChanged,
         cursorColor: pickerGreen,
         textInputAction: TextInputAction.search,
         style: const TextStyle(

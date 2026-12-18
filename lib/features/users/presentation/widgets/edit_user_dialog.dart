@@ -1,8 +1,14 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../../../../core/data/evergreen_repository.dart' show mediaUrl;
 import '../../../../core/models/backend_models.dart' as backend;
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../auth/domain/models/user_model.dart';
@@ -16,6 +22,8 @@ class EditUserDialogResult {
     required this.role,
     required this.companyIds,
     this.password,
+    this.pickedAvatar,
+    this.clearAvatar = false,
   });
 
   final String name;
@@ -26,6 +34,12 @@ class EditUserDialogResult {
 
   /// Null when the viewer cannot set passwords or left the field blank.
   final String? password;
+
+  /// Newly picked photo to upload before saving.
+  final XFile? pickedAvatar;
+
+  /// True when the existing photo should be removed.
+  final bool clearAvatar;
 }
 
 /// Edit-user form shown as a dialog. Uses labels above the inputs instead of
@@ -41,6 +55,7 @@ class EditUserDialog extends StatefulWidget {
     required this.roleChoices,
     required this.companies,
     required this.initialCompanyIds,
+    this.initialAvatarUrl,
     this.showPassword = false,
     this.existingManagersByCompany = const {},
   });
@@ -52,6 +67,9 @@ class EditUserDialog extends StatefulWidget {
   final List<UserRole> roleChoices;
   final List<backend.Company> companies;
   final Set<int> initialCompanyIds;
+
+  /// Existing profile picture URL, if any.
+  final String? initialAvatarUrl;
 
   /// Super Admin only: show the "set a new password" field.
   final bool showPassword;
@@ -83,6 +101,9 @@ class _EditUserDialogState extends State<EditUserDialog> {
   String? _emailError;
   String? _passwordError;
   String? _companyError;
+  XFile? _pickedAvatar;
+  bool _clearAvatar = false;
+  bool _pickingAvatar = false;
 
   /// Super Admin, EG Manager and every service engineer are not assigned to a
   /// company from this form. Company Manager and POC still are.
@@ -168,6 +189,190 @@ class _EditUserDialogState extends State<EditUserDialog> {
             ? const <int>[]
             : _selectedCompanies.toList(),
         password: password.isEmpty ? null : password,
+        pickedAvatar: _pickedAvatar,
+        clearAvatar: _clearAvatar,
+      ),
+    );
+  }
+
+  String? get _displayAvatarUrl {
+    if (_clearAvatar || _pickedAvatar != null) return null;
+    final url = mediaUrl(widget.initialAvatarUrl);
+    return url.isEmpty ? null : url;
+  }
+
+  Future<void> _pickAvatar() async {
+    if (_pickingAvatar) return;
+    final hasPhoto = _pickedAvatar != null ||
+        (!_clearAvatar && (widget.initialAvatarUrl?.trim().isNotEmpty ?? false));
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Profile picture',
+          style: TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt, color: AppColors.primary),
+              title: const Text('Take photo', style: TextStyle(fontFamily: 'Montserrat')),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library, color: AppColors.primary),
+              title: const Text(
+                'Choose from gallery',
+                style: TextStyle(fontFamily: 'Montserrat'),
+              ),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+            if (hasPhoto)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: AppColors.error),
+                title: const Text(
+                  'Remove photo',
+                  style: TextStyle(fontFamily: 'Montserrat'),
+                ),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null) return;
+    if (choice == 'remove') {
+      setState(() {
+        _pickedAvatar = null;
+        _clearAvatar = true;
+      });
+      return;
+    }
+    final source =
+        choice == 'camera' ? ImageSource.camera : ImageSource.gallery;
+    setState(() => _pickingAvatar = true);
+    try {
+      final XFile? file;
+      if (kIsWeb && source == ImageSource.camera) {
+        if (!mounted) return;
+        file = await captureWebPhoto(context);
+      } else {
+        file = await ImagePicker().pickImage(
+          source: source,
+          maxWidth: 800,
+          imageQuality: 80,
+        );
+      }
+      if (!mounted) return;
+      if (file != null) {
+        setState(() {
+          _pickedAvatar = file;
+          _clearAvatar = false;
+        });
+      }
+    } catch (_) {
+      // Keep the dialog open; the caller can try again.
+    } finally {
+      if (mounted) setState(() => _pickingAvatar = false);
+    }
+  }
+
+  Widget _buildAvatarPicker() {
+    Widget child;
+    if (_pickedAvatar != null) {
+      child = kIsWeb
+          ? Image.network(_pickedAvatar!.path, fit: BoxFit.cover)
+          : Image.file(File(_pickedAvatar!.path), fit: BoxFit.cover);
+    } else if (_displayAvatarUrl != null) {
+      child = Image.network(
+        _displayAvatarUrl!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => const Icon(
+          Icons.person_outline,
+          color: AppColors.primary,
+          size: 36,
+        ),
+      );
+    } else {
+      child = const Icon(
+        Icons.person_outline,
+        color: AppColors.primary,
+        size: 36,
+      );
+    }
+
+    return Center(
+      child: Column(
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: _pickAvatar,
+                  borderRadius: BorderRadius.circular(44),
+                  child: Container(
+                    width: 88,
+                    height: 88,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFFF2F7F3),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.3),
+                        width: 2,
+                      ),
+                    ),
+                    child: ClipOval(child: child),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: 0,
+                right: 0,
+                child: Material(
+                  color: AppColors.primary,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: _pickAvatar,
+                    child: SizedBox(
+                      width: 30,
+                      height: 30,
+                      child: _pickingAvatar
+                          ? const Padding(
+                              padding: EdgeInsets.all(7),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.camera_alt,
+                              color: Colors.white,
+                              size: 15,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            (_pickedAvatar != null || _displayAvatarUrl != null)
+                ? 'Change photo'
+                : 'Add profile picture',
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondaryLight,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -235,6 +440,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _buildAvatarPicker(),
+              const SizedBox(height: 18),
               _sectionLabel('Contact details'),
               const SizedBox(height: 12),
               _field(

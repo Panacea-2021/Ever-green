@@ -422,7 +422,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           // Location
           _pillField(_locationController, 'Location'),
           const SizedBox(height: 19),
-          // Floor
+          // Floor (optional)
           _pillField(_floorController, 'Floor'),
           const SizedBox(height: 19),
 
@@ -460,8 +460,8 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   bool _validateWebEquipment() {
     final errors = <String, String>{};
     // Only Company, Equipment Name and Serial Number are mandatory. Every
-    // other field (make, model, location, year, PM frequency, description,
-    // image) is optional on the website.
+    // other field (make, model, location, floor, year, PM frequency,
+    // description, image) is optional on the website.
     if (_needsCompany && _companyId == null) {
       errors['company'] = 'Please select Company';
     }
@@ -1179,7 +1179,11 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     final showBulkUpload = !_isEdit &&
         Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
     final bulkUploadButton = GestureDetector(
-      onTap: () => context.push(Routes.uploadEquipments),
+      onTap: () {
+        if (GoRouter.maybeOf(context) != null) {
+          context.push(Routes.uploadEquipments);
+        }
+      },
       child: Container(
         height: kIsWeb ? 40 : 46,
         alignment: Alignment.center,

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../../core/push/notification_sound.dart';
+
 class NotificationPopupData {
   final int id;
   final String title;
@@ -56,6 +58,9 @@ void showNotificationPopup({
     body: cleanBody,
     onTap: onTap,
   );
+
+  // Soft chime with every live notification (web + mobile).
+  unawaited(NotificationSound.play());
 
   // Only show one notification card at a time on screen.
   for (final timer in _popupTimers.values) {

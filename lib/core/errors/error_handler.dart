@@ -114,6 +114,20 @@ class ErrorHandler {
           statusCode: statusCode,
         );
 
+      case 409:
+        return Failure.server(
+          message: message,
+          statusCode: statusCode,
+          errors: data is Map<String, dynamic>
+              ? Map<String, dynamic>.from(
+                  (data['errors'] as Map?)?.cast<String, dynamic>() ??
+                      (data['data'] is Map
+                          ? Map<String, dynamic>.from(data['data'] as Map)
+                          : const <String, dynamic>{}),
+                )
+              : errors,
+        );
+
       case 422:
         return Failure.validation(
           message: message,
