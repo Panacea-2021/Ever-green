@@ -276,6 +276,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
         color: _green,
         onRefresh: () async {
           ref.invalidate(tasksProvider);
+          ref.invalidate(taskTimelineProvider);
           await ref.read(tasksProvider.future);
         },
         child: SingleChildScrollView(
@@ -746,7 +747,10 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
           ),
           const SizedBox(height: 8),
           TextButton(
-            onPressed: () => ref.invalidate(tasksProvider),
+            onPressed: () {
+              ref.invalidate(tasksProvider);
+              ref.invalidate(taskTimelineProvider);
+            },
             child: const Text('Retry', style: TextStyle(color: _green)),
           ),
         ],

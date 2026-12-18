@@ -214,9 +214,10 @@ final pendingScreenshotsProvider =
     StateProvider<Map<String, List<XFile>>>((ref) => const {});
 
 /// A ticket's timeline (`user/getTaskTimeline`), oldest step first.
+/// Kept uncached across page exits so reopening or refreshing Task Details
+/// always fetches the latest timeline events from the backend.
 final taskTimelineProvider = FutureProvider.autoDispose
     .family<List<TaskEvent>, int>((ref, taskId) async {
-  cacheFor(ref, listCacheDuration);
   final repo = ref.watch(evergreenRepositoryProvider);
   final body = unwrap(
     await repo.api.post<dynamic>(

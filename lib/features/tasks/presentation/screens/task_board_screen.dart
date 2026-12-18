@@ -354,6 +354,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                       color: _green,
                       onRefresh: () async {
                         ref.invalidate(tasksProvider);
+                        ref.invalidate(taskTimelineProvider);
                         await ref.read(tasksProvider.future);
                       },
                       child: all.isEmpty && async.isLoading
@@ -417,6 +418,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
               color: _green,
               onRefresh: () async {
                 ref.invalidate(tasksProvider);
+                ref.invalidate(taskTimelineProvider);
                 await ref.read(tasksProvider.future);
               },
               child: body,

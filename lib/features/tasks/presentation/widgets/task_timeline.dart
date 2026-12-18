@@ -36,23 +36,50 @@ class TaskTimelineCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.timeline_rounded, color: _blueTitle),
-              SizedBox(width: 8),
-              Text(
-                'Timeline',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: _blueTitle,
+              const Icon(Icons.timeline_rounded, color: _blueTitle),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Timeline',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: _blueTitle,
+                  ),
                 ),
               ),
+              if (async.isRefreshing)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: _green,
+                    ),
+                  ),
+                )
+              else
+                IconButton(
+                  key: const Key('timelineRefreshButton'),
+                  tooltip: 'Refresh timeline',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => ref.invalidate(taskTimelineProvider(taskId)),
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    size: 20,
+                    color: _blueTitle,
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 14),
           async.when(
+            skipLoadingOnRefresh: true,
             loading: () => const Padding(
               padding: EdgeInsets.symmetric(vertical: 20),
               child: Center(child: CircularProgressIndicator(color: _green)),

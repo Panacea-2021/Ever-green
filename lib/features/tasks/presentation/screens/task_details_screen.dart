@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart'
-    show equipmentsProvider, mediaUrl;
+    show equipmentsProvider, mediaUrl, tasksProvider;
 import '../../../../core/models/backend_models.dart' show Equipment;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
@@ -27,7 +27,7 @@ import '../../../../web/widgets/web_header_actions.dart';
 /// - Task Details card with footer
 /// - Role-based Actions card (the workflow moved off the board cards)
 /// - Edit controls for Super Admin / Manager
-class TaskDetailsScreen extends ConsumerWidget {
+class TaskDetailsScreen extends ConsumerStatefulWidget {
   final String taskId;
 
   final String? taskTitle;
@@ -62,11 +62,45 @@ class TaskDetailsScreen extends ConsumerWidget {
     this.lastUpdatedOn,
   });
 
+  @override
+  ConsumerState<TaskDetailsScreen> createState() => _TaskDetailsScreenState();
+}
+
+class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
   static const Color _green = Color(0xFF106220);
   static const Color _greenTitle = Color(0xFF11682E);
   static const Color _blueTitle = Color(0xFF5B899E);
   static const Color _lightGreenBg = Color(0xFFEBF0EA);
   static const String _defaultImage = 'assets/images/task_img_1.png';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Fetch latest task + timeline on every open/page reload instead of
+      // relying on a cached timeline from an earlier visit.
+      ref.invalidate(tasksProvider);
+      final parsedId = int.tryParse(widget.taskId);
+      if (parsedId != null && parsedId > 0) {
+        ref.invalidate(taskTimelineProvider(parsedId));
+      }
+    });
+  }
+
+  Future<void> _refresh([int? resolvedTaskId]) async {
+    final id = resolvedTaskId ?? int.tryParse(widget.taskId);
+    ref.invalidate(tasksProvider);
+    if (id != null && id > 0) {
+      ref.invalidate(taskTimelineProvider(id));
+    }
+    try {
+      await Future.wait<void>([
+        ref.read(tasksProvider.future),
+        if (id != null && id > 0) ref.read(taskTimelineProvider(id).future),
+      ]);
+    } catch (_) {}
+  }
 
   static String _fmt(DateTime? d) {
     if (d == null) return '';
@@ -76,7 +110,21 @@ class TaskDetailsScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final taskId = widget.taskId;
+    final taskTitle = widget.taskTitle;
+    final location = widget.location;
+    final status = widget.status;
+    final imageUrl = widget.imageUrl;
+    final companyName = widget.companyName;
+    final clientName = widget.clientName;
+    final mobile = widget.mobile;
+    final technician = widget.technician;
+    final technicianMobile = widget.technicianMobile;
+    final createdOn = widget.createdOn;
+    final serialNumber = widget.serialNumber;
+    final description = widget.description;
+    final lastUpdatedOn = widget.lastUpdatedOn;
     final async = ref.watch(taskItemsProvider);
     final tasks = async.value ?? const <TaskItem>[];
     final match = tasks.where((t) => t.id == taskId).toList();
@@ -274,6 +322,7 @@ class TaskDetailsScreen extends ConsumerWidget {
               : (img.startsWith('http://') || img.startsWith('https://')
                   ? [img]
                   : const []),
+          onRefresh: () => _refresh(task?.taskId),
         ),
         if (task != null) _buildImagesRow(context, task),
         Padding(
@@ -368,31 +417,37 @@ class TaskDetailsScreen extends ConsumerWidget {
     // On web, register the Edit action in the module header so there is a
     // single "Task Details" heading (the frame's) with the Edit button on the
     // right, instead of a duplicate heading inside the page.
-    if (kIsWeb && canEdit && task != null) {
+    if (kIsWeb && task != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
         if (ModalRoute.of(context)?.isCurrent != true) return;
         ref.read(webHeaderActionsProvider).setActions([
           WebHeaderAction(
-            label: 'Edit',
-            icon: Icons.edit,
-            isPrimary: true,
-            onPressed: () => _openEditTask(
-              context,
-              task,
-              title: title,
-              loc: loc,
-              stat: stat,
-              company: company,
-              client: client,
-              mob: mob,
-              tech: tech,
-              techMob: techMob,
-              created: created,
-              sNo: sNo,
-              desc: desc,
-            ),
+            label: 'Refresh',
+            icon: Icons.refresh,
+            onPressed: () => _refresh(task.taskId),
           ),
+          if (canEdit)
+            WebHeaderAction(
+              label: 'Edit',
+              icon: Icons.edit,
+              isPrimary: true,
+              onPressed: () => _openEditTask(
+                context,
+                task,
+                title: title,
+                loc: loc,
+                stat: stat,
+                company: company,
+                client: client,
+                mob: mob,
+                tech: tech,
+                techMob: techMob,
+                created: created,
+                sNo: sNo,
+                desc: desc,
+              ),
+            ),
         ]);
       });
     }
@@ -401,18 +456,32 @@ class TaskDetailsScreen extends ConsumerWidget {
       backgroundColor:
           kIsWeb ? const Color(0xFFF3F7F3) : const Color(0xFFF5F8F5),
       body: kIsWeb
-          ? SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1040),
-                  child: details,
+          ? RefreshIndicator(
+              color: _green,
+              onRefresh: () => _refresh(task?.taskId),
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1040),
+                    child: details,
+                  ),
                 ),
               ),
             )
           : Column(
               children: [
-                Expanded(child: SingleChildScrollView(child: details)),
+                Expanded(
+                  child: RefreshIndicator(
+                    color: _green,
+                    onRefresh: () => _refresh(task?.taskId),
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: details,
+                    ),
+                  ),
+                ),
                 if (editButton != null) editButton,
               ],
             ),
@@ -423,6 +492,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     BuildContext context,
     String img, {
     List<String> viewerImages = const [],
+    VoidCallback? onRefresh,
   }) {
     final fallback = Container(
       color: const Color(0xFF87CEEB),
@@ -519,17 +589,39 @@ class TaskDetailsScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      AppLocalizations.of(context)?.taskDetails ??
-                          'Task Details',
-                      style: const TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 19,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                        letterSpacing: -0.4,
+                    Expanded(
+                      child: Text(
+                        AppLocalizations.of(context)?.taskDetails ??
+                            'Task Details',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 19,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                          letterSpacing: -0.4,
+                        ),
                       ),
                     ),
+                    if (onRefresh != null)
+                      Material(
+                        key: const Key('taskDetailsMobileRefreshButton'),
+                        color: Colors.black.withValues(alpha: 0.32),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: onRefresh,
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Icon(
+                              Icons.refresh_rounded,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1813,12 +1905,12 @@ class TaskDetailsScreen extends ConsumerWidget {
       return;
     }
     context.push(
-      '${Routes.addTask}/edit?taskId=$taskId',
+      '${Routes.addTask}/edit?taskId=${widget.taskId}',
       extra: {
         'isEdit': true,
         'companyName': company,
         'editTask': {
-          'taskId': taskId,
+          'taskId': widget.taskId,
           'taskTitle': title,
           'location': loc,
           'status': stat,
