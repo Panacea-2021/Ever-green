@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 
 // The backend bulk uploads read the first row of every sheet as headers,
@@ -56,60 +57,58 @@ const equipmentSampleRows = [
   ],
 ];
 
-/// `uploadCompanyData` headers. company_name and branch_name are required.
-/// gst_number is the 15-character GSTIN of the company.
-/// Admin name/phone/email may all be blank; if supplied, all three are needed.
-/// A blank password imports with a temporary default. service_type: amc,
-/// non_amc or regular; blank stays unset. amc_type and dates are optional.
+/// `uploadCompanyData` headers matching the Create Company UI fields.
+/// Company Name, Branch Name, GST Number and Company Address are company
+/// details; Manager Name/Mobile Number/Manager Email/Password are optional
+/// (if supplied, Name, Mobile Number and Email are needed).
+/// service_type: amc, non_amc or regular; amc_type / AMC Category: c_amc or
+/// nc_amc; dates are YYYY-MM-DD.
 const companyTemplateHeaders = [
-  'company_name',
-  'branch_name',
-  'gst_number',
-  'admin_name',
-  'admin_phone',
-  'admin_email',
-  'admin_password',
-  'admin_location',
-  'service_type',
-  'amc_type',
-  'start_date',
-  'end_date',
-  'company_email',
-  'company_location',
+  'Company Name',
+  'Branch Name',
+  'Company Email',
+  'GST Number',
+  'Company Address',
+  'Service Type',
+  'AMC Category',
+  'Start Date',
+  'End Date',
+  'Manager Name',
+  'Mobile Number',
+  'Manager Email',
+  'Password',
 ];
 
 const companySampleRows = [
   [
     'Croma',
     'Madhapur',
+    'madhapur@croma.example.com',
     '36AAACC1234F1Z5',
-    'Ravi Kumar',
-    '9876543210',
-    'ravi.kumar@example.com',
-    'Ravi@123',
-    'Hyderabad',
+    'Plot 12, Hitech City Road, Madhapur, Hyderabad',
     'amc',
     'c_amc',
     '2026-11-01',
     '2027-10-31',
-    'madhapur@croma.example.com',
-    'Plot 12, Hitech City Road, Madhapur, Hyderabad',
+    'Ravi Kumar',
+    '9876543210',
+    'ravi.kumar@example.com',
+    'Ravi@123',
   ],
   [
     'DMart',
     'Kukatpally',
+    'kukatpally@dmart.example.com',
     '36AAACD5678G1Z2',
-    'Anita Sharma',
-    '9123456780',
-    'anita.sharma@example.com',
-    'Anita@123',
-    'Hyderabad',
+    'KPHB Colony, Kukatpally, Hyderabad',
     'non_amc',
     '',
     '',
     '',
-    'kukatpally@dmart.example.com',
-    'KPHB Colony, Kukatpally, Hyderabad',
+    'Anita Sharma',
+    '9123456780',
+    'anita.sharma@example.com',
+    'Anita@123',
   ],
 ];
 
@@ -230,6 +229,252 @@ Uint8List buildXlsxTemplate(
     for (final e in files.entries) e.key: utf8.encode(e.value),
   });
 }
+
+/// Maps website/mobile Create Company Excel headers (lowercased, punctuation &
+/// spaces normalized to underscores) to backend `uploadCompanyData` keys.
+const Map<String, String> companyUploadHeaderAliases = {
+  'company_name': 'company_name',
+  'branch_name': 'branch_name',
+  'enter_branch_name': 'branch_name',
+  'company_email': 'company_email',
+  'gst_number': 'gst_number',
+  'gst': 'gst_number',
+  'gstin': 'gst_number',
+  'gstin_number': 'gst_number',
+  'company_address': 'company_location',
+  'company_location': 'company_location',
+  'address': 'company_location',
+  'service_type': 'service_type',
+  'amc_category': 'amc_type',
+  'amc_type': 'amc_type',
+  'start_date': 'start_date',
+  'end_date': 'end_date',
+  'manager_name': 'admin_name',
+  'company_manager_name': 'admin_name',
+  'admin_name': 'admin_name',
+  'name': 'admin_name',
+  'mobile_number': 'admin_phone',
+  'manager_mobile': 'admin_phone',
+  'manager_mobile_number': 'admin_phone',
+  'phone': 'admin_phone',
+  'admin_phone': 'admin_phone',
+  'manager_email': 'admin_email',
+  'company_manager_email': 'admin_email',
+  'email': 'admin_email',
+  'admin_email': 'admin_email',
+  'password': 'admin_password',
+  'manager_password': 'admin_password',
+  'admin_password': 'admin_password',
+  'admin_location': 'admin_location',
+};
+
+String _unescapeXml(String raw) => raw
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&amp;', '&');
+
+String _escapeXml(String raw) =>
+    const HtmlEscape(HtmlEscapeMode.element).convert(raw);
+
+List<String> _parseSharedStrings(String xml) {
+  final siRe = RegExp(r'<si\b[^>]*>(.*?)</si>', dotAll: true);
+  final tRe = RegExp(r'<t\b[^>]*>(.*?)</t>', dotAll: true);
+  return [
+    for (final si in siRe.allMatches(xml))
+      [
+        for (final t in tRe.allMatches(si.group(1) ?? ''))
+          _unescapeXml(t.group(1) ?? ''),
+      ].join(),
+  ];
+}
+
+String? _readCellText(
+  String attrs,
+  String inner,
+  List<String> sharedStrings,
+) {
+  final typeMatch = RegExp(r'''\bt="([^"]+)"''').firstMatch(attrs);
+  final type = typeMatch?.group(1);
+  if (type == 'inlineStr') {
+    final tRe = RegExp(r'<t\b[^>]*>(.*?)</t>', dotAll: true);
+    final parts = [
+      for (final m in tRe.allMatches(inner)) _unescapeXml(m.group(1) ?? ''),
+    ];
+    return parts.join();
+  }
+  final vMatch = RegExp(r'<v\b[^>]*>(.*?)</v>', dotAll: true).firstMatch(inner);
+  if (vMatch == null) return null;
+  final rawVal = vMatch.group(1) ?? '';
+  if (type == 's') {
+    final idx = int.tryParse(rawVal.trim());
+    if (idx == null || idx < 0 || idx >= sharedStrings.length) return null;
+    return sharedStrings[idx];
+  }
+  if (type == 'str' || type == null) {
+    return _unescapeXml(rawVal);
+  }
+  return null;
+}
+
+/// Normalizes an uploaded company `.xlsx` workbook so headers matching the
+/// Create Company UI (e.g. `Company Address`, `AMC Category`, `Manager Name`,
+/// `Mobile Number`, `Manager Email`, `Password`) and UI values (`Non-AMC`,
+/// `C-AMC`, `NC-AMC`) are converted to the backend `uploadCompanyData` keys.
+Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
+  if (xlsxBytes.isEmpty) return xlsxBytes;
+  try {
+    final archive = ZipDecoder().decodeBytes(xlsxBytes);
+    var sharedStrings = const <String>[];
+    for (final f in archive) {
+      if (f.isFile && f.name == 'xl/sharedStrings.xml') {
+        final raw = f.readBytes();
+        if (raw != null) {
+          sharedStrings = _parseSharedStrings(utf8.decode(raw));
+        }
+        break;
+      }
+    }
+
+    final rowRe = RegExp(
+      r'(<row\b[^>]*\br="(\d+)"[^>]*>)(.*?)(</row>)',
+      dotAll: true,
+    );
+    final cellRe = RegExp(
+      r'<c\b([^>]*)>(.*?)</c>|<c\b([^/>]*)\s*/>',
+      dotAll: true,
+    );
+    final refRe = RegExp(r'''\br="([A-Z]+)\d+"''');
+    final fullRefRe = RegExp(r'''\br="([^"]+)"''');
+    final styleRe = RegExp(r'''\bs="([^"]+)"''');
+
+    var anyModified = false;
+    final updatedFiles = <String, Uint8List>{};
+
+    for (final f in archive) {
+      if (!f.isFile ||
+          !f.name.startsWith('xl/worksheets/sheet') ||
+          !f.name.endsWith('.xml')) {
+        continue;
+      }
+      final rawBytes = f.readBytes();
+      if (rawBytes == null) continue;
+      final xml = utf8.decode(rawBytes);
+      var sheetModified = false;
+      String? serviceTypeCol;
+      String? amcTypeCol;
+
+      final rewritten = xml.replaceAllMapped(rowRe, (rowMatch) {
+        final rowOpen = rowMatch.group(1)!;
+        final rowNum = int.tryParse(rowMatch.group(2) ?? '') ?? 0;
+        final rowBody = rowMatch.group(3)!;
+        final rowClose = rowMatch.group(4)!;
+
+        if (rowNum == 1) {
+          final newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
+            final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
+            final inner = cellMatch.group(2);
+            if (inner == null) return cellMatch.group(0)!;
+            final text = _readCellText(attrs, inner, sharedStrings);
+            if (text == null) return cellMatch.group(0)!;
+            final normalizedKey = text
+                .trim()
+                .replaceAll('*', '')
+                .trim()
+                .toLowerCase()
+                .replaceAll(RegExp(r'[\s\-_]+'), '_');
+            final mapped = companyUploadHeaderAliases[normalizedKey];
+            if (mapped == null) return cellMatch.group(0)!;
+
+            final colLetter = refRe.firstMatch(attrs)?.group(1);
+            if (mapped == 'service_type' && colLetter != null) {
+              serviceTypeCol = colLetter;
+            } else if (mapped == 'amc_type' && colLetter != null) {
+              amcTypeCol = colLetter;
+            }
+
+            if (mapped == text.trim()) return cellMatch.group(0)!;
+            sheetModified = true;
+            final fullRef = fullRefRe.firstMatch(attrs)?.group(1);
+            final style = styleRe.firstMatch(attrs)?.group(1);
+            final rAttr = fullRef != null ? ' r="$fullRef"' : '';
+            final sAttr = style != null ? ' s="$style"' : '';
+            return '<c$rAttr$sAttr t="inlineStr">'
+                '<is><t xml:space="preserve">${_escapeXml(mapped)}</t></is></c>';
+          });
+          return '$rowOpen$newBody$rowClose';
+        }
+
+        if (rowNum > 1 && (serviceTypeCol != null || amcTypeCol != null)) {
+          final newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
+            final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
+            final inner = cellMatch.group(2);
+            if (inner == null) return cellMatch.group(0)!;
+            final colLetter = refRe.firstMatch(attrs)?.group(1);
+            if (colLetter == null ||
+                (colLetter != serviceTypeCol && colLetter != amcTypeCol)) {
+              return cellMatch.group(0)!;
+            }
+            final text = _readCellText(attrs, inner, sharedStrings);
+            if (text == null) return cellMatch.group(0)!;
+            final key = text
+                .trim()
+                .toLowerCase()
+                .replaceAll(RegExp(r'[\s\-_]+'), '_');
+            String? mappedValue;
+            if (colLetter == serviceTypeCol) {
+              mappedValue = switch (key) {
+                'amc' => 'amc',
+                'non_amc' => 'non_amc',
+                'regular' => 'regular',
+                _ => null,
+              };
+            } else if (colLetter == amcTypeCol) {
+              mappedValue = switch (key) {
+                'c_amc' => 'c_amc',
+                'nc_amc' => 'nc_amc',
+                _ => null,
+              };
+            }
+            if (mappedValue == null || mappedValue == text.trim()) {
+              return cellMatch.group(0)!;
+            }
+            sheetModified = true;
+            final fullRef = fullRefRe.firstMatch(attrs)?.group(1);
+            final style = styleRe.firstMatch(attrs)?.group(1);
+            final rAttr = fullRef != null ? ' r="$fullRef"' : '';
+            final sAttr = style != null ? ' s="$style"' : '';
+            return '<c$rAttr$sAttr t="inlineStr">'
+                '<is><t xml:space="preserve">${_escapeXml(mappedValue)}</t></is></c>';
+          });
+          return '$rowOpen$newBody$rowClose';
+        }
+
+        return cellMatchFallback(rowMatch);
+      });
+
+      if (sheetModified) {
+        anyModified = true;
+        updatedFiles[f.name] = Uint8List.fromList(utf8.encode(rewritten));
+      }
+    }
+
+    if (!anyModified) return xlsxBytes;
+
+    final outArchive = Archive();
+    for (final f in archive) {
+      if (!f.isFile) continue;
+      final data = updatedFiles[f.name] ?? f.readBytes() ?? const <int>[];
+      outArchive.addFile(ArchiveFile(f.name, data.length, data));
+    }
+    return Uint8List.fromList(ZipEncoder().encode(outArchive));
+  } catch (_) {
+    return xlsxBytes;
+  }
+}
+
+String cellMatchFallback(Match m) => m.group(0)!;
 
 /// Lets the user save the sample workbook; returns the saved path, or null
 /// when cancelled.

@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:evergreen/features/upload/data/xlsx_template.dart';
@@ -51,17 +54,32 @@ void main() {
   });
 
   test('company sample carries the service type columns', () {
-    for (final h in ['service_type', 'amc_type', 'start_date', 'end_date']) {
+    for (final h in ['Service Type', 'AMC Category', 'Start Date', 'End Date']) {
       expect(companyTemplateHeaders, contains(h));
     }
-    final type = companyTemplateHeaders.indexOf('service_type');
+    final type = companyTemplateHeaders.indexOf('Service Type');
     expect(companySampleRows.map((r) => r[type]), ['amc', 'non_amc']);
   });
 
-  test('company sample includes gst_number column with valid 15-char GSTINs',
+  test('company sample matches Create Company UI field names and includes GST Number',
       () {
-    final gstIndex = companyTemplateHeaders.indexOf('gst_number');
-    expect(gstIndex, isNonNegative);
+    expect(companyTemplateHeaders, [
+      'Company Name',
+      'Branch Name',
+      'Company Email',
+      'GST Number',
+      'Company Address',
+      'Service Type',
+      'AMC Category',
+      'Start Date',
+      'End Date',
+      'Manager Name',
+      'Mobile Number',
+      'Manager Email',
+      'Password',
+    ]);
+
+    final gstIndex = companyTemplateHeaders.indexOf('GST Number');
     final gstPattern =
         RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
     for (final row in companySampleRows) {
@@ -70,8 +88,99 @@ void main() {
     final text = String.fromCharCodes(
       buildXlsxTemplate(companyTemplateHeaders, rows: companySampleRows),
     );
-    expect(text, contains('>gst_number</t>'));
+    expect(text, contains('>GST Number</t>'));
     expect(text, contains('>36AAACC1234F1Z5</t>'));
+  });
+
+  test(
+      'normalizeCompanyUploadWorkbook maps UI headers and display values to backend uploadCompanyData keys',
+      () {
+    final built = buildXlsxTemplate(
+      companyTemplateHeaders,
+      rows: [
+        [
+          'Acme Cooling',
+          'Main',
+          'acme@co.com',
+          '36AAACC1234F1Z5',
+          'Road 1, Hyd',
+          'Non-AMC',
+          'C-AMC',
+          '2026-01-01',
+          '2027-01-01',
+          'Sita',
+          '9876543210',
+          'sita@co.com',
+          'Pass@123',
+        ],
+      ],
+    );
+    final normalized = normalizeCompanyUploadWorkbook(built);
+    final archive = ZipDecoder().decodeBytes(normalized);
+    final sheetXml = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    for (final expected in [
+      '>company_name</t>',
+      '>branch_name</t>',
+      '>company_email</t>',
+      '>gst_number</t>',
+      '>company_location</t>',
+      '>service_type</t>',
+      '>amc_type</t>',
+      '>start_date</t>',
+      '>end_date</t>',
+      '>admin_name</t>',
+      '>admin_phone</t>',
+      '>admin_email</t>',
+      '>admin_password</t>',
+      '>non_amc</t>',
+      '>c_amc</t>',
+    ]) {
+      expect(sheetXml, contains(expected));
+    }
+  });
+
+  test(
+      'normalizeCompanyUploadWorkbook also handles Excel sharedStrings headers',
+      () {
+    const sharedStringsXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="4" uniqueCount="4">'
+        '<si><t>Company Name</t></si>'
+        '<si><t>Company Address</t></si>'
+        '<si><t>Mobile Number</t></si>'
+        '<si><t>AMC Category</t></si>'
+        '</sst>';
+    const sheetXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<sheetData>'
+        '<row r="1">'
+        '<c r="A1" t="s"><v>0</v></c>'
+        '<c r="B1" t="s"><v>1</v></c>'
+        '<c r="C1" t="s"><v>2</v></c>'
+        '<c r="D1" t="s"><v>3</v></c>'
+        '</row>'
+        '<row r="2">'
+        '<c r="A2" t="inlineStr"><is><t>Co</t></is></c>'
+        '<c r="B2" t="inlineStr"><is><t>Addr</t></is></c>'
+        '<c r="C2" t="inlineStr"><is><t>9876543210</t></is></c>'
+        '<c r="D2" t="inlineStr"><is><t>NC-AMC</t></is></c>'
+        '</row>'
+        '</sheetData></worksheet>';
+    final src = Archive()
+      ..addFile(ArchiveFile.string('xl/sharedStrings.xml', sharedStringsXml))
+      ..addFile(ArchiveFile.string('xl/worksheets/sheet1.xml', sheetXml));
+    final inputBytes = ZipEncoder().encode(src);
+    final out = normalizeCompanyUploadWorkbook(Uint8List.fromList(inputBytes));
+    final outArchive = ZipDecoder().decodeBytes(out);
+    final outXml = utf8.decode(
+      outArchive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(outXml, contains('>company_name</t>'));
+    expect(outXml, contains('>company_location</t>'));
+    expect(outXml, contains('>admin_phone</t>'));
+    expect(outXml, contains('>amc_type</t>'));
+    expect(outXml, contains('>nc_amc</t>'));
   });
 
   test('service engineer designations', () {
