@@ -1580,12 +1580,30 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         roleChoices: roleChoices,
         companies: companies,
         initialCompanyIds: selectedCompanies,
+        initialAvatarUrl: user.avatarUrl,
         showPassword: viewerIsSuperAdmin,
         existingManagersByCompany: existingManagersByCompany,
       ),
     );
     if (edit == null || !mounted) return;
     setState(() => _busyId = user.id);
+    String? avatarUrl;
+    try {
+      if (edit.pickedAvatar != null) {
+        avatarUrl = await ref.read(repo.evergreenRepositoryProvider).uploadFile(
+              edit.pickedAvatar!,
+              folderName: 'avatar',
+              fromBytes: !kIsWeb,
+            );
+      } else if (edit.clearAvatar) {
+        avatarUrl = '';
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyId = null);
+      _snack('Photo upload failed: $e', error: true);
+      return;
+    }
     final result = await ref.read(usersRepositoryProvider).updateUser(
           user.backendId,
           phone: edit.phone,
@@ -1593,6 +1611,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
           role: edit.role,
           companyIds: edit.companyIds,
           password: edit.password,
+          avatarUrl: avatarUrl,
         );
     if (!mounted) return;
     setState(() => _busyId = null);
@@ -1615,6 +1634,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                   email: edit.email,
                   role: edit.role,
                   designation: edit.role.designation,
+                  profilePictureUrl: avatarUrl ?? signedIn.profilePictureUrl,
                   companies: [
                     for (final company in companies)
                       if (edit.companyIds.contains(company.id))
@@ -1693,10 +1713,48 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
 
   Future<void> _toggleActive(AppUser user) async {
     setState(() => _busyId = user.id);
-    final result = await ref
-        .read(usersRepositoryProvider)
-        .setUserActive(user.backendId, isActive: !user.isActive);
+    final makingInactive = user.isActive;
+    final result = await ref.read(usersRepositoryProvider).setUserActive(
+          user.backendId,
+          isActive: !user.isActive,
+        );
     if (!mounted) return;
+
+    if (makingInactive &&
+        user.role.isTechnicianLevel &&
+        result.isLeft()) {
+      final failure = result.fold((l) => l, (_) => null);
+      final activeTasks = failure == null
+          ? const <TechnicianActiveTask>[]
+          : UsersRepository.activeTasksFromFailure(failure);
+      if (activeTasks.isNotEmpty) {
+        setState(() => _busyId = null);
+        final reassignTo = await _askReassignBeforeDeactivate(
+          user,
+          activeTasks,
+        );
+        if (reassignTo == null || !mounted) return;
+        setState(() => _busyId = user.id);
+        final retry = await ref.read(usersRepositoryProvider).setUserActive(
+              user.backendId,
+              isActive: false,
+              reassignTo: reassignTo,
+            );
+        if (!mounted) return;
+        setState(() => _busyId = null);
+        retry.fold(
+          (f) => _snack(f.displayMessage, error: true),
+          (message) {
+            _snack(message);
+            ref.invalidate(usersListProvider);
+            ref.invalidate(repo.techniciansProvider);
+            ref.invalidate(repo.tasksProvider);
+          },
+        );
+        return;
+      }
+    }
+
     setState(() => _busyId = null);
     result.fold(
       (failure) => _snack(failure.displayMessage, error: true),
@@ -1704,6 +1762,160 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         _snack(message);
         ref.invalidate(usersListProvider);
         ref.invalidate(repo.techniciansProvider);
+      },
+    );
+  }
+
+  /// Lists the technician's open tickets and returns the replacement engineer
+  /// id, or null when cancelled.
+  Future<int?> _askReassignBeforeDeactivate(
+    AppUser user,
+    List<TechnicianActiveTask> tasks,
+  ) async {
+    final candidates = ref
+        .read(techniciansProvider)
+        .where((t) => t.backendId != user.backendId && t.isActive)
+        .toList();
+    if (candidates.isEmpty) {
+      _snack(
+        'No other active service engineer is available to take these tasks.',
+        error: true,
+      );
+      return null;
+    }
+
+    int? selectedId = candidates.first.backendId;
+    return showDialog<int>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: const Text(
+                'Active tasks on this engineer',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 17,
+                ),
+              ),
+              content: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '${user.name} still has ${tasks.length} active '
+                      '${tasks.length == 1 ? 'task' : 'tasks'}. '
+                      'Reassign ${tasks.length == 1 ? 'it' : 'them'} to another '
+                      'service engineer to mark this account inactive.',
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 13.5,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 160),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: tasks.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 6),
+                        itemBuilder: (_, index) {
+                          final task = tasks[index];
+                          final label = task.ticketNo.isNotEmpty
+                              ? task.ticketNo
+                              : '#${task.taskId}';
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF6F8F6),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFFE2E8E3),
+                              ),
+                            ),
+                            child: Text(
+                              '$label · ${task.name.isEmpty ? 'Task' : task.name} · ${task.status}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Reassign to',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<int>(
+                      initialValue: selectedId,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
+                      items: [
+                        for (final tech in candidates)
+                          DropdownMenuItem(
+                            value: tech.backendId,
+                            child: Text(
+                              tech.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontFamily: 'Montserrat'),
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setLocal(() => selectedId = value);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: selectedId == null
+                      ? null
+                      : () => Navigator.pop(ctx, selectedId),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _addGreen,
+                  ),
+                  child: const Text('Reassign & deactivate'),
+                ),
+              ],
+            );
+          },
+        );
       },
     );
   }

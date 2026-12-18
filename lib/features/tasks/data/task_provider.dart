@@ -392,12 +392,10 @@ class TaskActions {
     final normalizedName = name.trim().toLowerCase();
     final normalizedContactName = contactName.trim().toLowerCase();
     final normalizedPhone = contactPhone.trim();
-    // Individual tickets can legitimately share subject/contact across new tickets
-    // when distinct by baselineIds, so pass alreadyExisted only when there is no
-    // baseline (to avoid matching older tickets on cold cache without baselineIds).
-    final existing = _ref.read(tasksProvider).valueOrNull;
+    // Always enable confirmation poll. baselineIds (or the startedAt window when
+    // the task list is cold) keep older same-contact tickets from matching.
     await _createTaskWithPoll(
-      alreadyExisted: existing == null,
+      alreadyExisted: false,
       body: individualTaskBody(
         name: name,
         description: description,
@@ -409,7 +407,7 @@ class TaskActions {
         images: images,
       ),
       matchesCreated: (t) =>
-          t.equipment == null &&
+          t.isIndividual &&
           t.name.trim().toLowerCase() == normalizedName &&
           ((t.contactPhone ?? '').trim() == normalizedPhone ||
               (t.contactName ?? '').trim().toLowerCase() ==

@@ -53,6 +53,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   final _modelController = TextEditingController();
   final _serialNumberController = TextEditingController();
   final _locationController = TextEditingController();
+  final _floorController = TextEditingController();
   final _descriptionController = TextEditingController();
 
   String? _selectedYear;
@@ -146,6 +147,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         'model': e.model,
         'serialNumber': e.serialNumber,
         'location': e.location,
+        'floor': e.floor,
         'year': e.manufacturerDate?.year.toString(),
         'frequency': e.tmFrequency?.key,
         'description': e.description,
@@ -193,6 +195,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     _modelController.text = s('model');
     _serialNumberController.text = s('serialNumber');
     _locationController.text = s('location');
+    _floorController.text = s('floor');
     _descriptionController.text = s('description');
     final year = s('year');
     _selectedYear = year.isEmpty ? null : year;
@@ -213,6 +216,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     _modelController.dispose();
     _serialNumberController.dispose();
     _locationController.dispose();
+    _floorController.dispose();
     _descriptionController.dispose();
     _closePmFrequencyMenu();
     _yearFocus.dispose();
@@ -419,6 +423,10 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           _pillField(_locationController, 'Location'),
           const SizedBox(height: 19),
 
+          // Floor (optional)
+          _pillField(_floorController, 'Floor'),
+          const SizedBox(height: 19),
+
           _keyboardClearable(
             focusNode: _yearFocus,
             onClear: () => setState(() => _selectedYear = null),
@@ -453,8 +461,8 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   bool _validateWebEquipment() {
     final errors = <String, String>{};
     // Only Company, Equipment Name and Serial Number are mandatory. Every
-    // other field (make, model, location, year, PM frequency, description,
-    // image) is optional on the website.
+    // other field (make, model, location, floor, year, PM frequency,
+    // description, image) is optional on the website.
     if (_needsCompany && _companyId == null) {
       errors['company'] = 'Please select Company';
     }
@@ -574,6 +582,10 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                           (v) => setState(() => _selectedFrequency = v),
                         ),
                 ),
+              ),
+              _withWebError(
+                'floor',
+                _pillField(_floorController, 'Floor'),
               ),
             ]),
           ),
@@ -1804,6 +1816,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       // null, so always send a string.
       'serial_number': _serialNumberController.text.trim(),
       'location': text(_locationController),
+      'floor': text(_floorController),
       'description': text(_descriptionController),
       if (year != null)
         'manufacturer_date': DateTime.utc(year).toIso8601String(),

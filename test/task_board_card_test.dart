@@ -82,6 +82,7 @@ void main() {
     expect(find.textContaining('Company : ', findRichText: true), findsOneWidget);
     expect(find.textContaining('Ticket ID : TKT-12', findRichText: true), findsOneWidget);
     expect(find.textContaining('Created At : 01-10-2026', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Updated At : 02-10-2026', findRichText: true), findsOneWidget);
     expect(find.text('Reassign'), findsOneWidget);
     await tester.tap(find.text('Report'));
     await tester.tap(find.text('Reassign'));

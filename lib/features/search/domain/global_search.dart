@@ -97,6 +97,8 @@ Iterable<String?> companySearchFields(Company c) => [
     ];
 
 /// [companyName] covers equipment rows that arrive without a nested company.
+/// Matches name, make, model, serials, floor, location, description, and
+/// related equipment metadata so Search can find a unit by any of those.
 Iterable<String?> equipmentSearchFields(Equipment e, {String? companyName}) => [
       e.name,
       e.make,
@@ -104,8 +106,17 @@ Iterable<String?> equipmentSearchFields(Equipment e, {String? companyName}) => [
       e.serialNumber,
       e.egSerialNumber,
       e.location,
+      e.floor,
+      e.description,
+      e.specifications,
+      e.type,
+      e.manufacturerDate?.year.toString(),
+      e.tmFrequency?.label,
+      e.tmFrequency?.key,
+      e.status.label,
       e.company?.name,
       e.company?.branchName,
+      e.company?.location,
       companyName,
     ];
 

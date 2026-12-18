@@ -273,4 +273,63 @@ void main() {
     expect(find.textContaining('Next step after'), findsNothing);
     expect(find.byKey(const Key('timelineSummary-Working')), findsOneWidget);
   });
+
+  test('hides Assigned when technician accepted directly (no manual/auto assign)',
+      () {
+    final selfClaim = [
+      _event(
+        1,
+        TaskEventType.raised,
+        0,
+        actor: 'Priya',
+        role: 'client',
+      ),
+      TaskEvent(
+        id: 2,
+        type: TaskEventType.assigned,
+        actorId: 9,
+        actorName: 'R Priyansh',
+        actorRole: 'technician',
+        targetId: 9,
+        targetName: 'R Priyansh',
+        at: _t0.add(const Duration(minutes: 10)),
+      ),
+      TaskEvent(
+        id: 3,
+        type: TaskEventType.accepted,
+        actorId: 9,
+        actorName: 'R Priyansh',
+        actorRole: 'technician',
+        at: _t0.add(const Duration(minutes: 10)),
+      ),
+    ];
+    final visible = visibleTimelineEvents(selfClaim);
+    expect(visible.map((e) => e.type), [
+      TaskEventType.raised,
+      TaskEventType.accepted,
+    ]);
+    expect(
+      visible.any((e) => e.type == TaskEventType.assigned),
+      isFalse,
+    );
+  });
+
+  test('keeps Assigned for manual and auto assignment', () {
+    final manual = visibleTimelineEvents(_events);
+    expect(manual.any((e) => e.type == TaskEventType.assigned), isTrue);
+
+    final auto = visibleTimelineEvents([
+      _event(1, TaskEventType.raised, 0, actor: 'Priya', role: 'client'),
+      TaskEvent(
+        id: 2,
+        type: TaskEventType.assigned,
+        actorName: 'Automatic assignment',
+        actorRole: 'system',
+        targetId: 9,
+        targetName: 'Ravi',
+        at: _t0.add(const Duration(minutes: 15)),
+      ),
+    ]);
+    expect(auto.any((e) => e.type == TaskEventType.assigned), isTrue);
+  });
 }

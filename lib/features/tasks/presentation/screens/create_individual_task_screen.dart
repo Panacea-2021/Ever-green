@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart' show IssueType;
+import '../../../../core/router/routes.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../data/task_provider.dart';
@@ -182,10 +183,10 @@ class _CreateIndividualTaskScreenState
         success: 'Task updated successfully',
       );
       if (ok && mounted) {
-        if (GoRouter.maybeOf(context) != null) {
+        if (context.canPop()) {
           context.pop();
         } else {
-          await Navigator.of(context).maybePop();
+          context.go(Routes.tasks);
         }
       }
       return;
@@ -206,11 +207,9 @@ class _CreateIndividualTaskScreenState
       success: 'Task created successfully',
     );
     if (ok && mounted) {
-      if (GoRouter.maybeOf(context) != null) {
-        context.pop();
-      } else {
-        await Navigator.of(context).maybePop();
-      }
+      ref.invalidate(tasksProvider);
+      // Sidebar opens this page with go(), so pop often no-ops — leave to Task Board.
+      context.go(Routes.tasks);
     }
   }
 

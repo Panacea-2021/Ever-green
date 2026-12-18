@@ -135,7 +135,10 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
         title: e.name,
         subtitle: _join([
           e.egSerialNumber,
+          e.serialNumber,
           _join([e.make, e.model]),
+          e.floor,
+          e.location,
           companyName,
         ]),
         icon: Icons.precision_manufacturing_outlined,
@@ -413,7 +416,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           onSubmitted: _submit,
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
           decoration: InputDecoration(
-            hintText: 'Search companies, equipment, tasks…',
+            hintText: 'Search by name, make, model, serial, floor…',
             hintStyle: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 14,
@@ -798,7 +801,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           onSubmitted: _submit,
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15),
           decoration: InputDecoration(
-            hintText: 'Search by name, location, serial number...',
+            hintText: 'Search by name, make, model, serial, floor…',
             hintStyle: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 15,

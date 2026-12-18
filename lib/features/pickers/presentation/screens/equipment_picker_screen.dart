@@ -3,13 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
+import '../../../../core/utils/fuzzy_search.dart';
 import '../../../../features/tasks/data/task_provider.dart';
 import '../../../../features/tasks/domain/models/task_item.dart';
 import '../widgets/picker_scaffold.dart';
-import '../../../../core/utils/fuzzy_search.dart';
 
-/// Whether [e] matches [query] (typo-tolerant, see [fuzzyMatches]) by
-/// name, make, model, serial number, EG serial number, type or location.
+/// Whether [e] matches [query] (typo-tolerant) by the fields users type most:
+/// name, make, model, serials, floor, location, type.
 bool equipmentMatches(Equipment e, String query) => fuzzyMatches(query, [
       e.name,
       e.make,
@@ -18,7 +18,7 @@ bool equipmentMatches(Equipment e, String query) => fuzzyMatches(query, [
       e.egSerialNumber,
       e.type,
       e.location,
-      e.serviceType?.name,
+      e.floor,
     ]);
 
 /// Full-page searchable list of one company's equipment. Inactive equipment
@@ -53,18 +53,22 @@ class EquipmentPickerScreen extends ConsumerWidget {
 
   /// Only open / hold / in-progress tickets block a new raise.
   /// Completed (awaiting confirm) and closed/confirmed do not.
-  static TaskItem? _activeFor(List<TaskItem> tasks, int equipmentId) {
+  static TaskItem? _activeFor(Map<int, TaskItem> byEquipment, int equipmentId) =>
+      byEquipment[equipmentId];
+
+  static Map<int, TaskItem> _activeByEquipment(List<TaskItem> tasks) {
+    final map = <int, TaskItem>{};
     for (final t in tasks) {
-      if (t.equipmentId != equipmentId) continue;
-      if (t.isDeleted) continue;
+      final id = t.equipmentId;
+      if (id == null || map.containsKey(id) || t.isDeleted) continue;
       final s = t.serviceStatus;
       if (s == ServiceStatus.open ||
           s == ServiceStatus.hold ||
           s == ServiceStatus.inProgress) {
-        return t;
+        map[id] = t;
       }
     }
-    return null;
+    return map;
   }
 
   Future<void> _onSelect(
@@ -111,16 +115,20 @@ class EquipmentPickerScreen extends ConsumerWidget {
           (list) =>
               list.where((e) => e.isActive || e.id == selectedId).toList(),
         );
-    final tasks = ref.watch(taskItemsProvider).valueOrNull ?? const <TaskItem>[];
+    // Use already-cached tasks only — do not watch/trigger a full getAllTasks
+    // just to render picker badges. Create Task still verifies via
+    // activeTaskForEquipmentProvider after selection.
+    final activeByEquipment = _activeByEquipment(
+      ref.read(taskItemsProvider).valueOrNull ?? const <TaskItem>[],
+    );
 
     return PickerScaffold<Equipment>(
       title: 'Select Equipment',
-      searchHint: 'Search name, make, model, serial',
+      searchHint: 'Search name, make, model, serial, floor',
       items: equipments,
       matches: equipmentMatches,
       onRetry: () {
         ref.invalidate(equipmentsProvider(companyId));
-        ref.invalidate(tasksProvider);
       },
       emptyText: 'No equipment for this company',
       itemBuilder: (context, e) {
@@ -131,7 +139,7 @@ class EquipmentPickerScreen extends ConsumerWidget {
           if (e.egSerialNumber.isNotEmpty) 'EG ${e.egSerialNumber}',
           if ((e.serialNumber ?? '').isNotEmpty) 'S.No ${e.serialNumber}',
         ].join('  •  ');
-        final active = _activeFor(tasks, e.id);
+        final active = _activeFor(activeByEquipment, e.id);
         final tag = !e.isActive
             ? 'Inactive'
             : active != null
@@ -146,6 +154,7 @@ class EquipmentPickerScreen extends ConsumerWidget {
           lines: [
             makeModel,
             serials,
+            if ((e.floor ?? '').isNotEmpty) 'Floor ${e.floor}',
             if (active != null)
               'Ticket ${active.ticketNo.isEmpty ? active.id : active.ticketNo}'
                   ' · ${active.status.label}',

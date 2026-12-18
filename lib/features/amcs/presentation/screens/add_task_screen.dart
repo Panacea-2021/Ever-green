@@ -70,6 +70,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   /// Selected branch (backend company id).
   int? _companyId;
   int? _equipmentId;
+  /// Kept locally so Create Task does not need to watch the full company
+  /// equipment list just to show the selected unit.
+  Equipment? _pickedEquipment;
   int? _issueTypeId;
   final _locationController = TextEditingController();
 
@@ -105,6 +108,16 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   void initState() {
     super.initState();
     _companyId = int.tryParse(widget.companyId);
+    // Warm reference data in the background; the form paints immediately.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(companiesProvider.future);
+      ref.read(issueTypesProvider.future);
+      final companyId = _companyId;
+      if (companyId != null) {
+        ref.read(equipmentsProvider(companyId).future);
+      }
+    });
   }
 
   @override
@@ -349,6 +362,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       _locationController.clear();
       _locationEdited = false;
       _equipmentId = null;
+      _pickedEquipment = null;
+      _preselectedEquipment = false;
       _issueTypeId = null;
       _subjectController.clear();
       _descriptionController.clear();
@@ -500,6 +515,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         final raisedOn = _equipmentId;
         setState(() {
           _equipmentId = null;
+          _pickedEquipment = null;
           _preselectedEquipment = false;
           _selectedImages.clear();
           _subjectController.clear();
@@ -586,13 +602,21 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       _companyName ??= selectedCompany.name;
     }
 
-    final equipments =
-        _companyId == null ? null : ref.watch(equipmentsProvider(_companyId));
+    // Do not watch the company equipment list on every Create Task open —
+    // that network call made the module feel slow. Resolve a preselect only
+    // when needed; otherwise the picked unit is kept locally.
+    final needsEquipmentResolve = _companyId != null &&
+        !_preselectedEquipment &&
+        _pickedEquipment == null &&
+        (widget.preselectEquipmentId != null ||
+            (widget.preselectEquipment?.trim().isNotEmpty ?? false) ||
+            (_isEdit && _equipmentId != null));
+    final equipments = needsEquipmentResolve
+        ? ref.watch(equipmentsProvider(_companyId))
+        : null;
     final equipmentList = equipments?.valueOrNull ?? const <Equipment>[];
-    if (!_preselectedEquipment &&
-        _equipmentId == null &&
-        equipmentList.isNotEmpty) {
-      final byId = widget.preselectEquipmentId;
+    if (needsEquipmentResolve && equipmentList.isNotEmpty) {
+      final byId = widget.preselectEquipmentId ?? (_isEdit ? _equipmentId : null);
       final preName = widget.preselectEquipment?.trim().toLowerCase() ?? '';
       final specs = widget.preselectEquipmentSpecs ?? const <String, String>{};
       final preEg = (specs['egSerialNumber'] ?? '').trim().toLowerCase();
@@ -600,9 +624,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
       Equipment? match;
       if (byId != null) {
-        // Id was passed (equipment details / QR). Never fall back to name —
-        // a stale list can miss a brand-new unit and wrongly bind an older
-        // same-name machine that already has an open ticket.
         for (final e in equipmentList) {
           if (e.id == byId) {
             match = e;
@@ -610,14 +631,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           }
         }
         if (match == null) {
-          // List is stale; refresh once and wait for the next build.
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted || _preselectedEquipment) return;
             ref.invalidate(equipmentsProvider(_companyId));
           });
         }
       } else if (preName.isNotEmpty) {
-        // Legacy callers without an id: prefer EG / serial, then newest id.
         final candidates = [
           for (final e in equipmentList)
             if (e.name.toLowerCase() == preName) e,
@@ -645,12 +664,18 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       if (match != null) {
         _preselectedEquipment = true;
         _equipmentId = match.id;
+        _pickedEquipment = match;
       }
     }
-    Equipment? selectedEquipment;
-    for (final e in equipmentList) {
-      if (e.id == _equipmentId) selectedEquipment = e;
-    }
+    final selectedEquipment = _pickedEquipment ??
+        () {
+          if (_equipmentId == null) return null;
+          for (final e in equipmentList) {
+            if (e.id == _equipmentId) return e;
+          }
+          return null;
+        }();
+    if (selectedEquipment != null) _pickedEquipment = selectedEquipment;
     if (!_locationEdited) {
       final loc = (selectedEquipment?.location ?? '').isNotEmpty
           ? selectedEquipment!.location!
@@ -912,8 +937,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                 children: [
                                   _webLabelled(
                                     'Issue Type',
-                                    issueTypesAsync.hasError &&
-                                            issueTypesAsync.isLoading && issueTypes.isEmpty
+                                    issueTypesAsync.isLoading &&
+                                            issueTypes.isEmpty
                                         ? _statusField('Loading issue types…', onTap: null)
                                         : issueTypesAsync.hasError && issueTypes.isEmpty
                                         ? _statusField(
@@ -1157,13 +1182,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   Set<int>? _allowedCompanyIds;
 
   Widget _companyField(AsyncValue<List<Company>> companies, bool locked) {
-    if (!companies.hasValue) {
+    // Always paint the company field immediately — never block the module
+    // open behind "Loading companies…". Retry stays available on error.
+    if (companies.hasError && !companies.hasValue) {
       return _statusField(
-        companies.hasError
-            ? 'Couldn\'t load companies — tap to retry'
-            : 'Loading companies…',
-        onTap:
-            companies.hasError ? () => ref.invalidate(companiesProvider) : null,
+        'Couldn\'t load companies — tap to retry',
+        onTap: () => ref.invalidate(companiesProvider),
       );
     }
     return _pickerField(
@@ -1186,7 +1210,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       _companyName = picked.name;
       _companyId = picked.id;
       _equipmentId = null;
+      _pickedEquipment = null;
+      _preselectedEquipment = false;
     });
+    // Warm the company equipment cache so Select Equipment opens instantly.
+    ref.read(equipmentsProvider(picked.id).future);
   }
 
   Future<void> _pickLocation() async {
@@ -1203,9 +1231,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   Future<void> _pickEquipment() async {
     final companyId = _companyId;
     if (companyId == null) return;
-    // Open the picker immediately. It shows its own loading state while the
-    // equipment list refreshes.
-    ref.invalidate(equipmentsProvider(companyId));
+    // Use the cached company equipment list — do not invalidate on open
+    // (that forced a full network reload every time and made the picker slow).
     final picked = await EquipmentPickerScreen.open(
       context,
       companyId: companyId,
@@ -1216,10 +1243,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     // active-task banner while the fresh check is in flight.
     setState(() {
       _equipmentId = picked.id;
+      _pickedEquipment = picked;
       _preselectedEquipment = true;
     });
     ref.invalidate(activeTaskForEquipmentProvider(picked.id));
-    ref.invalidate(tasksProvider);
   }
 
   /// A pill field that opens a full-page picker; greyed out when [onTap] is
@@ -1308,10 +1335,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       ],
       onChanged: branchLocked || _companyName == null
           ? null
-          : (value) => setState(() {
-                if (value != _companyId) _equipmentId = null;
+          : (value) {
+              setState(() {
+                if (value != _companyId) {
+                  _equipmentId = null;
+                  _pickedEquipment = null;
+                  _preselectedEquipment = false;
+                }
                 _companyId = value;
-              }),
+              });
+              if (value != null) {
+                ref.read(equipmentsProvider(value).future);
+              }
+            },
     );
   }
   
@@ -1354,20 +1390,25 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     AsyncValue<List<Equipment>>? equipments,
     Equipment? selected,
   ) {
-    if (equipments == null) {
+    if (_companyId == null) {
       return _pickerField(
         label: 'Equipment (select a company first)',
         value: null,
         onTap: null,
       );
     }
-    if (equipments.hasError && !equipments.hasValue) {
+    // Equipment list is loaded by the picker itself — do not block this
+    // field on equipmentsProvider.
+    if (equipments != null &&
+        equipments.hasError &&
+        !equipments.hasValue &&
+        selected == null) {
       return _statusField(
         'Couldn\'t load equipment — tap to retry',
         onTap: () => ref.invalidate(equipmentsProvider(_companyId)),
       );
     }
-    final e = selected;
+    final e = selected ?? _pickedEquipment;
     return _pickerField(
       label: 'Equipment',
       value: e == null

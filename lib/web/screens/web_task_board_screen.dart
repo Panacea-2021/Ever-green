@@ -60,6 +60,9 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
+  /// Inclusive created-at filter (day / month / year via calendar).
+  DateTimeRange? _dateRange;
+
   /// My Tasks pagination. Defaults to 10 tasks per page.
   static const List<int> _pageSizeOptions = [10, 20, 50];
   int _pageSize = 10;
@@ -208,6 +211,9 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     if (searchQuery.isNotEmpty) {
       visible = visible.where((t) => _taskMatchesSearch(t, searchQuery)).toList();
     }
+    if (_dateRange != null) {
+      visible = visible.where(_taskMatchesDateRange).toList();
+    }
     visible.sort((a, b) {
       // Newest first by actual creation timestamp.
       final cmp = b.createdAt.compareTo(a.createdAt);
@@ -236,11 +242,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     final paged = visible.sublist(pageStart, pageEnd);
 
     Widget body;
+    final hasActiveListFilter =
+        _searchQuery.trim().isNotEmpty || _dateRange != null;
     if (_filter == _BoardFilter.deleted) {
       if (visible.isEmpty) {
-        body = _searchQuery.trim().isNotEmpty
-            ? _searchEmpty()
-            : _empty();
+        body = hasActiveListFilter ? _searchEmpty() : _empty();
       } else {
         body = _pagedBody(
           _cardGrid(paged, role),
@@ -257,9 +263,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     } else if (all.isEmpty && async.hasError) {
       body = _error(async.error);
     } else if (visible.isEmpty) {
-      body = _searchQuery.trim().isNotEmpty
-          ? _searchEmpty()
-          : _empty();
+      body = hasActiveListFilter ? _searchEmpty() : _empty();
     } else {
       body = _pagedBody(
         _grid(paged, role),
@@ -286,8 +290,8 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Search input, then the status filter tiles.
-                  _searchField(),
+                  // Half-width search + date range, then status filter tiles.
+                  _searchAndDateRow(),
                   const SizedBox(height: 22),
                   _filters(scopedList, deletedItems.length),
                   const SizedBox(height: 22),
@@ -325,6 +329,34 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
           }),
         ),
       ],
+    );
+  }
+
+  Widget _searchAndDateRow() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked = constraints.maxWidth < 720;
+        final search = _searchField();
+        final dates = _dateRangeField();
+        if (stacked) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              search,
+              const SizedBox(height: 12),
+              dates,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: search),
+            const SizedBox(width: 12),
+            Expanded(child: dates),
+          ],
+        );
+      },
     );
   }
 
@@ -369,7 +401,10 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                   ),
                   onPressed: () {
                     _searchController.clear();
-                    setState(() => _searchQuery = '');
+                    setState(() {
+                      _searchQuery = '';
+                      _page = 1;
+                    });
                   },
                 )
               : null,
@@ -395,11 +430,130 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     );
   }
 
+  Widget _dateRangeField() {
+    final range = _dateRange;
+    final label = range == null
+        ? 'Start date  –  End date'
+        : '${_formatBoardDate(range.start)}  –  ${_formatBoardDate(range.end)}';
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: _pickDateRange,
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: WebTokens.line),
+            boxShadow: WebTokens.softShadow,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.calendar_month_rounded,
+                color: WebTokens.faint,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight:
+                        range == null ? FontWeight.w400 : FontWeight.w500,
+                    color: range == null ? WebTokens.faint : WebTokens.ink,
+                  ),
+                ),
+              ),
+              if (range != null)
+                IconButton(
+                  tooltip: 'Clear dates',
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: WebTokens.faint,
+                    size: 18,
+                  ),
+                  onPressed: () => setState(() {
+                    _dateRange = null;
+                    _page = 1;
+                  }),
+                )
+              else
+                const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: WebTokens.faint,
+                  size: 20,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      initialDateRange: _dateRange,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 2, 12, 31),
+      helpText: 'Select start and end date',
+      saveText: 'Apply',
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: _green,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: WebTokens.ink,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _dateRange = DateTimeRange(
+        start: DateTime(picked.start.year, picked.start.month, picked.start.day),
+        end: DateTime(picked.end.year, picked.end.month, picked.end.day),
+      );
+      _page = 1;
+    });
+  }
+
+  bool _taskMatchesDateRange(TaskItem t) {
+    final range = _dateRange;
+    if (range == null) return true;
+    final created = DateTime(
+      t.createdAt.year,
+      t.createdAt.month,
+      t.createdAt.day,
+    );
+    return !created.isBefore(range.start) && !created.isAfter(range.end);
+  }
+
+  static String _formatBoardDate(DateTime d) {
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    return '$dd-$mm-${d.year}';
+  }
+
   Widget _searchEmpty() {
     return _StateBox(
       icon: Icons.search_off_rounded,
       child: Text(
-        'No matching tasks found',
+        _dateRange != null && _searchQuery.trim().isEmpty
+            ? 'No tasks in this date range'
+            : 'No matching tasks found',
         style: WebTokens.bodyText(
           16,
           color: const Color(0xFF6B6B6B),
@@ -551,6 +705,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
           WebColumn('Company / Contact', flex: 5),
           WebColumn('Status', flex: 3),
           WebColumn('Created', flex: 3),
+          WebColumn('Updated', flex: 3),
           WebColumn('Actions', flex: 6),
         ],
         onRowTap: (i) => context.push('${Routes.taskDetails}/${tasks[i].id}'),
@@ -603,6 +758,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                 ],
               ),
               _CreatedCell(task: t),
+              _UpdatedCell(task: t),
               Row(
                 children: [
                   SizedBox(
@@ -1106,6 +1262,19 @@ class _CreatedCell extends StatelessWidget {
   }
 }
 
+class _UpdatedCell extends StatelessWidget {
+  const _UpdatedCell({required this.task});
+  final TaskItem task;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = task.updatedAt.toLocal();
+    final date = '${d.day.toString().padLeft(2, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}-${d.year}';
+    return WebCellText(date);
+  }
+}
+
 /// Small flag + label showing a task's priority in the table view.
 class _TablePriorityPill extends StatelessWidget {
   const _TablePriorityPill({required this.priority});
@@ -1527,6 +1696,30 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                     ),
                   ],
                 ],
+              ),
+              const SizedBox(height: 4),
+              RichText(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                text: TextSpan(
+                  style: const TextStyle(
+                    fontFamily: WebTokens.fontFamily,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  children: [
+                    TextSpan(
+                      text: 'Updated At : ',
+                      style: TextStyle(
+                        color: Colors.black.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    TextSpan(
+                      text: _formatDate(t.updatedAt),
+                      style: const TextStyle(color: Colors.black),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 14),
               Row(

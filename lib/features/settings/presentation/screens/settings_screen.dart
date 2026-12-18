@@ -173,6 +173,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       final push = ref.read(pushServiceProvider);
       if (!value) {
         await _savePushPref(prefs, false);
+        // Remember when mute began so turning push back on can deliver every
+        // notification that arrived while alerts were off.
+        await markPushMutedNow(ref.read(currentUserProvider));
         _syncPushProvider(false);
         dismissNotificationPopup();
         if (!mounted || epoch != _pushPrefEpoch) return;
@@ -217,6 +220,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           setState(() => _pushNotifications = true);
           // Register web FCM token if Firebase Web + VAPID key are configured.
           unawaited(push.registerForUser());
+          _requestMutedCatchup();
           showBrowserNotification(
             'EverGreen Notifications Enabled',
             body: 'You will now receive live ticket and service alerts.',
@@ -264,6 +268,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       await _savePushPref(prefs, true);
       _syncPushProvider(true);
       setState(() => _pushNotifications = true);
+      _requestMutedCatchup();
       showNotificationPopup(
         title: 'Push Notifications Enabled',
         body: 'You will now receive live ticket and service alerts.',
@@ -275,6 +280,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     } finally {
       _pushBusy = false;
     }
+  }
+
+  /// Ask the live notification watchers to surface every unread alert that
+  /// arrived while push was off (web + mobile).
+  void _requestMutedCatchup() {
+    ref.read(pushCatchupEpochProvider.notifier).state++;
   }
 
   void _showPermissionBlockedDialog() {

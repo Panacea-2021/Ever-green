@@ -303,6 +303,12 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
   }
 
   void _navigate(String route) {
+    // Warm Create Task deps before the route paints so the form opens
+    // against cache instead of "Loading companies…".
+    if (route == Routes.addTask || route.startsWith('${Routes.addTask}/')) {
+      ref.read(companiesProvider.future);
+      ref.read(issueTypesProvider.future);
+    }
     if (route != _location) widget.router.go(route);
   }
 

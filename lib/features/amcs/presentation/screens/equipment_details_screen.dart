@@ -77,6 +77,7 @@ class _EquipmentDetailsScreenState
           'model': e.model,
           'serialNumber': e.serialNumber,
           'location': e.location,
+          'floor': e.floor,
           'year': e.manufacturerDate?.year.toString(),
           'frequency': e.tmFrequency?.key,
           'description': e.description,
@@ -659,6 +660,7 @@ class _EquipmentDetailsScreenState
       ('Mfg.Year', v(e.manufacturerDate?.year.toString())),
       ('Maintainance Frequency', v(e.tmFrequency?.label)),
       ('EG Serial Number', v(e.egSerialNumber)),
+      ('Floor', v(e.floor)),
       ('Description', v(e.description)),
     ];
 
