@@ -48,6 +48,7 @@ class _RecordingUsersRepo implements UsersRepository {
     String? bio,
     DateTime? dateOfBirth,
     String? avatarUrl,
+    String? designation,
     String? password,
   }) async {
     updateCalls++;

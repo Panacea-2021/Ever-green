@@ -1626,6 +1626,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         initialPhone: user.mobile,
         initialEmail: user.email,
         initialRole: user.role,
+        initialAccessType: user.designation,
         roleChoices: roleChoices,
         companies: dialogCompanies,
         initialCompanyIds: selectedCompanies,
@@ -1643,6 +1644,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
           email: edit.email,
           role: edit.role,
           companyIds: edit.companyIds,
+          designation: edit.designation,
           password: edit.password,
         );
     if (!mounted) return;
@@ -1666,7 +1668,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                   phone: edit.phone,
                   email: edit.email,
                   role: edit.role,
-                  designation: edit.role.designation,
+                  designation: edit.designation ?? edit.role.designation,
                   companies: [
                     for (final company in companies)
                       if (edit.companyIds.contains(company.id))

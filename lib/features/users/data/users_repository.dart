@@ -71,6 +71,7 @@ class UsersRepository {
     String? bio,
     DateTime? dateOfBirth,
     String? avatarUrl,
+    String? designation,
     String? password,
   }) async {
     final result = await _api.put<dynamic>(
@@ -80,7 +81,10 @@ class UsersRepository {
         if (phone != null) 'phone': phone,
         if (email != null) 'email': email,
         if (role != null) 'access_level': role.accessLevel,
-        if (role?.designation != null) 'designation': role!.designation,
+        if (designation != null && designation.trim().isNotEmpty)
+          'designation': designation.trim()
+        else if (role?.designation != null)
+          'designation': role!.designation,
         if (companyIds != null) 'company_link': companyIds,
         if (location != null) 'location': location,
         if (bio != null) 'bio': bio,

@@ -5,6 +5,7 @@ import 'package:evergreen/features/auth/domain/models/user_model.dart';
 import 'package:evergreen/features/users/data/user_provider.dart';
 import 'package:evergreen/features/users/data/users_repository.dart';
 import 'package:evergreen/features/users/presentation/screens/users_list_screen.dart';
+import 'package:evergreen/features/users/presentation/widgets/edit_user_dialog.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:flutter/material.dart';
@@ -18,6 +19,7 @@ class _RecordingUsersRepository implements UsersRepository {
   String? updatedPhone;
   String? updatedEmail;
   UserRole? updatedRole;
+  String? updatedDesignation;
   List<int>? updatedCompanyIds;
 
   @override
@@ -32,6 +34,7 @@ class _RecordingUsersRepository implements UsersRepository {
     String? bio,
     DateTime? dateOfBirth,
     String? avatarUrl,
+    String? designation,
     String? password,
   }) async {
     updatedId = id;
@@ -39,6 +42,7 @@ class _RecordingUsersRepository implements UsersRepository {
     updatedPhone = phone;
     updatedEmail = email;
     updatedRole = role;
+    updatedDesignation = designation;
     updatedCompanyIds = companyIds;
     return const Right('User updated successfully!');
   }
@@ -128,12 +132,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Update Ramesh POC'), findsOneWidget);
-      // Access type is locked to POC with no dropdown for Company Manager.
+      // Access type is an editable, typable field (not locked and not a dropdown)
+      // for Company Manager.
       expect(find.byType(DropdownButtonFormField<UserRole>), findsNothing);
-      final lockedAccessType = tester.widget<TextFormField>(
-        find.byKey(const ValueKey('locked-access-type')),
-      );
-      expect(lockedAccessType.enabled, isFalse);
+      expect(find.byKey(const ValueKey('locked-access-type')), findsNothing);
+      final accessTypeFinder = find.byKey(const ValueKey('editable-access-type'));
+      expect(accessTypeFinder, findsOneWidget);
+      final editableAccessType = tester.widget<TextField>(accessTypeFinder);
+      expect(editableAccessType.enabled, isNot(isFalse));
       expect(find.text('POC'), findsWidgets);
 
       // Only Company Manager's own company appears in the company picker.
@@ -142,6 +148,7 @@ void main() {
 
       final nameField = find.byKey(const ValueKey('edit-user-name-field'));
       await tester.enterText(nameField, 'Ramesh Updated');
+      await tester.enterText(accessTypeFinder, 'Site Coordinator');
       await tester.pump();
 
       await tester.tap(find.text('Update'));
@@ -152,7 +159,82 @@ void main() {
       expect(usersRepo.updatedPhone, '9876543210');
       expect(usersRepo.updatedEmail, 'ramesh@polar.com');
       expect(usersRepo.updatedRole, UserRole.client);
+      expect(usersRepo.updatedDesignation, 'Site Coordinator');
       expect(usersRepo.updatedCompanyIds, [10]);
     });
   }
+
+  testWidgets(
+      'EditUserDialog makes Access Type typable and validates non-empty for client/company logins while locking Super Admin',
+      (tester) async {
+    EditUserDialogResult? submitted;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: EditUserDialog(
+            userName: 'Anil Manager',
+            initialPhone: '9876543211',
+            initialEmail: 'anil@polar.com',
+            initialRole: UserRole.clientAdmin,
+            roleChoices: const [UserRole.clientAdmin],
+            companies: const [backendCompanyA],
+            initialCompanyIds: const {10},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DropdownButtonFormField<UserRole>), findsNothing);
+    expect(find.byKey(const ValueKey('locked-access-type')), findsNothing);
+    final editableFinder = find.byKey(const ValueKey('editable-access-type'));
+    expect(editableFinder, findsOneWidget);
+
+    await tester.enterText(editableFinder, '   ');
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(find.text('Please enter access type'), findsOneWidget);
+
+    await tester.enterText(editableFinder, 'Plant Coordinator');
+    await tester.pump();
+    expect(find.text('Please enter access type'), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async {
+                submitted = await showDialog<EditUserDialogResult>(
+                  context: context,
+                  builder: (_) => const EditUserDialog(
+                    userName: 'Anil Manager',
+                    initialPhone: '9876543211',
+                    initialEmail: 'anil@polar.com',
+                    initialRole: UserRole.clientAdmin,
+                    roleChoices: [UserRole.clientAdmin],
+                    companies: [backendCompanyA],
+                    initialCompanyIds: {10},
+                  ),
+                );
+              },
+              child: const Text('Open Edit'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('editable-access-type')),
+      'Facility Lead',
+    );
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+
+    expect(submitted?.designation, 'Facility Lead');
+    expect(submitted?.role, UserRole.clientAdmin);
+  });
 }

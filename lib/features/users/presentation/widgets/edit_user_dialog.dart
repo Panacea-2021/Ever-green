@@ -16,6 +16,7 @@ class EditUserDialogResult {
     required this.email,
     required this.role,
     required this.companyIds,
+    this.designation,
     this.password,
   });
 
@@ -24,6 +25,9 @@ class EditUserDialogResult {
   final String email;
   final UserRole role;
   final List<int> companyIds;
+
+  /// Editable access-type / designation text when single-role mode is active.
+  final String? designation;
 
   /// Null when the viewer cannot set passwords or left the field blank.
   final String? password;
@@ -42,6 +46,7 @@ class EditUserDialog extends StatefulWidget {
     required this.roleChoices,
     required this.companies,
     required this.initialCompanyIds,
+    this.initialAccessType,
     this.showPassword = false,
     this.existingManagersByCompany = const {},
     this.existingPhones = const {},
@@ -54,6 +59,10 @@ class EditUserDialog extends StatefulWidget {
   final List<UserRole> roleChoices;
   final List<backend.Company> companies;
   final Set<int> initialCompanyIds;
+
+  /// Custom initial text for the typable Access Type field (falls back to
+  /// `initialRole.label` when null or blank).
+  final String? initialAccessType;
 
   /// Super Admin only: show the "set a new password" field.
   final bool showPassword;
@@ -78,6 +87,11 @@ class _EditUserDialogState extends State<EditUserDialog> {
       TextEditingController(text: widget.initialEmail);
   final TextEditingController _password = TextEditingController();
   late UserRole _role = widget.initialRole;
+  late final TextEditingController _accessType = TextEditingController(
+    text: (widget.initialAccessType?.trim().isNotEmpty ?? false)
+        ? widget.initialAccessType!.trim()
+        : widget.initialRole.label,
+  );
   late final TextEditingController _companySearch =
       TextEditingController();
   late final Set<int> _selectedCompanies = {...widget.initialCompanyIds};
@@ -87,19 +101,23 @@ class _EditUserDialogState extends State<EditUserDialog> {
   String? _phoneError;
   String? _emailError;
   String? _passwordError;
+  String? _accessTypeError;
   String? _companyError;
 
   /// Super Admin, EG Manager and every service engineer are not assigned to a
   /// company from this form. Company Manager and POC still are.
   bool get _hidesCompanyAssignment => !_role.isClientSide;
 
-  /// Locks Access type when editing Super Admin or when the signed-in actor
-  /// only has a single assignable role (e.g. Company Manager editing a POC).
-  bool get _locksRoleSelection =>
-      widget.initialRole == UserRole.superAdmin ||
-      (widget.roleChoices.length <= 1 &&
-          (widget.roleChoices.isEmpty ||
-              widget.roleChoices.contains(widget.initialRole)));
+  /// Locks Access type only when editing a Super Admin account.
+  bool get _locksRoleSelection => widget.initialRole == UserRole.superAdmin;
+
+  /// Company/client logins (single assignable role) show an unlocked typable
+  /// Access Type text field instead of a dropdown or locked field.
+  bool get _usesTypableAccessType =>
+      !_locksRoleSelection &&
+      widget.roleChoices.length <= 1 &&
+      (widget.roleChoices.isEmpty ||
+          widget.roleChoices.contains(widget.initialRole));
 
   Widget _lockedReadOnlyField({
     required String label,
@@ -162,6 +180,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
     _phone.dispose();
     _email.dispose();
     _password.dispose();
+    _accessType.dispose();
     _companySearch.dispose();
     super.dispose();
   }
@@ -199,6 +218,10 @@ class _EditUserDialogState extends State<EditUserDialog> {
       phoneError =
           'Mobile number ($normPhone) already exists. Please use a different mobile number.';
     }
+    final typedAccess = _accessType.text.trim();
+    final accessTypeError = _usesTypableAccessType && typedAccess.isEmpty
+        ? 'Please enter access type'
+        : null;
     setState(() {
       _nameError = Validators.personName(name);
       _phoneError = phoneError;
@@ -207,12 +230,14 @@ class _EditUserDialogState extends State<EditUserDialog> {
           password.isNotEmpty && (password.length < 6 || password.length > 20)
               ? 'Password must be 6 to 20 characters'
               : null;
+      _accessTypeError = accessTypeError;
       _companyError = companyError;
     });
     if (_nameError != null ||
         _phoneError != null ||
         _emailError != null ||
         _passwordError != null ||
+        _accessTypeError != null ||
         _companyError != null) {
       return;
     }
@@ -227,6 +252,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
         companyIds: !_role.isClientSide && widget.initialRole.isClientSide
             ? const <int>[]
             : _selectedCompanies.toList(),
+        designation: _usesTypableAccessType ? typedAccess : _role.designation,
         password: password.isEmpty ? null : password,
       ),
     );
@@ -396,6 +422,19 @@ class _EditUserDialogState extends State<EditUserDialog> {
                   fieldKey: const ValueKey('locked-access-type'),
                   label: 'Access type',
                   value: _role.label,
+                ),
+              ] else if (_usesTypableAccessType) ...[
+                _field(
+                  fieldKey: const ValueKey('editable-access-type'),
+                  label: 'Access type',
+                  controller: _accessType,
+                  hintText: 'Enter access type',
+                  errorText: _accessTypeError,
+                  onChanged: (value) {
+                    if (_accessTypeError != null && value.trim().isNotEmpty) {
+                      setState(() => _accessTypeError = null);
+                    }
+                  },
                 ),
               ] else ...[
                 _fieldLabel('Access type'),
