@@ -45,6 +45,19 @@ class _AuthNotifier extends AuthStateNotifier {
   }
 }
 
+class _FakeRepo implements EvergreenRepository {
+  final List<String> createdIssueTypes = [];
+
+  @override
+  Future<backend.IssueType?> createIssueType(String name) async {
+    createdIssueTypes.add(name);
+    return backend.IssueType(id: 99, name: name);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _RecordingTaskActions extends TaskActions {
   _RecordingTaskActions(super.ref);
 
@@ -55,8 +68,11 @@ class _RecordingTaskActions extends TaskActions {
   String? updatedContactPhone;
   String? updatedAddress;
   String? updatedDescription;
+  backend.IssueType? updatedIssueType;
   int createIndividualCalls = 0;
   String? createdCompanyName;
+  String? createdContactPhone;
+  backend.IssueType? createdIssueType;
 
   @override
   Future<void> update(
@@ -78,6 +94,7 @@ class _RecordingTaskActions extends TaskActions {
     updatedTask = t;
     updatedName = name;
     updatedDescription = description;
+    updatedIssueType = issueType;
     updatedCompanyName = companyName;
     updatedContactName = contactName;
     updatedContactPhone = contactPhone;
@@ -98,6 +115,8 @@ class _RecordingTaskActions extends TaskActions {
   }) async {
     createIndividualCalls++;
     createdCompanyName = companyName;
+    createdContactPhone = contactPhone;
+    createdIssueType = issueType;
   }
 }
 
@@ -392,4 +411,125 @@ void main() {
 
     expect(find.text('Update Individual Task'), findsOneWidget);
   });
+
+  for (final isWeb in const [false, true]) {
+    final platform = isWeb ? 'web' : 'mobile';
+    testWidgets(
+        'CreateIndividualTaskScreen ($platform) validates 10-digit Indian mobile and supports typable Issue Type',
+        (tester) async {
+      if (isWeb) {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+      }
+      _RecordingTaskActions? recorder;
+      final fakeRepo = _FakeRepo();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.manager),
+            evergreenRepositoryProvider.overrideWithValue(fakeRepo),
+            issueTypesProvider.overrideWith(
+              (ref) async => const [backend.IssueType(id: 2, name: 'Cooling')],
+            ),
+            taskActionsProvider.overrideWith((ref) {
+              recorder = _RecordingTaskActions(ref);
+              return recorder!;
+            }),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CreateIndividualTaskScreen(isWebOverride: isWeb),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter person name'),
+        'Kiran Kumar',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter address'),
+        '98 Jubilee Hills',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter task title'),
+        'Deep freezer leak',
+      );
+
+      final phoneFinder = find.byKey(
+        const ValueKey('create-individual-task-phone-field'),
+      );
+      final saveBtn = find.byKey(
+        const ValueKey('individual-task-save-button'),
+      );
+
+      // Invalid dummy number starting with 1 (also truncates 11 digits to 10).
+      await tester.enterText(phoneFinder, '10000000001');
+      await tester.pump();
+      expect(
+        (tester.widget<TextField>(phoneFinder)).controller?.text,
+        '1000000000',
+      );
+      expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+      expect(recorder?.createIndividualCalls ?? 0, 0);
+
+      ScaffoldMessenger.of(tester.element(phoneFinder)).clearSnackBars();
+      await tester.pumpAndSettle();
+
+      // Invalid repeated trailing digits (9000000000).
+      await tester.enterText(phoneFinder, '9000000000');
+      await tester.pump();
+      expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+      expect(recorder?.createIndividualCalls ?? 0, 0);
+
+      ScaffoldMessenger.of(tester.element(phoneFinder)).clearSnackBars();
+      await tester.pumpAndSettle();
+
+      // Short (< 10 digit) mobile number fails on submit.
+      await tester.enterText(phoneFinder, '98765');
+      await tester.pump();
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Mobile number must be 10 digits'), findsAtLeast(1));
+      expect(recorder?.createIndividualCalls ?? 0, 0);
+
+      ScaffoldMessenger.of(tester.element(phoneFinder)).clearSnackBars();
+      await tester.pumpAndSettle();
+
+      // Valid 10-digit mobile clears inline error.
+      await tester.enterText(phoneFinder, '9876543210');
+      await tester.pump();
+      expect(find.text('Please enter a valid Mobile Number'), findsNothing);
+      expect(find.text('Mobile number must be 10 digits'), findsNothing);
+
+      // Type a custom Issue Type directly into the typable field.
+      final issueTypeFinder = find.byKey(
+        const ValueKey('create-individual-task-issue-type-field'),
+      );
+      await tester.ensureVisible(issueTypeFinder);
+      await tester.enterText(issueTypeFinder, 'Gas Leak');
+      await tester.pump();
+
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(fakeRepo.createdIssueTypes, ['Gas Leak']);
+      expect(recorder?.createIndividualCalls, 1);
+      expect(recorder?.createdContactPhone, '9876543210');
+      expect(recorder?.createdIssueType?.name, 'Gas Leak');
+    });
+  }
 }

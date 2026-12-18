@@ -25,6 +25,7 @@ class CreateIndividualTaskScreen extends ConsumerStatefulWidget {
     this.editTaskId,
     this.initialData,
     @visibleForTesting this.imagePickerOverride,
+    @visibleForTesting this.isWebOverride,
   });
 
   final bool isEdit;
@@ -41,6 +42,9 @@ class CreateIndividualTaskScreen extends ConsumerStatefulWidget {
   /// Optional test hook overriding [pickImageFrom].
   final Future<XFile?> Function(ImageSource)? imagePickerOverride;
 
+  /// Optional test hook forcing web or mobile layout.
+  final bool? isWebOverride;
+
   @override
   ConsumerState<CreateIndividualTaskScreen> createState() =>
       _CreateIndividualTaskScreenState();
@@ -50,6 +54,14 @@ class _CreateIndividualTaskScreenState
     extends ConsumerState<CreateIndividualTaskScreen>
     with WebHeaderActionsMixin {
   static const Color _green = Color(0xFF106220);
+  static final RegExp _mobilePattern = RegExp(r'^[6-9]\d{9}$');
+  static final RegExp _repeatedDigitsPattern = RegExp(r'^(\d)\1{9}$');
+  static final RegExp _trailingRepeatPattern = RegExp(r'^\d(\d)\1{8}$');
+
+  static bool _isValidMobile(String value) =>
+      _mobilePattern.hasMatch(value) &&
+      !_repeatedDigitsPattern.hasMatch(value) &&
+      !_trailingRepeatPattern.hasMatch(value);
 
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
@@ -57,9 +69,20 @@ class _CreateIndividualTaskScreenState
   final _companyNameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
-  int? _issueTypeId;
+  final _issueTypeController = TextEditingController();
+  int? _pendingEditIssueTypeId;
+  String? _phoneError;
   TaskPriority? _priority;
   bool _didPrefillEditTask = false;
+
+  static String _prefillPhoneDigits(String raw) {
+    final trimmed = raw.trim();
+    final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+    if (digits.length > 10) {
+      return digits.substring(digits.length - 10);
+    }
+    return digits.isNotEmpty ? digits : trimmed;
+  }
 
   TaskItem? get _resolvedEditTask {
     if (widget.editTask != null) return widget.editTask;
@@ -75,11 +98,19 @@ class _CreateIndividualTaskScreenState
   void _applyEditTask(TaskItem t) {
     _nameController.text = t.contactName;
     _companyNameController.text = t.companyName;
-    _phoneController.text = t.contactPhone;
+    _phoneController.text = _prefillPhoneDigits(t.contactPhone);
+    _phoneError = _validateMobileInput(_phoneController.text);
     _addressController.text = t.address;
     _titleController.text = t.title;
     _descriptionController.text = t.description;
-    _issueTypeId = t.source?.issueTypeId;
+    final issueName = t.source?.issueTypeName?.trim() ?? '';
+    if (issueName.isNotEmpty) {
+      _issueTypeController.text = issueName;
+      _pendingEditIssueTypeId = null;
+    } else {
+      _issueTypeController.clear();
+      _pendingEditIssueTypeId = t.source?.issueTypeId;
+    }
     _priority = t.priority;
     _existingImages
       ..clear()
@@ -97,7 +128,7 @@ class _CreateIndividualTaskScreenState
     if (data != null && !_didPrefillEditTask) {
       final name = '${data['contactName'] ?? ''}'.trim();
       final companyName = '${data['companyName'] ?? ''}'.trim();
-      final phone = '${data['contactPhone'] ?? ''}'.trim();
+      final phone = _prefillPhoneDigits('${data['contactPhone'] ?? ''}');
       final address = '${data['address'] ?? ''}'.trim();
       final title = '${data['title'] ?? ''}'.trim();
       final description = '${data['description'] ?? ''}'.trim();
@@ -110,15 +141,11 @@ class _CreateIndividualTaskScreenState
     }
   }
 
-  // Persistent keys so the dropdown overlay always anchors to THIS field's
-  // render box (a GlobalKey created inside build() changes identity on every
-  // rebuild and lets the anchor go stale).
-  final GlobalKey _issueTypeKey = GlobalKey();
+  // Persistent key so the priority dropdown overlay always anchors to THIS
+  // field's render box.
   final GlobalKey _priorityKey = GlobalKey();
 
-  // LayerLinks for robust overlay anchoring (CompositedTransformFollower
-  // converts coordinates automatically, avoiding manual global->overlay math).
-  final LayerLink _issueTypeLink = LayerLink();
+  // LayerLink for robust overlay anchoring.
   final LayerLink _priorityLink = LayerLink();
 
   /// Existing server images retained when editing a raised task.
@@ -137,11 +164,31 @@ class _CreateIndividualTaskScreenState
     _companyNameController.dispose();
     _phoneController.dispose();
     _addressController.dispose();
+    _issueTypeController.dispose();
     super.dispose();
   }
 
+  String? _validateMobileInput(String raw, {bool requireComplete = false}) {
+    final v = raw.trim();
+    if (v.isEmpty) {
+      return requireComplete ? 'Mobile number is required' : null;
+    }
+    if (!RegExp(r'^[6-9]').hasMatch(v)) {
+      return 'Please enter a valid Mobile Number';
+    }
+    if (v.length < 10) {
+      return requireComplete ? 'Mobile number must be 10 digits' : null;
+    }
+    if (!_isValidMobile(v)) {
+      return 'Please enter a valid Mobile Number';
+    }
+    return null;
+  }
+
   void _snack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
   void _resetForm() {
@@ -157,12 +204,64 @@ class _CreateIndividualTaskScreenState
       _nameController.clear();
       _companyNameController.clear();
       _phoneController.clear();
+      _phoneError = null;
       _addressController.clear();
-      _issueTypeId = null;
+      _issueTypeController.clear();
+      _pendingEditIssueTypeId = null;
       _priority = null;
       _existingImages.clear();
       _selectedImages.clear();
     });
+  }
+
+  IssueType? _matchIssueType(List<IssueType> types, String normalizedName) {
+    for (final it in types) {
+      if (it.name.trim().toLowerCase() == normalizedName) {
+        return it;
+      }
+    }
+    return null;
+  }
+
+  Future<IssueType?> _resolveTypedIssueType(
+    String rawText,
+    List<IssueType> cachedIssueTypes,
+  ) async {
+    final name = rawText.trim();
+    final normalized = name.toLowerCase();
+    final cachedMatch = _matchIssueType(cachedIssueTypes, normalized);
+    if (cachedMatch != null) return cachedMatch;
+
+    final repo = ref.read(evergreenRepositoryProvider);
+    try {
+      final created = await repo.createIssueType(name);
+      ref.invalidate(issueTypesProvider);
+      ref.invalidate(allIssueTypesProvider);
+      if (created != null && created.id > 0) {
+        return created;
+      }
+      final refreshed = await repo.getIssueTypes();
+      final matched = _matchIssueType(refreshed, normalized);
+      if (matched != null) return matched;
+      final allRefreshed = await repo.getIssueTypes(includeInactive: true);
+      final inactiveMatch = _matchIssueType(allRefreshed, normalized);
+      if (inactiveMatch != null) return inactiveMatch;
+      if (mounted) {
+        _snack('Could not resolve issue type "$name". Please try again.');
+      }
+      return null;
+    } catch (e) {
+      try {
+        final existing = await repo.getIssueTypes();
+        final match = _matchIssueType(existing, normalized);
+        if (match != null) return match;
+        final allExisting = await repo.getIssueTypes(includeInactive: true);
+        final inactiveMatch = _matchIssueType(allExisting, normalized);
+        if (inactiveMatch != null) return inactiveMatch;
+      } catch (_) {}
+      if (mounted) _snack('$e');
+      return null;
+    }
   }
 
   Future<void> _save() async {
@@ -171,15 +270,19 @@ class _CreateIndividualTaskScreenState
     final companyName = _companyNameController.text.trim();
     final phone = _phoneController.text.trim();
     final address = _addressController.text.trim();
+    final issueTypeText = _issueTypeController.text.trim();
     if (title.isEmpty) return _snack('Please enter a task title');
     if (name.isEmpty) return _snack('Please enter the person name');
-    final phoneError = validateContactPhone(phone);
+    final phoneError = _validateMobileInput(phone, requireComplete: true);
+    setState(() => _phoneError = phoneError);
     if (phoneError != null) return _snack(phoneError);
     if (address.isEmpty) return _snack('Please enter the address');
     IssueType? issueType;
-    for (final it
-        in ref.read(issueTypesProvider).valueOrNull ?? const <IssueType>[]) {
-      if (it.id == _issueTypeId) issueType = it;
+    if (issueTypeText.isNotEmpty) {
+      final cachedTypes =
+          ref.read(issueTypesProvider).valueOrNull ?? const <IssueType>[];
+      issueType = await _resolveTypedIssueType(issueTypeText, cachedTypes);
+      if (issueType == null || !mounted) return;
     }
 
     if (widget.isEdit) {
@@ -288,143 +391,12 @@ class _CreateIndividualTaskScreenState
     }
   }
 
-  Widget _issueTypeField() => _buildDropdownField<int>(
-        label: 'Issue Type',
-        value: _issueTypeId,
-        items: [
-          for (final it in ref.watch(issueTypesProvider).valueOrNull ??
-              const <IssueType>[])
-            (it.id, it.name),
-        ],
-        onChanged: (v) => setState(() => _issueTypeId = v),
+  Widget _issueTypeTextField() => _buildTextField(
+        key: const ValueKey('create-individual-task-issue-type-field'),
+        controller: _issueTypeController,
+        hintText: 'Enter issue type',
+        textCapitalization: TextCapitalization.words,
       );
-
-  Widget _webIssueTypeField() {
-    final async = ref.watch(issueTypesProvider);
-    final types = async.valueOrNull ?? const <IssueType>[];
-    final selectedName = types
-        .where((t) => t.id == _issueTypeId)
-        .map((t) => t.name)
-        .firstOrNull;
-
-    return CompositedTransformTarget(
-      link: _issueTypeLink,
-      child: Material(
-        key: _issueTypeKey,
-        color: Colors.white,
-        elevation: 0,
-        shape: WebForm.fieldShape(32),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          splashColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-          hoverColor: Colors.transparent,
-          focusColor: Colors.transparent,
-          onTap: types.isEmpty
-              ? null
-              : () {
-                  final renderBox =
-                      _issueTypeKey.currentContext?.findRenderObject()
-                          as RenderBox?;
-                  final fieldWidth = renderBox?.size.width ?? 200.0;
-                  final overlay = Overlay.of(context, rootOverlay: true);
-                  late OverlayEntry oe;
-                  oe = OverlayEntry(
-                    builder: (_) => Stack(
-                      children: [
-                        Positioned.fill(
-                          child: GestureDetector(
-                            onTap: () => oe.remove(),
-                            behavior: HitTestBehavior.translucent,
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                        CompositedTransformFollower(
-                          link: _issueTypeLink,
-                          showWhenUnlinked: false,
-                          offset: const Offset(0, 52),
-                          child: Material(
-                            elevation: 8,
-                            borderRadius: BorderRadius.circular(12),
-                            child: SizedBox(
-                              width: fieldWidth,
-                              child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxHeight: 300),
-                                child: ListView(
-                                  shrinkWrap: true,
-                                  padding: EdgeInsets.zero,
-                                  children: [
-                                    for (final t in types)
-                                      InkWell(
-                                        onTap: () {
-                                          oe.remove();
-                                          setState(() => _issueTypeId = t.id);
-                                        },
-                                        child: Padding(
-                                          padding:
-                                              const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 12,
-                                          ),
-                                          child: Text(
-                                            t.name,
-                                            style: const TextStyle(
-                                              fontFamily: 'Montserrat',
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w500,
-                                              color: Colors.black,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                  overlay.insert(oe);
-                },
-          child: Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: async.isLoading
-                      ? const Align(
-                          alignment: Alignment.centerLeft,
-                          child: SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        )
-                      : Text(
-                          selectedName ?? 'Select issue type',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            color: selectedName == null
-                                ? Colors.black.withValues(alpha: 0.4)
-                                : Colors.black,
-                          ),
-                        ),
-                ),
-                const Icon(Icons.arrow_drop_down, color: Color(0xFF6B6B6B)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _webPriorityField() {
     final selectedName = _priority?.label;
@@ -534,13 +506,6 @@ class _CreateIndividualTaskScreenState
     );
   }
 
-  Widget _priorityField() => _buildDropdownField<TaskPriority>(
-        label: 'Priority',
-        value: _priority,
-        items: [for (final p in TaskPriority.values) (p, p.label)],
-        onChanged: (v) => setState(() => _priority = v),
-      );
-
   Widget _nameField() => WebForm.labeledField(
         'Person Name *',
         _buildTextField(
@@ -561,13 +526,42 @@ class _CreateIndividualTaskScreenState
 
   Widget _phoneField() => WebForm.labeledField(
         'Mobile Number *',
-        _buildTextField(
-          controller: _phoneController,
-          hintText: 'Enter mobile number',
-          keyboardType: TextInputType.phone,
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
-            LengthLimitingTextInputFormatter(20),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildTextField(
+              key: const ValueKey('create-individual-task-phone-field'),
+              controller: _phoneController,
+              hintText: 'Enter mobile number',
+              keyboardType: TextInputType.phone,
+              hasError: _phoneError != null,
+              onChanged: (v) {
+                final err = _validateMobileInput(v);
+                if (err != _phoneError) {
+                  setState(() => _phoneError = err);
+                }
+              },
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
+              ],
+            ),
+            if (_phoneError != null) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: Text(
+                  _phoneError!,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 12,
+                    color: Color(0xFFD32F2F),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       );
@@ -656,7 +650,7 @@ class _CreateIndividualTaskScreenState
                   _individualTaskSection(
                     children: [
                       WebForm.row(
-                        WebForm.labeledField('Issue Type', _webIssueTypeField()),
+                        WebForm.labeledField('Issue Type', _issueTypeTextField()),
                         WebForm.labeledField('Priority', _webPriorityField()),
                       ),
                       const SizedBox(height: WebForm.gap),
@@ -842,7 +836,21 @@ class _CreateIndividualTaskScreenState
       final target = _resolvedEditTask;
       if (target != null) _applyEditTask(target);
     }
-    if (kIsWeb) return _webBuild();
+    final issueTypes =
+        ref.watch(issueTypesProvider).valueOrNull ?? const <IssueType>[];
+    final pendingIssueTypeId = _pendingEditIssueTypeId;
+    if (pendingIssueTypeId != null && issueTypes.isNotEmpty) {
+      _pendingEditIssueTypeId = null;
+      if (_issueTypeController.text.trim().isEmpty) {
+        for (final it in issueTypes) {
+          if (it.id == pendingIssueTypeId) {
+            _issueTypeController.text = it.name;
+            break;
+          }
+        }
+      }
+    }
+    if (widget.isWebOverride ?? kIsWeb) return _webBuild();
     return Scaffold(
       backgroundColor: const Color(0xFFF7F9F7),
       body: Stack(
@@ -860,7 +868,7 @@ class _CreateIndividualTaskScreenState
           SafeArea(
             child: Column(
               children: [
-                if (!kIsWeb) _buildHeader(),
+                if (!(widget.isWebOverride ?? kIsWeb)) _buildHeader(),
                 Expanded(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
@@ -868,7 +876,7 @@ class _CreateIndividualTaskScreenState
                       children: [
                         _buildContactCard(),
                         const SizedBox(height: 16),
-                        WebForm.labeledField('Issue Type', _webIssueTypeField()),
+                        WebForm.labeledField('Issue Type', _issueTypeTextField()),
                         const SizedBox(height: 16),
                         WebForm.labeledField('Priority', _webPriorityField()),
                         const SizedBox(height: 16),
@@ -1005,67 +1013,19 @@ class _CreateIndividualTaskScreenState
     );
   }
 
-  Widget _buildDropdownField<T>({
-    required String label,
-    required T? value,
-    required List<(T, String)> items,
-    required ValueChanged<T?> onChanged,
-  }) {
-    return Material(
-      color: Colors.white,
-      elevation: kIsWeb ? 0 : 2,
-      shadowColor: Colors.black.withValues(alpha: 0.08),
-      shape: WebForm.fieldShape(32),
-      child: Container(
-        height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<T>(
-            value: value,
-            hint: Text(
-              label,
-              style: TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: Colors.black.withValues(alpha: 0.4),
-              ),
-            ),
-            isExpanded: true,
-            borderRadius: BorderRadius.circular(16),
-            icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF6B6B6B)),
-            items: [
-              for (final item in items)
-                DropdownMenuItem<T>(
-                  value: item.$1,
-                  child: Text(
-                    item.$2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.black,
-                    ),
-                  ),
-                ),
-            ],
-            onChanged: onChanged,
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildTextField({
+    Key? key,
     required TextEditingController controller,
     required String hintText,
     int maxLines = 1,
     TextInputType? keyboardType,
     List<TextInputFormatter>? inputFormatters,
     TextCapitalization textCapitalization = TextCapitalization.none,
+    ValueChanged<String>? onChanged,
+    bool hasError = false,
   }) {
     final radius = WebForm.radius(maxLines > 1 ? 24.0 : 32.0);
+    const errorColor = Color(0xFFD32F2F);
     Widget? hintWidget;
     if (hintText.contains(' *')) {
       final idx = hintText.lastIndexOf(' *');
@@ -1094,11 +1054,13 @@ class _CreateIndividualTaskScreenState
       shadowColor: Colors.black.withValues(alpha: 0.08),
       shape: WebForm.fieldShape(radius),
       child: TextField(
+        key: key,
         controller: controller,
         maxLines: maxLines,
         keyboardType: maxLines > 1 ? TextInputType.multiline : keyboardType,
         inputFormatters: inputFormatters,
         textCapitalization: textCapitalization,
+        onChanged: onChanged,
         cursorColor: _green,
         style: const TextStyle(
           fontFamily: 'Montserrat',
@@ -1123,11 +1085,16 @@ class _CreateIndividualTaskScreenState
               const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(radius),
-            borderSide: BorderSide.none,
+            borderSide: hasError
+                ? const BorderSide(color: errorColor, width: 1.5)
+                : BorderSide.none,
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(radius),
-            borderSide: const BorderSide(color: _green, width: 1.5),
+            borderSide: BorderSide(
+              color: hasError ? errorColor : _green,
+              width: 1.5,
+            ),
           ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(radius),
