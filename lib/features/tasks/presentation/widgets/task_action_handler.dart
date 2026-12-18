@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:printing/printing.dart';
 
+import '../../../../core/data/evergreen_repository.dart'
+    show validateUploadImageSize;
 import '../../../../core/models/backend_models.dart' show HoldType;
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
@@ -489,10 +491,13 @@ class TaskActionHandler {
       );
       if (source == null || !context.mounted) return null;
       final picker = imagePickerOverride;
-      if (picker != null) {
-        return await picker(source);
+      final picked = picker != null
+          ? await picker(source)
+          : await pickImageFrom(source, context: context);
+      if (picked != null) {
+        await validateUploadImageSize(picked);
       }
-      return await pickImageFrom(source, context: context);
+      return picked;
     } catch (e) {
       if (context.mounted) _snack('Could not capture or pick image: $e');
       return null;

@@ -50,6 +50,9 @@ class AddTaskScreen extends ConsumerStatefulWidget {
   /// Test-only override to exercise the Web layout on VM.
   final bool? isWebOverride;
 
+  /// Optional test hook overriding [pickImageFrom].
+  final Future<XFile?> Function(ImageSource)? imagePickerOverride;
+
   const AddTaskScreen({
     super.key,
     required this.companyId,
@@ -60,6 +63,7 @@ class AddTaskScreen extends ConsumerStatefulWidget {
     this.editTask,
     this.isEdit = false,
     @visibleForTesting this.isWebOverride,
+    @visibleForTesting this.imagePickerOverride,
   });
 
   @override
@@ -293,8 +297,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       return;
     }
     try {
-      final image = await pickImageFrom(source, context: context);
-      if (image != null && mounted) setState(() => _selectedImages.add(image));
+      final picker = widget.imagePickerOverride;
+      final image = picker != null
+          ? await picker(source)
+          : await pickImageFrom(source, context: context);
+      if (image != null) {
+        await validateUploadImageSize(image);
+        if (mounted) setState(() => _selectedImages.add(image));
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

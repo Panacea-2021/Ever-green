@@ -1,6 +1,13 @@
+import 'dart:typed_data';
+
+import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/models/backend_models.dart';
+import 'package:evergreen/features/amcs/presentation/screens/add_task_screen.dart';
 import 'package:evergreen/features/amcs/presentation/screens/create_amc_screen.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/tasks/data/task_provider.dart';
+import 'package:evergreen/features/tasks/presentation/screens/create_individual_task_screen.dart';
+import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:evergreen/shared/widgets/uploaded_image_preview.dart';
 import 'package:flutter/material.dart';
@@ -179,5 +186,99 @@ void main() {
     await tester.tap(find.text('Take Photo'));
     await tester.pumpAndSettle();
     expect(cameraTapped, isTrue);
+  });
+
+  test('validateUploadImageSize accepts <= 5 MB and rejects > 5 MB', () async {
+    final exactFiveMb = XFile.fromData(
+      Uint8List(maxUploadImageBytes),
+      name: 'exact.png',
+    );
+    await expectLater(validateUploadImageSize(exactFiveMb), completes);
+
+    final oversized = XFile.fromData(
+      Uint8List(maxUploadImageBytes + 1),
+      name: 'too_big.png',
+    );
+    await expectLater(
+      validateUploadImageSize(oversized),
+      throwsA(
+        isA<RepositoryException>().having(
+          (e) => e.message,
+          'message',
+          imageSizeLimitMessage,
+        ),
+      ),
+    );
+  });
+
+  testWidgets('AddTaskScreen rejects images larger than 5 MB and shows error',
+      (tester) async {
+    final oversized = XFile.fromData(
+      Uint8List(maxUploadImageBytes + 1024),
+      name: 'big.jpg',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.manager),
+          companiesProvider.overrideWith((ref) async => const []),
+          issueTypesProvider.overrideWith((ref) async => const []),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AddTaskScreen(
+            companyId: 'new',
+            isWebOverride: false,
+            imagePickerOverride: (_) async => oversized,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Attach Images'));
+    await tester.tap(find.textContaining('Jpg,Png upto 5MB'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gallery'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(imageSizeLimitMessage), findsOneWidget);
+    expect(find.text('1/3 images • Jpg,Png upto 5MB'), findsNothing);
+  });
+
+  testWidgets('CreateIndividualTaskScreen rejects images larger than 5 MB',
+      (tester) async {
+    final oversized = XFile.fromData(
+      Uint8List(maxUploadImageBytes + 1024),
+      name: 'big.jpg',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.manager),
+          issueTypesProvider.overrideWith((ref) async => const []),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CreateIndividualTaskScreen(
+            imagePickerOverride: (_) async => oversized,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.textContaining('Jpg,Png upto 5MB'));
+    await tester.tap(find.textContaining('Jpg,Png upto 5MB'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gallery'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(imageSizeLimitMessage), findsOneWidget);
+    expect(find.text('1/3 images • Jpg,Png upto 5MB'), findsNothing);
   });
 }

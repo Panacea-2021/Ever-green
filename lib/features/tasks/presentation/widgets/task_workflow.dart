@@ -912,10 +912,16 @@ Future<XFile?> pickImageFrom(
   ImageSource source, {
   BuildContext? context,
 }) async {
+  final XFile? file;
   if (kIsWeb && source == ImageSource.camera && context != null) {
-    return captureWebPhoto(context);
+    file = await captureWebPhoto(context);
+  } else {
+    file = await ImagePicker().pickImage(source: source, imageQuality: 70);
   }
-  return ImagePicker().pickImage(source: source, imageQuality: 70);
+  if (file != null) {
+    await validateUploadImageSize(file);
+  }
+  return file;
 }
 
 /// Asks for camera or gallery and returns the picked image.

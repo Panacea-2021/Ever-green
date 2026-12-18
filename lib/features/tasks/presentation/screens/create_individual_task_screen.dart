@@ -24,6 +24,7 @@ class CreateIndividualTaskScreen extends ConsumerStatefulWidget {
     this.editTask,
     this.editTaskId,
     this.initialData,
+    @visibleForTesting this.imagePickerOverride,
   });
 
   final bool isEdit;
@@ -36,6 +37,9 @@ class CreateIndividualTaskScreen extends ConsumerStatefulWidget {
 
   /// Optional prefill values (e.g. when launched from an Enquiry row).
   final Map<String, dynamic>? initialData;
+
+  /// Optional test hook overriding [pickImageFrom].
+  final Future<XFile?> Function(ImageSource)? imagePickerOverride;
 
   @override
   ConsumerState<CreateIndividualTaskScreen> createState() =>
@@ -241,8 +245,14 @@ class _CreateIndividualTaskScreenState
       return;
     }
     try {
-      final image = await pickImageFrom(source, context: context);
-      if (image != null && mounted) setState(() => _selectedImages.add(image));
+      final picker = widget.imagePickerOverride;
+      final image = picker != null
+          ? await picker(source)
+          : await pickImageFrom(source, context: context);
+      if (image != null) {
+        await validateUploadImageSize(image);
+        if (mounted) setState(() => _selectedImages.add(image));
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

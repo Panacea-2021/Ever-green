@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:image_picker/image_picker.dart';
@@ -169,9 +169,15 @@ class EvergreenRepository {
     required String folderName,
     bool fromBytes = false,
   }) async {
-    final multipartFile = kIsWeb || fromBytes
+    await validateUploadImageSize(file);
+    final Uint8List? bytes =
+        (kIsWeb || fromBytes) ? await file.readAsBytes() : null;
+    if (bytes != null && bytes.length > maxUploadImageBytes) {
+      throw const RepositoryException(imageSizeLimitMessage);
+    }
+    final multipartFile = bytes != null
         ? MultipartFile.fromBytes(
-            await file.readAsBytes(),
+            bytes,
             filename: file.name.isEmpty ? 'upload' : file.name,
             contentType: file.mimeType == null
                 ? null
@@ -234,6 +240,18 @@ class RepositoryException implements Exception {
   const RepositoryException(this.message);
   @override
   String toString() => message;
+}
+
+/// Maximum size allowed for uploaded images (5 MB).
+const int maxUploadImageBytes = 5 * 1024 * 1024;
+const String imageSizeLimitMessage = 'Image size must be 5 MB or less.';
+
+/// Ensures [file] does not exceed [maxUploadImageBytes].
+Future<void> validateUploadImageSize(XFile file) async {
+  final size = await file.length();
+  if (size > maxUploadImageBytes) {
+    throw const RepositoryException(imageSizeLimitMessage);
+  }
 }
 
 /// How long reference lists stay cached after the last screen using them

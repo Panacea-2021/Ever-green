@@ -1866,6 +1866,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       return;
     }
     if (file == null || !mounted) return;
+    try {
+      await validateUploadImageSize(file);
+    } catch (e) {
+      _snack('$e', error: true);
+      return;
+    }
     setState(() => _uploadingImage = true);
     try {
       final url = await ref
