@@ -152,6 +152,10 @@ void main() {
   group('task fields', () {
     for (final q in [
       'tkt-1001',
+      '#tkt-1001',
+      '11',
+      '#11',
+      '30',
       'coil failure',
       'head coil',
       'apollo',
@@ -161,6 +165,7 @@ void main() {
     ]) {
       test('company task matches "$q"', () {
         expect(matchesQuery(q, taskSearchFields(companyTask)), isTrue);
+        expect(matchesQuery(q, reportSearchFields(companyTask)), isTrue);
       });
     }
 
@@ -210,6 +215,7 @@ void main() {
       SearchTab.companies,
       SearchTab.equipments,
       SearchTab.tasks,
+      SearchTab.reports,
       SearchTab.serviceEngineers,
     ];
 
@@ -222,26 +228,32 @@ void main() {
       expect(searchTabsFor(UserRole.seniorTechnician), [
         SearchTab.equipments,
         SearchTab.tasks,
+        SearchTab.reports,
         SearchTab.serviceEngineers,
       ]);
     });
 
-    test('junior service engineers see equipment and tasks only', () {
+    test('junior service engineers see equipment, tasks, and reports', () {
       expect(
         searchTabsFor(UserRole.technician),
-        [SearchTab.equipments, SearchTab.tasks],
+        [SearchTab.equipments, SearchTab.tasks, SearchTab.reports],
       );
     });
 
-    test('mobile Technician and Jr Service Engineer search is Tasks only', () {
-      expect(mobileSearchTabsFor(UserRole.technician), [SearchTab.tasks]);
+    test('mobile Technician and Jr Service Engineer search is Tasks and Reports', () {
+      expect(mobileSearchTabsFor(UserRole.technician), [
+        SearchTab.tasks,
+        SearchTab.reports,
+      ]);
       expect(mobileSearchTabsFor(UserRole.seniorTechnician), [
         SearchTab.tasks,
+        SearchTab.reports,
       ]);
       expect(mobileSearchTabsFor(UserRole.superAdmin), [
         SearchTab.companies,
         SearchTab.equipments,
         SearchTab.tasks,
+        SearchTab.reports,
         SearchTab.serviceEngineers,
       ]);
     });
@@ -251,10 +263,12 @@ void main() {
       expect(searchTabsFor(UserRole.client), [
         SearchTab.equipments,
         SearchTab.tasks,
+        SearchTab.reports,
       ]);
       expect(searchTabsFor(UserRole.clientAdmin), [
         SearchTab.equipments,
         SearchTab.tasks,
+        SearchTab.reports,
       ]);
     });
 
@@ -266,13 +280,16 @@ void main() {
   });
 
   group('webSearchTabsFor', () {
-    test('technician roles search tasks only on web', () {
+    test('technician roles search tasks and reports on web', () {
       for (final role in const [
         UserRole.technician,
         UserRole.seniorTechnician,
         UserRole.coldRoomTechnician,
       ]) {
-        expect(webSearchTabsFor(role), const [SearchTab.tasks]);
+        expect(
+          webSearchTabsFor(role),
+          const [SearchTab.tasks, SearchTab.reports],
+        );
       }
     });
 

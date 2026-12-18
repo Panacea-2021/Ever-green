@@ -46,11 +46,16 @@ void main() {
     expect(crossRect.right, greaterThanOrEqualTo(thumbRect.right));
     expect(find.byIcon(Icons.close), findsOneWidget);
 
-    // Tapping the image opens the preview popup containing Remove Image.
+    // Tapping the image opens the compact preview popup containing Remove Image.
     await tester.tap(find.byType(ClipRRect));
     await tester.pumpAndSettle();
 
     expect(find.text('Preview Photo'), findsOneWidget);
+    final dialogCard = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(Material),
+    );
+    expect(tester.getSize(dialogCard.first).width, lessThanOrEqualTo(350));
     expect(
       find.byKey(const ValueKey('popup-remove-image-button')),
       findsOneWidget,
@@ -101,20 +106,78 @@ void main() {
     final crossFinder = find.byKey(const ValueKey('company-image-remove-cross'));
     expect(crossFinder, findsOneWidget);
 
-    // Opening the upload popup includes a Remove Image option.
+    // Opening the upload popup shows options without a Remove Image button;
+    // the top-right cross on the image handles direct removal cleanly.
     await tester.ensureVisible(find.byType(RemovableImageThumb));
     await tester.tap(find.text('Image Selected'));
     await tester.pumpAndSettle();
 
     expect(
       find.byKey(const ValueKey('picker-remove-image-option')),
-      findsOneWidget,
+      findsNothing,
     );
-    await tester.tap(find.byKey(const ValueKey('picker-remove-image-option')));
+    await tester.tap(find.byType(ModalBarrier).last);
     await tester.pumpAndSettle();
 
-    // After removing, the cross disappears and upload prompt returns.
+    await tester.tap(crossFinder);
+    await tester.pumpAndSettle();
+
+    // After removing via cross, the cross disappears and upload prompt returns.
     expect(crossFinder, findsNothing);
     expect(find.text('Please upload Company image here'), findsOneWidget);
+  });
+
+  testWidgets(
+      'showImageUploadDialog renders compact Choose from Gallery and Take Photo without Remove Image',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    var galleryTapped = false;
+    var cameraTapped = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: ElevatedButton(
+                onPressed: () => showImageUploadDialog(
+                  context,
+                  onGallery: () => galleryTapped = true,
+                  onCamera: () => cameraTapped = true,
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Upload Image'), findsOneWidget);
+    expect(find.text('Choose from Gallery'), findsOneWidget);
+    expect(find.text('Take Photo'), findsOneWidget);
+    expect(find.text('Remove Image'), findsNothing);
+
+    final dialogCard = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(Material),
+    );
+    expect(tester.getSize(dialogCard.first).width, lessThanOrEqualTo(350));
+
+    await tester.tap(find.text('Choose from Gallery'));
+    await tester.pumpAndSettle();
+    expect(galleryTapped, isTrue);
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Take Photo'));
+    await tester.pumpAndSettle();
+    expect(cameraTapped, isTrue);
   });
 }

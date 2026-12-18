@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/auth/permissions.dart';
+import '../../core/models/backend_models.dart' show formatTicketNo;
 import '../../core/router/routes.dart';
 import '../../core/utils/file_download.dart';
 import '../../features/auth/domain/models/user_model.dart';
@@ -1386,6 +1387,20 @@ class _EnquiryDetailsDialogState extends ConsumerState<_EnquiryDetailsDialog> {
 
   Future<void> _assignTechnician(int? technicianId) async {
     if (technicianId == _selectedTechnicianId) return;
+    if (technicianId != null) {
+      final matched = _technicians.where((t) => t['id'] == technicianId);
+      if (matched.any((t) => !parseUserIsActive(t, defaultValue: false))) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Inactive users cannot be assigned to tasks.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
+    }
     setState(() => _assigningTechnician = true);
     try {
       final repo = ref.read(enquiriesRepositoryProvider);
@@ -1722,7 +1737,9 @@ class _EnquiryDetailsDialogState extends ConsumerState<_EnquiryDetailsDialog> {
         widget.onRefresh();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Task created successfully! Ticket: ${result['ticket_no'] ?? 'N/A'}'),
+            content: Text(
+              'Task created successfully! Ticket: ${result['ticket_no'] != null ? formatTicketNo('${result['ticket_no']}') : 'N/A'}',
+            ),
             backgroundColor: _green,
             action: SnackBarAction(
               label: 'View Task Board',

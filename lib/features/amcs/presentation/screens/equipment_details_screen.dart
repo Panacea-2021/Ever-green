@@ -144,34 +144,16 @@ class _EquipmentDetailsScreenState
     setState(() => _reportTaskId = task.id);
     try {
       final item = TaskItem.fromService(task);
-      final role = ref.read(currentUserRoleProvider);
-      Uint8List? bytes;
-
-      // Backend PDF is admin-only; fall back to a locally built report for
-      // client admin / client / manager and when the API fails.
-      if (role == UserRole.superAdmin || role == UserRole.manager) {
-        try {
-          bytes =
-              await ref.read(equipmentApiProvider).serviceReportPdf(task.id);
-        } catch (_) {
-          bytes = null;
-        }
-      }
-
       var events = const <TaskEvent>[];
-      if (bytes == null && item.taskId > 0) {
+      if (item.taskId > 0) {
         try {
           events = await ref.read(taskTimelineProvider(item.taskId).future);
         } catch (_) {}
-        bytes = await ServiceReportService.build(item, events: events);
       }
-      if (bytes == null) {
-        throw const RepositoryException(
-          'The service report could not be generated',
-        );
-      }
+      final bytes = await ServiceReportService.build(item, events: events);
 
-      final name = task.ticketNo.isEmpty ? '${task.id}' : task.ticketNo;
+      final name =
+          task.displayTicketNo.isEmpty ? '${task.id}' : task.displayTicketNo;
       final filename = 'service_report_${qrFileSlug(name)}.pdf';
       // Mobile: save the file to the device (pick location) instead of share.
       await downloadBytes(
@@ -516,7 +498,14 @@ class _EquipmentDetailsScreenState
   // Equipment name + location
   // ---------------------------------------------------------------------------
   Widget _buildEquipmentInfo(BuildContext context, Equipment e) {
-    final location = e.location ?? e.company?.location;
+    final baseLocation = (e.location ?? '').trim().isNotEmpty
+        ? e.location!.trim()
+        : (e.company?.location ?? '').trim();
+    final floor = (e.floor ?? '').trim();
+    final location = [
+      if (baseLocation.isNotEmpty) baseLocation,
+      if (floor.isNotEmpty) floor,
+    ].join(' • ');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
@@ -596,7 +585,7 @@ class _EquipmentDetailsScreenState
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      location ?? '',
+                      location.isEmpty ? '-' : location,
                       softWrap: true,
                       style: const TextStyle(
                         fontFamily: 'Montserrat',
@@ -653,12 +642,19 @@ class _EquipmentDetailsScreenState
   Widget _buildEquipmentInformationCard(Equipment e, UserRole role) {
     String v(String? value) =>
         value == null || value.trim().isEmpty ? '-' : value.trim();
+    final company = (e.company?.displayName ?? '').trim().isNotEmpty
+        ? e.company!.displayName
+        : widget.companyName;
     final rows = <(String, String)>[
+      ('Company', v(company)),
+      ('Equipment Name', v(e.name)),
       ('Make', v(e.make)),
-      ('Model', v(e.model)),
-      ('S.No', v(e.serialNumber ?? e.egSerialNumber)),
-      ('Mfg.Year', v(e.manufacturerDate?.year.toString())),
-      ('Maintainance Frequency', v(e.tmFrequency?.label)),
+      ('Model Number', v(e.model)),
+      ('Serial Number', v(e.serialNumber)),
+      ('Location', v(e.location)),
+      ('Floor', v(e.floor)),
+      ('Manufacturer Year', v(e.manufacturerDate?.year.toString())),
+      ('PM Frequency', v(e.tmFrequency?.label)),
       ('EG Serial Number', v(e.egSerialNumber)),
       ('Floor', v(e.floor)),
       ('Description', v(e.description)),
@@ -926,7 +922,9 @@ class _EquipmentDetailsScreenState
         task.status != TaskStatus.completed && task.status != TaskStatus.closed;
     final title = task.name.isNotEmpty
         ? task.name
-        : (task.description.isNotEmpty ? task.description : task.ticketNo);
+        : (task.description.isNotEmpty
+            ? task.description
+            : task.displayTicketNo);
     final date = task.createdAt;
 
     return GestureDetector(

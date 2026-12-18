@@ -66,6 +66,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   bool _announcementsBaselineLoaded = false;
   bool _checkingNotifications = false;
   String? _watchedUserId;
+  String? _deactivatedPushUserId;
   final Set<String> _seenNotificationKeys = <String>{};
   final Set<String> _seenAnnouncementIds = <String>{};
   final Map<String, DateTime> _recentForegroundFingerprints =
@@ -103,6 +104,8 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   void _onForegroundPush(ForegroundPushPayload payload) {
     if (!mounted) return;
     if (!ref.read(authStateProvider).isAuthenticated) return;
+    final currentUser = ref.read(currentUserProvider);
+    if (currentUser == null || !currentUser.isActive) return;
     if (!ref.read(pushNotificationsEnabledProvider)) return;
     void openTarget() {
       if (payload.taskId != null) {
@@ -239,6 +242,8 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   Future<void> _checkForNewNotifications({bool catchUpMuted = false}) async {
     if (!mounted || _checkingNotifications) return;
     if (!ref.read(authStateProvider).isAuthenticated) return;
+    final currentUser = ref.read(currentUserProvider);
+    if (currentUser == null || !currentUser.isActive) return;
     if (!ref.read(pushNotificationsEnabledProvider)) return;
     _checkingNotifications = true;
     try {
@@ -370,26 +375,42 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     // so the first Dashboard/Notifications open is fast instead of waiting for
     // a cold Render instance. Runs once per auth session.
     final isAuth = ref.watch(authStateProvider).isAuthenticated;
-    final currentUserId = ref.watch(currentUserProvider)?.id;
+    final currentUser = ref.watch(currentUserProvider);
+    final currentUserId = currentUser?.id;
+    final isActiveUser = currentUser?.isActive ?? true;
+    final activeNotificationAuth = isAuth && isActiveUser;
     final pushEnabled = ref.watch(pushNotificationsEnabledProvider);
     // Rebuild when catch-up is requested after push is re-enabled.
     ref.watch(pushCatchupEpochProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _syncNotificationWatcher(
-          isAuth: isAuth,
-          pushEnabled: pushEnabled,
-          userId: currentUserId,
-        );
+      if (!mounted) return;
+      if (isAuth && currentUser != null && !currentUser.isActive) {
+        dismissNotificationPopup();
+        if (ref.read(pushNotificationsEnabledProvider)) {
+          ref.read(pushNotificationsEnabledProvider.notifier).state = false;
+        }
+        if (_deactivatedPushUserId != currentUser.id) {
+          _deactivatedPushUserId = currentUser.id;
+          unawaited(ref.read(pushServiceProvider).unregisterForUser());
+        }
+      } else {
+        _deactivatedPushUserId = null;
       }
+      _syncNotificationWatcher(
+        isAuth: activeNotificationAuth,
+        pushEnabled: pushEnabled,
+        userId: currentUserId,
+      );
     });
     if (isAuth && !_notificationsWarmed) {
       _notificationsWarmed = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        // Fire-and-forget: primes the backend and caches the first page.
-        ref.read(notificationsControllerProvider.future).ignore();
-        ref.read(unreadNotificationsCountProvider.future).ignore();
+        if (isActiveUser) {
+          // Fire-and-forget: primes the backend and caches the first page.
+          ref.read(notificationsControllerProvider.future).ignore();
+          ref.read(unreadNotificationsCountProvider.future).ignore();
+        }
         // Prime dashboard data for all roles.
         ref.read(dashboardAnalyticsProvider.future).ignore();
         ref.read(analyticsHistoryProvider.future).ignore();
@@ -397,11 +418,12 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     }
     if (!isAuth) {
       _notificationsWarmed = false;
+      _deactivatedPushUserId = null;
     }
 
     // Website only: keep the notification list live while the site is open.
     if (kIsWeb) {
-      if (isAuth) {
+      if (activeNotificationAuth) {
         _notificationWatcher ??= WebNotificationWatcher(ref);
         if (!_notificationWatcher!.isRunning) {
           WidgetsBinding.instance.addPostFrameCallback((_) {

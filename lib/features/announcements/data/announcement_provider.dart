@@ -21,7 +21,7 @@ class AnnouncementController extends AsyncNotifier<AnnouncementState> {
   @override
   Future<AnnouncementState> build() async {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return const AnnouncementState();
+    if (user == null || !user.isActive) return const AnnouncementState();
     return _load(user);
   }
 
@@ -29,12 +29,13 @@ class AnnouncementController extends AsyncNotifier<AnnouncementState> {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final user = ref.read(currentUserProvider);
-      if (user == null) return const AnnouncementState();
+      if (user == null || !user.isActive) return const AnnouncementState();
       return _load(user);
     });
   }
 
   Future<AnnouncementState> _load(User user) async {
+    if (!user.isActive) return const AnnouncementState();
     final api = ref.read(apiClientProvider);
     final inboxBody = unwrap(await api.get<dynamic>('announcements/inbox'));
     final inbox = _parseInbox(inboxBody);
@@ -50,6 +51,7 @@ class AnnouncementController extends AsyncNotifier<AnnouncementState> {
           final seenIds = <String>{};
           for (final row in recipientRows) {
             final recipient = AnnouncementRecipient.fromBackend(row);
+            if (!recipient.isActive) continue;
             if (seenIds.add(recipient.id)) {
               recipients.add(recipient);
             }
@@ -80,6 +82,7 @@ class AnnouncementController extends AsyncNotifier<AnnouncementState> {
         final seenIds = <String>{};
         for (final row in recipientRows) {
           final recipient = AnnouncementRecipient.fromBackend(row);
+          if (!recipient.isActive) continue;
           if (seenIds.add(recipient.id)) {
             recipients.add(recipient);
           }
@@ -103,7 +106,8 @@ class AnnouncementController extends AsyncNotifier<AnnouncementState> {
     if (_inboxRefreshing || _writing) return;
     _inboxRefreshing = true;
     try {
-      if (ref.read(currentUserProvider) == null) return;
+      final user = ref.read(currentUserProvider);
+      if (user == null || !user.isActive) return;
       final current = state.valueOrNull;
       if (current == null) {
         await refresh();
@@ -165,7 +169,9 @@ class AnnouncementController extends AsyncNotifier<AnnouncementState> {
     required List<AnnouncementRecipient> recipients,
   }) async {
     final user = ref.read(currentUserProvider);
-    if (user == null || !Permissions.canCreateAnnouncements(user.role)) {
+    if (user == null ||
+        !user.isActive ||
+        !Permissions.canCreateAnnouncements(user.role)) {
       throw StateError('Your role cannot create announcements.');
     }
     final uniqueRecipients = {
@@ -173,6 +179,9 @@ class AnnouncementController extends AsyncNotifier<AnnouncementState> {
     }.values.toList();
     if (uniqueRecipients.isEmpty) {
       throw StateError('Select at least one recipient.');
+    }
+    if (uniqueRecipients.any((recipient) => !recipient.isActive)) {
+      throw StateError('Inactive users cannot receive announcements.');
     }
     if (uniqueRecipients.any(
       (recipient) =>
@@ -285,7 +294,7 @@ class AnnouncementController extends AsyncNotifier<AnnouncementState> {
 final announcementUnreadCountProvider =
     FutureProvider.autoDispose<int>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user == null) return 0;
+  if (user == null || !user.isActive) return 0;
   try {
     return await ref.read(announcementControllerProvider.notifier).fetchUnreadCount();
   } catch (_) {

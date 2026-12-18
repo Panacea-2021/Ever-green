@@ -92,9 +92,12 @@ class EvergreenRepository {
     return dataList(body).map(IssueType.fromJson).toList();
   }
 
-  Future<void> createIssueType(String name) async {
-    unwrap(
-        await api.post<dynamic>('user/createIssueType', data: {'name': name}),);
+  Future<IssueType?> createIssueType(String name) async {
+    final body = unwrap(
+      await api.post<dynamic>('user/createIssueType', data: {'name': name}),
+    );
+    final data = body is Map ? body['data'] : null;
+    return data is Map<String, dynamic> ? IssueType.fromJson(data) : null;
   }
 
   Future<void> updateIssueType(int id, {String? name, bool? isActive}) async {

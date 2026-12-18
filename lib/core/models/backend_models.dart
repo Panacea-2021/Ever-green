@@ -323,6 +323,23 @@ class ServiceType {
   }
 }
 
+final RegExp _ticketNumberDigitsRe = RegExp(r'\d+');
+
+/// Formats a ticket number as `EG-XXXXX` with exactly 5 digits (zero-padded
+/// or limited to the last 5 digits when longer, e.g. `1` -> `EG-00001`,
+/// `TKT-12` -> `EG-00012`, `EG-202600042` -> `EG-00042`).
+String formatTicketNo(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  final matches = _ticketNumberDigitsRe.allMatches(trimmed).toList();
+  if (matches.isEmpty) return trimmed;
+  final digits = matches.last.group(0)!;
+  final normalized = digits.length > 5
+      ? digits.substring(digits.length - 5)
+      : digits.padLeft(5, '0');
+  return 'EG-$normalized';
+}
+
 /// The ticket that blocks raising another one on the same equipment.
 class ActiveEquipmentTask {
   final int id;
@@ -330,6 +347,8 @@ class ActiveEquipmentTask {
   final String name;
   final TaskStatus status;
   final int? equipmentId;
+
+  String get displayTicketNo => formatTicketNo(ticketNo);
 
   const ActiveEquipmentTask({
     required this.id,
@@ -355,6 +374,8 @@ class ActiveEquipmentTask {
 enum HoldType {
   spareRequired('spare_required', 'Spare required'),
   expertServiceRequired('expert_service_required', 'Expert service required'),
+  gatePass('gate_pass', 'Gate pass'),
+  clientHold('client_hold', 'Client hold'),
   others('others', 'Others');
 
   const HoldType(this.key, this.label);
@@ -362,8 +383,13 @@ enum HoldType {
   final String label;
 
   static HoldType fromKey(dynamic key) {
+    final normalized = key
+        ?.toString()
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s-]+'), '_');
     for (final h in values) {
-      if (h.key == key) return h;
+      if (h.key == normalized) return h;
     }
     return HoldType.others;
   }
@@ -703,7 +729,7 @@ class Equipment {
       manufacturerDate:
           _date(json['manufacturer_date'] ?? json['manufacturerDate']),
       location: _strOrNull(json['location'] ?? json['address'] ?? json['company_address'] ?? json['site'] ?? json['site_address']),
-      floor: _strOrNull(json['floor']),
+      floor: _strOrNull(json['floor'] ?? json['floor_name'] ?? json['floorName']),
       description: _strOrNull(json['description']),
       tmFrequency:
           TmFrequency.fromKey(json['tm_frequency'] ?? json['tmFrequency']),
@@ -1026,6 +1052,8 @@ class ServiceTask {
       raw: json,
     );
   }
+
+  String get displayTicketNo => formatTicketNo(ticketNo);
 }
 
 class AppNotification {

@@ -49,11 +49,14 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
   bool _matchesWebSearch(TaskItem t, String query) {
     if (query.isEmpty) return true;
     final ticketNo = t.ticketNo.toLowerCase();
+    final formattedTicketNo = t.displayTicketNo.toLowerCase();
     final subject = t.title.toLowerCase();
     final equipment = t.equipment.toLowerCase();
     final company = t.companyName.toLowerCase();
     return ticketNo.contains(query) ||
         '#$ticketNo'.contains(query) ||
+        formattedTicketNo.contains(query) ||
+        '#$formattedTicketNo'.contains(query) ||
         t.id.toLowerCase().contains(query) ||
         subject.contains(query) ||
         equipment.contains(query) ||
@@ -691,7 +694,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
               spacing: 6,
               runSpacing: 6,
               children: [
-                _tag('Ticket #${t.ticketNo}', const Color(0xFFEBF0EA), _green),
+                _tag('Ticket #${t.displayTicketNo}', const Color(0xFFEBF0EA), _green),
                 _tag(
                   _statusLabel(t),
                   const Color(0xFFF1F1F1),
@@ -884,7 +887,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Ticket #${t.ticketNo}',
+                      'Ticket #${t.displayTicketNo}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

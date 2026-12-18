@@ -1488,8 +1488,8 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                               ),
                               child: _pill(
                                 t.technicianScreenshots.length == 1
-                                    ? 'Screenshot'
-                                    : 'Screenshots (${t.technicianScreenshots.length})',
+                                    ? 'Completed Image'
+                                    : 'Completed Images (${t.technicianScreenshots.length})',
                                 const Color(0xFF1565C0),
                               ),
                             ),
@@ -1559,7 +1559,7 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                               ),
                               _infoRow(Icons.apartment_outlined, 'Company', t.companyName),
                             ],
-                            _infoRow(Icons.tag, 'S.No', t.ticketNo),
+                            _infoRow(Icons.tag, 'S.No', t.displayTicketNo),
                           ],
                         ),
                       ),
@@ -1968,7 +1968,7 @@ class DeletedTaskCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          row('Ticket ID', t.ticketNo),
+          row('Ticket ID', t.displayTicketNo),
           row(t.isIndividual ? 'For' : 'Company', t.partyName),
           if (!t.isIndividual) row('Equipment', t.equipment),
           row('Issue type', s?.issueTypeLabel ?? ''),

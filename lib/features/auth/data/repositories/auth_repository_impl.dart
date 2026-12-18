@@ -32,7 +32,7 @@ class AuthRepositoryImpl implements AuthRepository {
     final phone = email.replaceAll(RegExp(r'[\s\-\(\)]'), '');
     final deviceIdFuture = _tokenStorage.getDeviceId();
     final prefs = await SharedPreferences.getInstance();
-    final pushOn = prefs.getBool('push_notifications_enabled') == true;
+    final pushOn = prefs.getBool('push_notifications_enabled') != false;
     final deviceId = await deviceIdFuture;
     final fcmId = pushOn ? await PushService.currentToken() : null;
 

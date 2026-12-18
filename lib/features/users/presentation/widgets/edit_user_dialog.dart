@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart' show mediaUrl;
@@ -9,11 +10,13 @@ import '../../../../core/models/backend_models.dart' as backend;
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/password_generator.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../auth/domain/models/user_model.dart';
 
 /// Everything the caller needs to persist an edit made in [EditUserDialog].
 class EditUserDialogResult {
   const EditUserDialogResult({
+    required this.name,
     required this.phone,
     required this.email,
     required this.role,
@@ -23,6 +26,7 @@ class EditUserDialogResult {
     this.clearAvatar = false,
   });
 
+  final String name;
   final String phone;
   final String email;
   final UserRole role;
@@ -79,6 +83,8 @@ class EditUserDialog extends StatefulWidget {
 }
 
 class _EditUserDialogState extends State<EditUserDialog> {
+  late final TextEditingController _name =
+      TextEditingController(text: widget.userName);
   late final TextEditingController _phone =
       TextEditingController(text: widget.initialPhone);
   late final TextEditingController _email =
@@ -90,7 +96,9 @@ class _EditUserDialogState extends State<EditUserDialog> {
   late final Set<int> _selectedCompanies = {...widget.initialCompanyIds};
   String _companyQuery = '';
   bool _passwordVisible = true;
+  String? _nameError;
   String? _phoneError;
+  String? _emailError;
   String? _passwordError;
   String? _companyError;
   XFile? _pickedAvatar;
@@ -114,6 +122,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
 
   @override
   void dispose() {
+    _name.dispose();
     _phone.dispose();
     _email.dispose();
     _password.dispose();
@@ -122,7 +131,9 @@ class _EditUserDialogState extends State<EditUserDialog> {
   }
 
   void _submit() {
+    final name = _name.text.trim();
     final phone = _phone.text.trim();
+    final email = _email.text.trim();
     final password = widget.showPassword ? _password.text.trim() : '';
     String? companyError;
     if (_role == UserRole.clientAdmin &&
@@ -143,23 +154,36 @@ class _EditUserDialogState extends State<EditUserDialog> {
         }
       }
     }
+    String? phoneError;
+    if (phone.isEmpty) {
+      phoneError = 'Mobile number is required';
+    } else if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
+      phoneError = 'Mobile number must be 10 digits';
+    }
     setState(() {
-      _phoneError = phone.isEmpty ? 'Mobile number is required' : null;
+      _nameError = Validators.personName(name);
+      _phoneError = phoneError;
+      _emailError = Validators.email(email);
       _passwordError =
           password.isNotEmpty && (password.length < 6 || password.length > 20)
               ? 'Password must be 6 to 20 characters'
               : null;
       _companyError = companyError;
     });
-    if (_phoneError != null || _passwordError != null || _companyError != null) {
+    if (_nameError != null ||
+        _phoneError != null ||
+        _emailError != null ||
+        _passwordError != null ||
+        _companyError != null) {
       return;
     }
 
     Navigator.pop(
       context,
       EditUserDialogResult(
+        name: name,
         phone: phone,
-        email: _email.text.trim(),
+        email: email,
         role: _role,
         companyIds: !_role.isClientSide && widget.initialRole.isClientSide
             ? const <int>[]
@@ -421,11 +445,28 @@ class _EditUserDialogState extends State<EditUserDialog> {
               _sectionLabel('Contact details'),
               const SizedBox(height: 12),
               _field(
+                fieldKey: const ValueKey('edit-user-name-field'),
+                label: 'Name',
+                controller: _name,
+                keyboardType: TextInputType.name,
+                textCapitalization: TextCapitalization.words,
+                hintText: 'Enter full name',
+                errorText: _nameError,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r"[a-zA-Z\s.'-]")),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _field(
                 label: 'Mobile number',
                 controller: _phone,
                 keyboardType: TextInputType.phone,
-                hintText: 'Enter mobile number',
+                hintText: 'Enter 10-digit mobile number',
                 errorText: _phoneError,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(10),
+                ],
               ),
               const SizedBox(height: 16),
               _field(
@@ -433,6 +474,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
                 hintText: 'Enter email address',
+                errorText: _emailError,
               ),
               if (widget.showPassword) ...[
                 const SizedBox(height: 24),
@@ -828,14 +870,17 @@ class _EditUserDialogState extends State<EditUserDialog> {
       );
 
   Widget _field({
+    Key? fieldKey,
     required String label,
     required TextEditingController controller,
     TextInputType? keyboardType,
+    TextCapitalization textCapitalization = TextCapitalization.none,
     String? hintText,
     String? helperText,
     String? errorText,
     bool obscureText = false,
     Widget? suffix,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -843,9 +888,12 @@ class _EditUserDialogState extends State<EditUserDialog> {
         _fieldLabel(label),
         const SizedBox(height: 8),
         TextField(
+          key: fieldKey,
           controller: controller,
           keyboardType: keyboardType,
+          textCapitalization: textCapitalization,
           obscureText: obscureText,
+          inputFormatters: inputFormatters,
           style: const TextStyle(fontSize: 14),
           decoration: _inputDecoration(
             hintText: hintText,

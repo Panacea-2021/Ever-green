@@ -1606,6 +1606,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     }
     final result = await ref.read(usersRepositoryProvider).updateUser(
           user.backendId,
+          name: edit.name,
           phone: edit.phone,
           email: edit.email,
           role: edit.role,
@@ -1630,6 +1631,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         if (signedIn?.id == user.id) {
           ref.read(authStateProvider.notifier).updateUser(
                 signedIn!.copyWith(
+                  name: edit.name,
                   phone: edit.phone,
                   email: edit.email,
                   role: edit.role,

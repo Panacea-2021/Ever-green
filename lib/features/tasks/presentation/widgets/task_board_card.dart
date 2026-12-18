@@ -136,15 +136,15 @@ class TaskBoardCard extends StatelessWidget {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     const Icon(
-                                      Icons.screenshot_monitor_outlined,
+                                      Icons.image_outlined,
                                       size: 13,
                                       color: Color(0xFF1565C0),
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
                                       t.technicianScreenshots.length == 1
-                                          ? 'Screenshot'
-                                          : 'Screenshots (${t.technicianScreenshots.length})',
+                                          ? 'Completed Image'
+                                          : 'Completed Images (${t.technicianScreenshots.length})',
                                       style: const TextStyle(
                                         fontFamily: 'Montserrat',
                                         fontSize: 11.5,
@@ -169,7 +169,7 @@ class TaskBoardCard extends StatelessWidget {
                         _infoRow('Company', t.companyName),
                       ],
                       const SizedBox(height: 4),
-                      _infoRow('Ticket ID', t.ticketNo),
+                      _infoRow('Ticket ID', t.displayTicketNo),
                     ],
                   ),
                 ),

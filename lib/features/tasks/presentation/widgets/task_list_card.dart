@@ -387,7 +387,7 @@ class _TaskListCardState extends State<TaskListCard> {
               t.companyName.isEmpty ? '-' : t.companyName,),
         const SizedBox(height: 4),
         _infoRow(Icons.confirmation_number_outlined, 'Ticket ID',
-            t.ticketNo.isEmpty ? '-' : t.ticketNo,),
+            t.displayTicketNo.isEmpty ? '-' : t.displayTicketNo,),
         if (t.hasTechnicianScreenshots) ...[
           const SizedBox(height: 6),
           GestureDetector(
@@ -404,15 +404,15 @@ class _TaskListCardState extends State<TaskListCard> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(
-                    Icons.screenshot_monitor_outlined,
+                    Icons.image_outlined,
                     size: 13,
                     color: Color(0xFF1565C0),
                   ),
                   const SizedBox(width: 4),
                   Text(
                     t.technicianScreenshots.length == 1
-                        ? 'Screenshot'
-                        : 'Screenshots (${t.technicianScreenshots.length})',
+                        ? 'Completed Image'
+                        : 'Completed Images (${t.technicianScreenshots.length})',
                     style: const TextStyle(
                       fontFamily: 'Montserrat',
                       fontSize: 11,

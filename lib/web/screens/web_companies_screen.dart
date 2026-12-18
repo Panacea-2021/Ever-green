@@ -13,6 +13,7 @@ import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
 import '../widgets/web_header_actions.dart';
+import '../widgets/web_search_bar.dart';
 import '../widgets/web_side_nav.dart' show WebSideNav;
 import '../widgets/web_table.dart';
 
@@ -164,135 +165,23 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      width: 280,
-                      height: 38,
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: (value) =>
-                            setState(() => _searchQuery = value),
-                        style: const TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 13,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'Search company by name...',
-                          hintStyle: const TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 13,
-                            color: Color(0xFF7B8794),
-                          ),
-                          prefixIcon: const Icon(
-                            Icons.search_rounded,
-                            size: 18,
-                            color: Color(0xFF52606D),
-                          ),
-                          suffixIcon: _searchQuery.isEmpty
-                              ? null
-                              : IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 16),
-                                  padding: EdgeInsets.zero,
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
-                                ),
-                          filled: true,
-                          fillColor: Colors.white,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(color: WebTokens.line),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(color: WebTokens.line),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(color: _green, width: 1.4),
-                          ),
-                        ),
-                      ),
-                    ),
+                  WebSearchBar(
+                    controller: _searchController,
+                    query: _searchQuery,
+                    hintText: 'Search by company name or branch...',
+                    onChanged: (value) => setState(() => _searchQuery = value),
+                    onClear: () {
+                      _searchController.clear();
+                      setState(() => _searchQuery = '');
+                    },
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   _toolbar(all),
                   const SizedBox(height: 18),
                   body,
                 ],
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _searchBar() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: WebTokens.softShadow,
-      ),
-      child: TextField(
-        controller: _searchController,
-        onChanged: (value) => setState(() => _searchQuery = value),
-        style: const TextStyle(
-          fontSize: 14,
-          color: WebTokens.ink,
-          fontWeight: FontWeight.w500,
-        ),
-        decoration: InputDecoration(
-          hintText:
-              'Search by Company Name, GST Number, Services or Manager Name...',
-          hintStyle: const TextStyle(
-            fontSize: 14,
-            color: WebTokens.faint,
-            fontWeight: FontWeight.w400,
-          ),
-          prefixIcon: const Icon(
-            Icons.search_rounded,
-            color: WebTokens.faint,
-            size: 20,
-          ),
-          suffixIcon: _searchQuery.isNotEmpty
-              ? IconButton(
-                  tooltip: 'Clear search',
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: WebTokens.faint,
-                    size: 18,
-                  ),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _searchQuery = '');
-                  },
-                )
-              : null,
-          filled: true,
-          fillColor: Colors.white,
-          isDense: true,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: WebTokens.line),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: WebTokens.line),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: _green, width: 1.5),
           ),
         ),
       ),

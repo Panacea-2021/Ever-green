@@ -92,6 +92,7 @@ class _CompanyTasksScreenState extends ConsumerState<CompanyTasksScreen> {
       return tasks.where((t) {
         return [
           t.ticketNo,
+          t.displayTicketNo,
           _title(t),
           _location(t),
           t.equipment?.name ?? '',
@@ -478,7 +479,7 @@ class _CompanyTasksScreenState extends ConsumerState<CompanyTasksScreen> {
 
   String _title(ServiceTask t) {
     if (t.name.isNotEmpty) return t.name;
-    if (t.ticketNo.isNotEmpty) return t.ticketNo;
+    if (t.displayTicketNo.isNotEmpty) return t.displayTicketNo;
     return 'Task #${t.id}';
   }
 

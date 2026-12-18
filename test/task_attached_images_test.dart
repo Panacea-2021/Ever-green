@@ -6,6 +6,8 @@ import 'package:evergreen/features/tasks/domain/models/task_item.dart';
 import 'package:evergreen/features/tasks/presentation/screens/task_details_screen.dart';
 import 'package:evergreen/features/tasks/presentation/widgets/task_board_card.dart';
 import 'package:evergreen/features/users/data/user_provider.dart';
+import 'package:evergreen/features/tasks/presentation/widgets/task_workflow.dart'
+    show showTaskImageViewer;
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:evergreen/web/screens/web_task_board_screen.dart';
@@ -164,8 +166,10 @@ void main() {
       );
       await tester.pump();
 
-      // Both creation images belong under Images (not mislabeled as Screenshot).
+      // Both creation images belong under Images (not mislabeled as Completed Image / Screenshot).
       expect(find.text('Images'), findsOneWidget);
+      expect(find.text('Completed Image'), findsNothing);
+      expect(find.text('Completed Images'), findsNothing);
       expect(find.text('Screenshot'), findsNothing);
       expect(find.text('View 2 Images'), findsOneWidget);
 
@@ -209,7 +213,108 @@ void main() {
 
       expect(find.text('Image'), findsNothing);
       expect(find.text('Images'), findsNothing);
+      expect(find.text('Completed Image'), findsNothing);
+      expect(find.text('Completed Images'), findsNothing);
       expect(find.text('Screenshot'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'TaskDetailsScreen shows task Images on the left and Completed Images on the right',
+    (tester) async {
+      final task = _taskWithImages(
+        images: const ['https://example.com/uploads/tasks/orig.png'],
+        outImages: const ['https://example.com/uploads/out_images/done.png'],
+      );
+      final tech = const User(
+        id: '7',
+        email: 'tech@example.com',
+        name: 'Tech User',
+        role: UserRole.technician,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.technician),
+            currentUserProvider.overrideWithValue(tech),
+            taskItemsProvider.overrideWithValue(AsyncData([task])),
+            usersListProvider.overrideWith((ref) async => const []),
+            taskTimelineProvider(task.taskId).overrideWith((ref) async => const []),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: TaskDetailsScreen(taskId: task.id),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final leftTitle = find.text('Image');
+      final rightTitle = find.text('Completed Image');
+      expect(leftTitle, findsOneWidget);
+      expect(rightTitle, findsOneWidget);
+      expect(
+        tester.getTopLeft(rightTitle).dx,
+        greaterThan(tester.getTopLeft(leftTitle).dx),
+      );
+      expect(
+        tester.getTopLeft(rightTitle).dy,
+        equals(tester.getTopLeft(leftTitle).dy),
+      );
+      // Completed Image sits flush against the right edge of the container
+      // while Image stays on the left edge.
+      expect(tester.getTopLeft(leftTitle).dx, lessThan(40));
+      expect(tester.getTopRight(rightTitle).dx, greaterThan(700));
+    },
+  );
+
+  testWidgets(
+    'showTaskImageViewer allows switching between multiple images via arrows and thumbnails',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () => showTaskImageViewer(
+                    context,
+                    const [
+                      'https://example.com/uploads/tasks/one.png',
+                      'https://example.com/uploads/tasks/two.png',
+                      'https://example.com/uploads/tasks/three.png',
+                    ],
+                  ),
+                  child: const Text('Open Viewer'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Viewer'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 of 3'), findsOneWidget);
+      expect(find.byKey(const ValueKey('image-viewer-prev')), findsNothing);
+      expect(find.byKey(const ValueKey('image-viewer-next')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('image-viewer-next')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 of 3'), findsOneWidget);
+      expect(find.byKey(const ValueKey('image-viewer-prev')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('image-viewer-thumb-2')));
+      await tester.pumpAndSettle();
+      expect(find.text('3 of 3'), findsOneWidget);
+      expect(find.byKey(const ValueKey('image-viewer-next')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('image-viewer-prev')));
+      await tester.pumpAndSettle();
+      expect(find.text('2 of 3'), findsOneWidget);
     },
   );
 }

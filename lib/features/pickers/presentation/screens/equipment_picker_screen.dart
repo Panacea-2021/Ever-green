@@ -77,7 +77,9 @@ class EquipmentPickerScreen extends ConsumerWidget {
     TaskItem? active,
   ) async {
     if (active != null) {
-      final ticket = active.ticketNo.isEmpty ? '#${active.id}' : active.ticketNo;
+      final ticket = active.displayTicketNo.isEmpty
+          ? '#${active.id}'
+          : active.displayTicketNo;
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -156,7 +158,7 @@ class EquipmentPickerScreen extends ConsumerWidget {
             serials,
             if ((e.floor ?? '').isNotEmpty) 'Floor ${e.floor}',
             if (active != null)
-              'Ticket ${active.ticketNo.isEmpty ? active.id : active.ticketNo}'
+              'Ticket ${active.displayTicketNo.isEmpty ? active.id : active.displayTicketNo}'
                   ' · ${active.status.label}',
           ],
           onTap: () => _onSelect(context, e, active),

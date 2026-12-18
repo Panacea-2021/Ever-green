@@ -274,7 +274,8 @@ void main() {
     expect(summary.activeJobs, 0);
   });
 
-  testWidgets('mobile performance screen renders team overview and card stats',
+  testWidgets(
+      'mobile performance screen matches website UI sections without overflow',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -321,17 +322,44 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('mobile-performance-summary')), findsOneWidget);
-    expect(find.text('Team Overview'), findsOneWidget);
-    expect(find.text('Arjun'), findsOneWidget);
-    expect(find.text('Kiran'), findsOneWidget);
-    expect(find.text('Completion (1/1)'), findsOneWidget);
-    expect(find.text('Completion (0/1)'), findsOneWidget);
+    // Old mobile-only UI is gone.
+    expect(find.byKey(const ValueKey('mobile-performance-summary')), findsNothing);
+    expect(find.text('Team Overview'), findsNothing);
+    expect(find.text('Created'), findsNothing);
+    expect(find.text('SLA Met'), findsNothing);
 
-    await tester.tap(find.textContaining('EG Manager').first);
+    // Website sections & cards render cleanly on mobile.
+    expect(find.text('Performance'), findsOneWidget);
+    expect(find.text('Active Jobs'), findsOneWidget);
+    expect(find.text('Overdue SLA'), findsOneWidget);
+    expect(find.text('Avg. Resolution'), findsOneWidget);
+    expect(find.text('Avg. Rating'), findsOneWidget);
+    expect(find.text('Performance Overview'), findsOneWidget);
+    expect(find.text('Completion Rate'), findsOneWidget);
+    expect(find.text('SLA Compliance'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Engineer Performance'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.pumpAndSettle();
-    expect(find.text('Manager Overview'), findsOneWidget);
-    expect(find.text('Meena Manager'), findsOneWidget);
+    expect(find.text('Job Status Distribution'), findsOneWidget);
+    expect(find.text('Top Performers'), findsOneWidget);
+    expect(find.text('Engineer Performance'), findsOneWidget);
+    expect(find.text('Arjun'), findsWidgets);
+    expect(find.text('Kiran'), findsWidgets);
+
+    await tester.tap(find.text('EG Manager'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Manager Performance'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Manager Performance'), findsOneWidget);
+    expect(find.text('Meena Manager'), findsWidgets);
   });
 
   testWidgets(

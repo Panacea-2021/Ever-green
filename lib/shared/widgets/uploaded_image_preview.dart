@@ -105,11 +105,11 @@ Future<void> showUploadedImagePreviewDialog(
     barrierDismissible: true,
     builder: (ctx) => Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
+        constraints: const BoxConstraints(maxWidth: 340),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -122,24 +122,24 @@ Future<void> showUploadedImagePreviewDialog(
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontFamily: 'Montserrat',
-                        fontSize: 16,
+                        fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: Color(0xFF14201A),
                       ),
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, size: 20),
+                    icon: const Icon(Icons.close, size: 18),
                     tooltip: 'Close',
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 300),
+                  constraints: const BoxConstraints(maxHeight: 220),
                   child: _buildPreviewImage(
                     file: file,
                     networkUrl: networkUrl,
@@ -147,7 +147,7 @@ Future<void> showUploadedImagePreviewDialog(
                   ),
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(
@@ -206,44 +206,111 @@ Future<void> showUploadedImagePreviewDialog(
   );
 }
 
-/// Red **Remove Image** option row for image-upload dialogs and bottom sheets.
-Widget buildRemoveImagePickerTile({
-  String label = 'Remove Image',
+/// Shows a compact image-source dialog returning [ImageSource.gallery] or
+/// [ImageSource.camera], or null when dismissed.
+Future<ImageSource?> showImageSourceDialog(
+  BuildContext context, {
+  String title = 'Upload Image',
+}) {
+  return showDialog<ImageSource>(
+    context: context,
+    barrierDismissible: true,
+    builder: (ctx) => Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 20),
+              _buildPickerActionTile(
+                icon: Icons.photo_library,
+                label: 'Choose from Gallery',
+                iconColor: const Color(0xFF106220),
+                surfaceColor: const Color(0xFFF5F8F4),
+                iconSurfaceColor: const Color(0xFFE8F5E9),
+                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              ),
+              const SizedBox(height: 12),
+              _buildPickerActionTile(
+                icon: Icons.camera_alt,
+                label: 'Take Photo',
+                iconColor: const Color(0xFF106220),
+                surfaceColor: const Color(0xFFF5F8F4),
+                iconSurfaceColor: const Color(0xFFE8F5E9),
+                onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              ),
+              const SizedBox(height: 6),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Shows a compact image-upload dialog (`Choose from Gallery`, `Take Photo`).
+Future<void> showImageUploadDialog(
+  BuildContext context, {
+  String title = 'Upload Image',
+  required VoidCallback onGallery,
+  required VoidCallback onCamera,
+}) async {
+  final source = await showImageSourceDialog(context, title: title);
+  if (source == ImageSource.gallery) {
+    onGallery();
+  } else if (source == ImageSource.camera) {
+    onCamera();
+  }
+}
+
+Widget _buildPickerActionTile({
+  required IconData icon,
+  required String label,
+  required Color iconColor,
+  required Color surfaceColor,
+  required Color iconSurfaceColor,
   required VoidCallback onTap,
 }) {
   return InkWell(
-    key: const ValueKey('picker-remove-image-option'),
     borderRadius: BorderRadius.circular(12),
     onTap: onTap,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFFEF2F2),
+        color: surfaceColor,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: const Color(0xFFD32F2F).withValues(alpha: 0.25),
-        ),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: const Color(0xFFD32F2F).withValues(alpha: 0.12),
+              color: iconSurfaceColor,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(
-              Icons.delete_outline,
-              color: Color(0xFFD32F2F),
-            ),
+            child: Icon(icon, color: iconColor),
           ),
           const SizedBox(width: 12),
-          Text(
-            label,
-            style: const TextStyle(
-              fontFamily: 'Montserrat',
-              fontWeight: FontWeight.w600,
-              color: Color(0xFFD32F2F),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],

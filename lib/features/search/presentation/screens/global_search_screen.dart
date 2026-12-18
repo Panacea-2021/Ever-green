@@ -12,6 +12,8 @@ import '../../../../core/router/routes.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../amcs/domain/models/amc_contract.dart' show displayDate;
 import '../../../auth/domain/models/user_model.dart';
+import '../../../tasks/domain/models/task_item.dart' show TaskItem;
+import '../../../tasks/presentation/widgets/task_action_handler.dart';
 import '../../domain/global_search.dart';
 
 const _green = Color(0xFF106220);
@@ -161,10 +163,12 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     final contact = taskContact(t);
     final created = t.createdAt;
     final who = t.company?.displayName ?? contact.name;
+    final ticketLabel =
+        t.displayTicketNo.isNotEmpty ? '#${t.displayTicketNo}' : '#${t.id}';
     return _Hit(
-      title: t.name.isNotEmpty ? t.name : 'Ticket ${t.ticketNo}',
+      title: t.name.isNotEmpty ? t.name : 'Ticket $ticketLabel',
       subtitle: _join([
-        t.ticketNo.isNotEmpty ? '#${t.ticketNo}' : null,
+        ticketLabel,
         t.equipment?.name,
         who,
       ]),
@@ -187,6 +191,29 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           'description': t.description,
           if (created != null) 'createdOn': displayDate(created),
         },
+      ),
+    );
+  }
+
+  _Hit _reportHit(ServiceTask t) {
+    final contact = taskContact(t);
+    final who = t.company?.displayName ?? contact.name;
+    final ticketLabel =
+        t.displayTicketNo.isNotEmpty ? '#${t.displayTicketNo}' : '#${t.id}';
+    return _Hit(
+      title: t.name.isNotEmpty
+          ? '${t.name} · Report'
+          : 'Service Report $ticketLabel',
+      subtitle: _join([
+        'Ticket $ticketLabel',
+        t.equipment?.name,
+        who,
+      ]),
+      icon: Icons.description_outlined,
+      badge: t.status.label,
+      badgeColor: _statusColor(t.status),
+      onTap: () => TaskActionHandler(context, ref).serviceReport(
+        TaskItem.fromService(t),
       ),
     );
   }
@@ -274,6 +301,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           () => ref.refresh(equipmentsProvider(null).future),
         );
       case SearchTab.tasks:
+      case SearchTab.reports:
         final src = ref.watch(tasksProvider);
         final user = ref.read(currentUserProvider);
         final role = user?.role ?? UserRole.client;
@@ -298,9 +326,11 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           final items = filterByQuery(
             taskList,
             _query,
-            taskSearchFields,
+            tab == SearchTab.reports ? reportSearchFields : taskSearchFields,
           );
-          hits = items.map(_taskHit).toList();
+          hits = items
+              .map(tab == SearchTab.reports ? _reportHit : _taskHit)
+              .toList();
           _searchCache[tab] = (_query, srcKey, hits);
         }
         return _TabResult(
@@ -416,7 +446,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           onSubmitted: _submit,
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
           decoration: InputDecoration(
-            hintText: 'Search by name, make, model, serial, floor…',
+            hintText:
+                'Search companies, equipment, tasks, floor, reports, ticket ID…',
             hintStyle: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 14,
@@ -714,6 +745,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
         SearchTab.companies => Icons.business_outlined,
         SearchTab.equipments => Icons.precision_manufacturing_outlined,
         SearchTab.tasks => Icons.task_alt,
+        SearchTab.reports => Icons.description_outlined,
         SearchTab.serviceEngineers => Icons.engineering_outlined,
       };
 
@@ -721,6 +753,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
         SearchTab.companies => const Color(0xFF106220),
         SearchTab.equipments => const Color(0xFF0F766E),
         SearchTab.tasks => const Color(0xFFB7791F),
+        SearchTab.reports => const Color(0xFF6A1B9A),
         SearchTab.serviceEngineers => const Color(0xFF2E5AAC),
       };
 
@@ -742,7 +775,11 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
             LayoutBuilder(
               builder: (context, c) {
                 const gap = 14.0;
-                final perRow = c.maxWidth >= 760 ? tabs.length : 2;
+                final perRow = c.maxWidth >= 960
+                    ? tabs.length
+                    : c.maxWidth >= 760
+                        ? math.min(tabs.length, 3)
+                        : 2;
                 final w = ((c.maxWidth - gap * (perRow - 1)) / perRow)
                     .clamp(0.0, 230.0);
                 return Wrap(
@@ -801,7 +838,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           onSubmitted: _submit,
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15),
           decoration: InputDecoration(
-            hintText: 'Search by name, make, model, serial, floor…',
+            hintText:
+                'Search by ticket ID, name, location, serial, floor...',
             hintStyle: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 15,
