@@ -103,8 +103,12 @@ List<TaskItem> scopeTasksForRoleBoard(
       (t) => t.clientId != null && t.clientId == userId && !t.isDeleted,
     );
   } else if (role == UserRole.coldRoomTechnician ||
-      role == UserRole.clientAdmin ||
       role == UserRole.technician) {
+    // Same rule as the API / web board: own tickets + open unassigned pool.
+    scoped = all.where(
+      (t) => !t.isDeleted && t.visibleToTechnician(userId),
+    );
+  } else if (role == UserRole.clientAdmin) {
     scoped = all.where((t) => !t.isDeleted);
   }
   return scoped.toList();
