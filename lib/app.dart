@@ -21,6 +21,8 @@ import 'features/auth/domain/models/user_model.dart';
 import 'features/settings/data/settings_preferences.dart';
 import 'features/announcements/data/announcement_provider.dart';
 import 'features/notifications/data/notifications_provider.dart';
+import 'features/tasks/data/task_provider.dart';
+import 'features/tasks/domain/models/task_item.dart';
 import 'features/notifications/data/web_notification_watcher.dart';
 import 'features/dashboard/data/analytics_provider.dart';
 import 'features/dashboard/data/analytics_history_provider.dart';
@@ -188,6 +190,10 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
         _seenNotificationKeys.addAll(items.map(_notificationKey));
         _baselineLoaded = true;
       } else {
+        final role = ref.read(currentUserRoleProvider);
+        final tasksById = role.isTechnicianLevel
+            ? indexTasksById(ref.read(taskItemsProvider).valueOrNull)
+            : const <int, TaskItem>{};
         final unseen = items
             .where((e) => !_seenNotificationKeys.contains(_notificationKey(e)))
             .toList();
@@ -197,8 +203,18 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
           }
           ref.invalidate(unreadNotificationsCountProvider);
           ref.invalidate(notificationsControllerProvider);
+          final visibleUnseen = [
+            for (final entry in unseen)
+              if (isNotificationVisibleToUser(
+                entry,
+                user: currentUser,
+                role: role,
+                tasksById: tasksById,
+              ))
+                entry,
+          ];
           // Show every new notification (oldest-to-newest so newest is on top).
-          for (final entry in unseen.reversed) {
+          for (final entry in visibleUnseen.reversed) {
             final n = entry.notification;
             final title =
                 n.title.trim().isEmpty ? 'New Notification' : n.title.trim();

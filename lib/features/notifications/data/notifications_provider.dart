@@ -3,38 +3,90 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
 import '../../../shared/providers/auth_state_provider.dart';
+import '../../auth/domain/models/user_model.dart';
+import '../../tasks/data/task_provider.dart';
+import '../../tasks/domain/models/task_item.dart';
 
-/// A notification row plus the technician who accepted its task, which the
-/// backend attaches as `accepted_by`.
+/// A notification row plus the technician who accepted or was assigned its
+/// task, which the backend attaches as `accepted_by` / `technician` /
+/// `engineer`.
 class NotificationEntry {
   final AppNotification notification;
   final String? acceptedBy;
+  final int? engineerId;
 
-  const NotificationEntry(this.notification, {this.acceptedBy});
+  const NotificationEntry(
+    this.notification, {
+    this.acceptedBy,
+    this.engineerId,
+  });
+
+  static int? _parseInt(dynamic v) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v.trim());
+    return null;
+  }
 
   factory NotificationEntry.fromJson(Map<String, dynamic> json) {
+    final nestedTask = json['task'] is Map ? json['task'] as Map : null;
     final accepted = json['accepted_by'] ??
         json['acceptedBy'] ??
+        json['assigned_to'] ??
+        json['assignedTo'] ??
         json['service_engineer'] ??
+        json['serviceEngineer'] ??
         json['engineer'] ??
-        json['technician'];
+        json['technician'] ??
+        nestedTask?['accepted_by'] ??
+        nestedTask?['acceptedBy'] ??
+        nestedTask?['technician'];
     String name = '';
+    int? parsedEngineerId;
     if (accepted is Map) {
+      parsedEngineerId = _parseInt(
+        accepted['id'] ?? accepted['user_id'] ?? accepted['technician_id'],
+      );
       name = '${accepted['name'] ?? accepted['full_name'] ?? accepted['username'] ?? ''}'
           .trim();
+    } else if (accepted is int) {
+      parsedEngineerId = accepted;
     } else if (accepted is String) {
       name = accepted.trim();
     } else if (accepted != null) {
       name = '$accepted'.trim();
     }
+    parsedEngineerId ??= _parseInt(
+      json['accepted_by_id'] ??
+          json['acceptedById'] ??
+          json['assigned_to_id'] ??
+          json['assignedToId'] ??
+          json['service_engineer_id'] ??
+          json['serviceEngineerId'] ??
+          json['engineer_id'] ??
+          json['engineerId'] ??
+          json['technician_id'] ??
+          json['technicianId'] ??
+          json['technician_link'] ??
+          nestedTask?['technician_link'] ??
+          nestedTask?['technician_id'],
+    );
     // Also check top-level name fields.
     if (name.isEmpty) {
-      final v = json['accepted_by_name'] ?? json['engineer_name'] ?? json['technician_name'];
+      final v = json['accepted_by_name'] ??
+          json['acceptedByName'] ??
+          json['assigned_to_name'] ??
+          json['assignedToName'] ??
+          json['service_engineer_name'] ??
+          json['serviceEngineerName'] ??
+          json['engineer_name'] ??
+          json['technician_name'];
       name = v == null ? '' : '$v'.trim();
     }
     return NotificationEntry(
       AppNotification.fromJson(json),
       acceptedBy: name.isEmpty ? null : name,
+      engineerId: parsedEngineerId,
     );
   }
 
@@ -51,8 +103,86 @@ class NotificationEntry {
         createdAt: n.createdAt,
       ),
       acceptedBy: acceptedBy,
+      engineerId: engineerId,
     );
   }
+}
+
+final RegExp _assignedTargetPattern = RegExp(
+  r'\b(?:assigned to|reassigned to|accepted by)\s+([A-Za-z][A-Za-z .]{1,40}?)(?=\s+(?:for|on|at|by|with|in|to)\b|[.,;:\n\(\)#]|$)',
+  caseSensitive: false,
+);
+
+Map<int, TaskItem> indexTasksById(Iterable<TaskItem>? tasks) {
+  if (tasks == null) return const {};
+  return {
+    for (final task in tasks)
+      if (task.taskId > 0) task.taskId: task,
+  };
+}
+
+/// Filters out notifications for tasks assigned to or accepted by other
+/// service engineers when the signed-in user is a technician.
+bool isNotificationVisibleToUser(
+  NotificationEntry entry, {
+  User? user,
+  UserRole? role,
+  Map<int, TaskItem> tasksById = const {},
+}) {
+  if (role == null || !role.isTechnicianLevel) return true;
+  final userId = user?.backendId;
+  final userName = user?.name.trim().toLowerCase() ?? '';
+
+  final taskId = entry.notification.taskId;
+  if (taskId != null && userId != null) {
+    final task = tasksById[taskId];
+    if (task != null && !task.visibleToTechnician(userId)) {
+      return false;
+    }
+  }
+
+  final engineerId = entry.engineerId;
+  if (engineerId != null && userId != null && engineerId != userId) {
+    return false;
+  }
+
+  final engineerName = entry.acceptedBy?.trim() ?? '';
+  if (engineerName.isNotEmpty && engineerName != '—') {
+    if (engineerId != null && userId != null && engineerId == userId) {
+      return true;
+    }
+    if (userName.isNotEmpty) {
+      final normalized = engineerName.toLowerCase();
+      final fallbackLabel =
+          userId != null ? 'service engineer #$userId' : '';
+      if (normalized != userName && normalized != fallbackLabel) {
+        return false;
+      }
+    }
+  }
+
+  if (engineerId == null && engineerName.isEmpty && userName.isNotEmpty) {
+    final combined =
+        '${entry.notification.title} ${entry.notification.description}';
+    final match = _assignedTargetPattern.firstMatch(combined);
+    if (match != null) {
+      final target = match.group(1)!.trim().toLowerCase();
+      final genericTarget = target == 'you' ||
+          target == 'yourself' ||
+          target == 'me' ||
+          target.startsWith('a service') ||
+          target.startsWith('service engineer') ||
+          target.startsWith('technician');
+      if (!genericTarget &&
+          target != userName &&
+          !target.contains(userName) &&
+          !userName.contains(target)) {
+        return false;
+      }
+    }
+  }
+
+  return true;
 }
 
 class NotificationsFeed {
@@ -63,6 +193,8 @@ class NotificationsFeed {
   final Object? loadMoreError;
   /// Backend-reported total count, when available. Falls back to [items.length].
   final int? totalCount;
+  /// True when entries were scoped client-side for the active user role.
+  final bool filteredByRole;
 
   const NotificationsFeed({
     required this.items,
@@ -71,6 +203,7 @@ class NotificationsFeed {
     this.loadingMore = false,
     this.loadMoreError,
     this.totalCount,
+    this.filteredByRole = false,
   });
 
   NotificationsFeed copyWith({
@@ -80,6 +213,8 @@ class NotificationsFeed {
     bool? loadingMore,
     Object? loadMoreError,
     int? totalCount,
+    bool clearTotalCount = false,
+    bool? filteredByRole,
   }) {
     return NotificationsFeed(
       items: items ?? this.items,
@@ -87,7 +222,8 @@ class NotificationsFeed {
       hasMore: hasMore ?? this.hasMore,
       loadingMore: loadingMore ?? this.loadingMore,
       loadMoreError: loadMoreError,
-      totalCount: totalCount ?? this.totalCount,
+      totalCount: clearTotalCount ? null : (totalCount ?? this.totalCount),
+      filteredByRole: filteredByRole ?? this.filteredByRole,
     );
   }
 }
@@ -301,9 +437,27 @@ final unreadNotificationsCountProvider = FutureProvider<int>((ref) async {
 class NotificationsController extends AsyncNotifier<NotificationsFeed> {
   NotificationsRepository get _repo => ref.read(notificationsRepositoryProvider);
 
+  List<NotificationEntry> _scopeItems(List<NotificationEntry> raw) {
+    final user = ref.read(currentUserProvider);
+    final role = ref.read(currentUserRoleProvider);
+    if (!role.isTechnicianLevel) return raw;
+    final tasksById = indexTasksById(ref.read(taskItemsProvider).valueOrNull);
+    return [
+      for (final entry in raw)
+        if (isNotificationVisibleToUser(
+          entry,
+          user: user,
+          role: role,
+          tasksById: tasksById,
+        ))
+          entry,
+    ];
+  }
+
   @override
   Future<NotificationsFeed> build() async {
-    final user = ref.read(currentUserProvider);
+    final user = ref.watch(currentUserProvider);
+    ref.watch(currentUserRoleProvider);
     if (user != null && !user.isActive) {
       return const NotificationsFeed(
         items: [],
@@ -314,7 +468,15 @@ class NotificationsController extends AsyncNotifier<NotificationsFeed> {
     }
     final (items, hasMore, total) =
         await ref.watch(notificationsRepositoryProvider).getPage(1);
-    return NotificationsFeed(items: items, page: 1, hasMore: hasMore, totalCount: total);
+    final scoped = _scopeItems(items);
+    final filteredOut = scoped.length != items.length;
+    return NotificationsFeed(
+      items: scoped,
+      page: 1,
+      hasMore: hasMore,
+      totalCount: filteredOut ? null : total,
+      filteredByRole: filteredOut,
+    );
   }
 
   Future<void> loadMore() async {
@@ -325,14 +487,23 @@ class NotificationsController extends AsyncNotifier<NotificationsFeed> {
     state = AsyncData(feed.copyWith(loadingMore: true));
     try {
       final (items, hasMore, total) = await _repo.getPage(feed.page + 1);
+      final scoped = _scopeItems(items);
+      final filteredOut = feed.filteredByRole || scoped.length != items.length;
       final seen = feed.items.map((e) => e.notification.id).toSet();
-      state = AsyncData(feed.copyWith(
-        items: [...feed.items, ...items.where((e) => !seen.contains(e.notification.id))],
-        page: feed.page + 1,
-        hasMore: hasMore,
-        loadingMore: false,
-        totalCount: total ?? feed.totalCount,
-      ),);
+      state = AsyncData(
+        feed.copyWith(
+          items: [
+            ...feed.items,
+            ...scoped.where((e) => !seen.contains(e.notification.id)),
+          ],
+          page: feed.page + 1,
+          hasMore: hasMore,
+          loadingMore: false,
+          totalCount: filteredOut ? null : (total ?? feed.totalCount),
+          clearTotalCount: filteredOut,
+          filteredByRole: filteredOut,
+        ),
+      );
     } catch (e) {
       state = AsyncData(feed.copyWith(loadingMore: false, loadMoreError: e));
     }
