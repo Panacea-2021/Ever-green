@@ -58,6 +58,22 @@ void main() {
     expect(companySampleRows.map((r) => r[type]), ['amc', 'non_amc']);
   });
 
+  test('company sample includes gst_number column with valid 15-char GSTINs',
+      () {
+    final gstIndex = companyTemplateHeaders.indexOf('gst_number');
+    expect(gstIndex, isNonNegative);
+    final gstPattern =
+        RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
+    for (final row in companySampleRows) {
+      expect(row[gstIndex], matches(gstPattern));
+    }
+    final text = String.fromCharCodes(
+      buildXlsxTemplate(companyTemplateHeaders, rows: companySampleRows),
+    );
+    expect(text, contains('>gst_number</t>'));
+    expect(text, contains('>36AAACC1234F1Z5</t>'));
+  });
+
   test('service engineer designations', () {
     final i = technicianTemplateHeaders.indexOf('Designation');
     expect(technicianSampleRows.map((r) => r[i]), [

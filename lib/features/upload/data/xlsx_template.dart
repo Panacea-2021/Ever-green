@@ -57,12 +57,14 @@ const equipmentSampleRows = [
 ];
 
 /// `uploadCompanyData` headers. company_name and branch_name are required.
+/// gst_number is the 15-character GSTIN of the company.
 /// Admin name/phone/email may all be blank; if supplied, all three are needed.
 /// A blank password imports with a temporary default. service_type: amc,
 /// non_amc or regular; blank stays unset. amc_type and dates are optional.
 const companyTemplateHeaders = [
   'company_name',
   'branch_name',
+  'gst_number',
   'admin_name',
   'admin_phone',
   'admin_email',
@@ -80,6 +82,7 @@ const companySampleRows = [
   [
     'Croma',
     'Madhapur',
+    '36AAACC1234F1Z5',
     'Ravi Kumar',
     '9876543210',
     'ravi.kumar@example.com',
@@ -95,6 +98,7 @@ const companySampleRows = [
   [
     'DMart',
     'Kukatpally',
+    '36AAACD5678G1Z2',
     'Anita Sharma',
     '9123456780',
     'anita.sharma@example.com',
