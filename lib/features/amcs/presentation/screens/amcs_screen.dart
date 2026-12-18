@@ -1,8 +1,5 @@
-import 'dart:ui';
-
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -15,9 +12,9 @@ import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/app_drawer.dart';
 import '../../../../shared/widgets/count_badge.dart';
 import '../../../../shared/widgets/custom_menu_icon.dart';
-import '../../data/amc_provider.dart';
 import '../../domain/models/amc_contract.dart';
 import '../widgets/amc_async_states.dart';
+import '../widgets/company_status_dialogs.dart';
 
 /// Service-type filter chips: label -> predicate.
 enum _TypeFilter {
@@ -237,11 +234,11 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
       position: position,
       color: Colors.white,
       elevation: 10,
-      constraints: const BoxConstraints(minWidth: 200, maxWidth: 240),
+      constraints: const BoxConstraints(minWidth: 210, maxWidth: 260),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       items: [
         _companyPopupItem('edit', Icons.edit_outlined, 'Edit Company'),
-        if (company.isActive)
+        if (company.hasActiveStatus)
           _companyPopupItem(
             'inactive',
             Icons.block,
@@ -252,7 +249,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
           _companyPopupItem(
             'active',
             Icons.check_circle_outline,
-            'Mark Active',
+            'Mark as Active',
           ),
       ],
     );
@@ -262,9 +259,9 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
       case 'edit':
         _editCompany(company);
       case 'inactive':
-        _confirmStatusChange(company, activate: false);
+        handleCompanyStatusChange(context, ref, company, activate: false);
       case 'active':
-        _confirmStatusChange(company, activate: true);
+        handleCompanyStatusChange(context, ref, company, activate: true);
     }
   }
 
@@ -282,13 +279,16 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
         children: [
           Icon(icon, size: 19, color: danger ? _danger : _green),
           const SizedBox(width: 12),
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'Montserrat',
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: color,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
             ),
           ),
         ],
@@ -301,70 +301,6 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
       '${Routes.createAmc}?companyId=${company.id}',
       extra: <String, dynamic>{'companyId': company.id, 'company': company},
     );
-  }
-
-  Future<void> _confirmStatusChange(
-    Company company, {
-    required bool activate,
-  }) async {
-    final accent = activate ? _green : _danger;
-    final reduceMotion = MediaQuery.of(context).disableAnimations;
-
-    final confirmed = await showGeneralDialog<bool>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'status',
-      barrierColor: Colors.black.withValues(alpha: 0.45),
-      transitionDuration:
-          reduceMotion ? Duration.zero : const Duration(milliseconds: 280),
-      pageBuilder: (dialogCtx, _, __) {
-        return _StatusConfirmDialog(
-          activate: activate,
-          accent: accent,
-          companyName: company.displayName,
-          reduceMotion: reduceMotion,
-        );
-      },
-      transitionBuilder: (dialogCtx, anim, _, child) {
-        if (reduceMotion) return child;
-        final curved = CurvedAnimation(
-          parent: anim,
-          curve: Curves.easeOutBack,
-          reverseCurve: Curves.easeIn,
-        );
-        return FadeTransition(
-          opacity: anim,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.92, end: 1.0).animate(curved),
-            child: child,
-          ),
-        );
-      },
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref
-          .read(amcRepositoryProvider)
-          .setCompanyActive(company.id, isActive: activate);
-      ref.invalidate(companiesProvider);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            activate
-                ? '${company.name} marked active'
-                : '${company.name} marked inactive',
-          ),
-          backgroundColor: accent,
-        ),
-      );
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('$e'), backgroundColor: _danger),
-      );
-    }
   }
 
   Widget _buildHeader(BuildContext context) {
@@ -739,51 +675,60 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
             // Active badge
             Positioned(
               left: 242,
+              right: 12,
               top: 44,
-              child: Container(
-                width: 70,
-                height: 25,
-                decoration: BoxDecoration(
-                  color: active
-                      ? const Color(0xFFEBF0EA)
-                      : (kIsWeb
-                          ? const Color(0xFFFDECEC)
-                          : const Color(0xFFFFE4E6)),
-                  border: (!kIsWeb && !active)
-                      ? Border.all(color: const Color(0xFFFECDD3), width: 1)
-                      : null,
-                  borderRadius: BorderRadius.circular(48),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: active
-                            ? const Color(0xFF125420)
-                            : (kIsWeb
-                                ? const Color(0xFFC62828)
-                                : const Color(0xFFB91C1C)),
-                        shape: BoxShape.circle,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  constraints:
+                      const BoxConstraints(minWidth: 70, minHeight: 25),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: active
+                        ? const Color(0xFFEBF0EA)
+                        : (kIsWeb
+                            ? const Color(0xFFFDECEC)
+                            : const Color(0xFFFFE4E6)),
+                    border: (!kIsWeb && !active)
+                        ? Border.all(color: const Color(0xFFFECDD3), width: 1)
+                        : null,
+                    borderRadius: BorderRadius.circular(48),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: active
+                              ? const Color(0xFF125420)
+                              : (kIsWeb
+                                  ? const Color(0xFFC62828)
+                                  : const Color(0xFFB91C1C)),
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      active ? 'Active' : 'Inactive',
-                      style: TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: active
-                            ? const Color(0xFF125420)
-                            : (kIsWeb
-                                ? const Color(0xFFC62828)
-                                : const Color(0xFFB91C1C)),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          active ? 'Active' : 'Inactive',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: active
+                                ? const Color(0xFF125420)
+                                : (kIsWeb
+                                    ? const Color(0xFFC62828)
+                                    : const Color(0xFFB91C1C)),
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -854,16 +799,28 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                 child: Row(
                   children: [
                     const SizedBox(width: 19),
-                    _footerDate(
-                      'Start ',
-                      company.isAmc && start != null
-                          ? '${displayDate(start)} '
-                          : '— ',
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: _footerDate(
+                          'Start ',
+                          company.isAmc && start != null
+                              ? '${displayDate(start)} '
+                              : '— ',
+                        ),
+                      ),
                     ),
-                    const Spacer(),
-                    _footerDate(
-                      'End ',
-                      company.isAmc && end != null ? longDate(end) : '—',
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: _footerDate(
+                          'End ',
+                          company.isAmc && end != null ? longDate(end) : '—',
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 19),
                   ],
@@ -871,220 +828,6 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Animated confirmation dialog for activating / deactivating a company.
-/// Blurred scrim, pop-in icon badge, accent primary button + Cancel.
-class _StatusConfirmDialog extends StatelessWidget {
-  final bool activate;
-  final Color accent;
-  final String companyName;
-  final bool reduceMotion;
-
-  const _StatusConfirmDialog({
-    required this.activate,
-    required this.accent,
-    required this.companyName,
-    required this.reduceMotion,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final icon = activate ? Icons.check_circle_outline : Icons.block;
-    final title = activate ? 'Activate company?' : 'Mark company inactive?';
-    final body = activate
-        ? 'Set "$companyName" back to Active?'
-        : 'Set "$companyName" to Inactive? It will be marked as not currently serviced.';
-    final primaryLabel = activate ? 'Activate' : 'Mark Inactive';
-
-    final card = Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(28),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.22),
-                    blurRadius: 40,
-                    offset: const Offset(0, 16),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _iconBadge(icon),
-                  const SizedBox(height: 18),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF1A1A1A),
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    body,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 14,
-                      height: 1.4,
-                      color: Colors.black.withValues(alpha: 0.55),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  _PrimaryButton(
-                    label: primaryLabel,
-                    accent: accent,
-                    onTap: () => Navigator.pop(context, true),
-                  ),
-                  const SizedBox(height: 6),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: Text(
-                      'Cancel',
-                      style: TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.black.withValues(alpha: 0.45),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    // Blurred scrim behind the dialog.
-    return Stack(
-      children: [
-        if (!reduceMotion)
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
-              child: const SizedBox.shrink(),
-            ),
-          ),
-        card,
-      ],
-    );
-  }
-
-  Widget _iconBadge(IconData icon) {
-    final badge = Container(
-      width: 72,
-      height: 72,
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.12),
-        shape: BoxShape.circle,
-      ),
-      child: Center(
-        child: Container(
-          width: 52,
-          height: 52,
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.16),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, color: accent, size: 30),
-        ),
-      ),
-    );
-    if (reduceMotion) return badge;
-    return badge
-        .animate(delay: 120.ms)
-        .scale(
-          begin: const Offset(0.5, 0.5),
-          end: const Offset(1, 1),
-          duration: 360.ms,
-          curve: Curves.elasticOut,
-        )
-        .fadeIn(duration: 200.ms);
-  }
-}
-
-/// Full-width accent primary button with a soft colored shadow and a quick
-/// press-scale, used by [_StatusConfirmDialog].
-class _PrimaryButton extends StatefulWidget {
-  final String label;
-  final Color accent;
-  final VoidCallback onTap;
-
-  const _PrimaryButton({
-    required this.label,
-    required this.accent,
-    required this.onTap,
-  });
-
-  @override
-  State<_PrimaryButton> createState() => _PrimaryButtonState();
-}
-
-class _PrimaryButtonState extends State<_PrimaryButton> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _pressed ? 0.97 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOut,
-        child: Container(
-          width: double.infinity,
-          height: 52,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                widget.accent,
-                Color.lerp(widget.accent, Colors.black, 0.12)!,
-              ],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: widget.accent.withValues(alpha: 0.35),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Text(
-            widget.label,
-            style: const TextStyle(
-              fontFamily: 'Montserrat',
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
-          ),
         ),
       ),
     );

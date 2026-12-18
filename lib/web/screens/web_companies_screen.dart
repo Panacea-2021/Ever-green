@@ -6,9 +6,9 @@ import '../../core/auth/permissions.dart';
 import '../../core/data/evergreen_repository.dart';
 import '../../core/models/backend_models.dart';
 import '../../core/router/routes.dart';
-import '../../features/amcs/data/amc_provider.dart';
 import '../../features/amcs/domain/models/amc_contract.dart';
 import '../../features/amcs/presentation/widgets/amc_async_states.dart';
+import '../../features/amcs/presentation/widgets/company_status_dialogs.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
@@ -365,14 +365,14 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
       position: position,
       color: Colors.white,
       elevation: 10,
-      constraints: const BoxConstraints(minWidth: 200, maxWidth: 240),
+      constraints: const BoxConstraints(minWidth: 210, maxWidth: 260),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       items: [
         _menuItem('edit', Icons.edit_outlined, 'Edit Company'),
-        if (company.isActive)
+        if (company.hasActiveStatus)
           _menuItem('inactive', Icons.block, 'Mark Inactive', danger: true)
         else
-          _menuItem('active', Icons.check_circle_outline, 'Mark Active'),
+          _menuItem('active', Icons.check_circle_outline, 'Mark as Active'),
       ],
     );
 
@@ -388,9 +388,9 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
           setState(() {});
         }
       case 'inactive':
-        _confirmStatusChange(company, activate: false);
+        handleCompanyStatusChange(context, ref, company, activate: false);
       case 'active':
-        _confirmStatusChange(company, activate: true);
+        handleCompanyStatusChange(context, ref, company, activate: true);
     }
   }
 
@@ -407,58 +407,21 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
         children: [
           Icon(icon, size: 18, color: danger ? _danger : _green),
           const SizedBox(width: 12),
-          Text(
-            label,
-            style: WebTokens.bodyText(
-              14,
-              color: danger ? _danger : WebTokens.ink,
-              weight: FontWeight.w600,
-              h: 1.2,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: WebTokens.bodyText(
+                14,
+                color: danger ? _danger : WebTokens.ink,
+                weight: FontWeight.w600,
+                h: 1.2,
+              ),
             ),
           ),
         ],
       ),
     );
-  }
-
-  Future<void> _confirmStatusChange(
-    Company company, {
-    required bool activate,
-  }) async {
-    final accent = activate ? _green : _danger;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (dialogCtx) => _StatusDialog(
-        activate: activate,
-        accent: accent,
-        companyName: company.displayName,
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref
-          .read(amcRepositoryProvider)
-          .setCompanyActive(company.id, isActive: activate);
-      ref.invalidate(companiesProvider);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            activate
-                ? '${company.name} marked active'
-                : '${company.name} marked inactive',
-          ),
-          backgroundColor: accent,
-        ),
-      );
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('$e'), backgroundColor: _danger),
-      );
-    }
   }
 }
 
@@ -882,97 +845,6 @@ class _WebCompanyCardState extends State<_WebCompanyCard> {
             style: const TextStyle(color: Colors.black),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _StatusDialog extends StatelessWidget {
-  const _StatusDialog({
-    required this.activate,
-    required this.accent,
-    required this.companyName,
-  });
-
-  final bool activate;
-  final Color accent;
-  final String companyName;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = activate ? 'Activate company?' : 'Mark company inactive?';
-    final body = activate
-        ? 'Set "$companyName" back to Active?'
-        : 'Set "$companyName" to Inactive? It will be marked as not currently serviced.';
-
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(26, 26, 26, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  activate ? Icons.check_circle_outline : Icons.block,
-                  color: accent,
-                  size: 26,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(title, style: WebTokens.heading(18)),
-              const SizedBox(height: 8),
-              Text(body, style: WebTokens.bodyText(14)),
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: Text(
-                      'Cancel',
-                      style: WebTokens.bodyText(
-                        14,
-                        color: WebTokens.body,
-                        weight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: accent,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      minimumSize: const Size(0, 42),
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      textStyle: const TextStyle(
-                        fontFamily: WebTokens.fontFamily,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    child: Text(activate ? 'Activate' : 'Mark Inactive'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
