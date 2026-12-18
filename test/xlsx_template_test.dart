@@ -197,12 +197,51 @@ void main() {
     expect(outXml, contains('>nc_amc</t>'));
   });
 
-  test('service engineer designations', () {
+  test('service engineer designations and excluded Location column', () {
+    expect(technicianTemplateHeaders, [
+      'Name',
+      'Phone',
+      'Email',
+      'Password',
+      'Designation',
+    ]);
+    expect(technicianTemplateHeaders, isNot(contains('Location')));
     final i = technicianTemplateHeaders.indexOf('Designation');
     expect(technicianSampleRows.map((r) => r[i]), [
       'Senior Service Engineer',
       'Service Engineer',
     ]);
+  });
+
+  test(
+      'normalizeTechnicianUploadWorkbook maps headers/designations and strips Location column',
+      () {
+    final built = buildXlsxTemplate(
+      ['Name', 'Mobile Number', 'Email', 'Password', 'Role', 'Location'],
+      rows: [
+        [
+          'Ravi Teja',
+          '9876543210',
+          'ravi@co.com',
+          'Pass@123',
+          'Jr. Service Engineer',
+          'Hyderabad',
+        ],
+      ],
+    );
+    final normalized = normalizeTechnicianUploadWorkbook(built);
+    final archive = ZipDecoder().decodeBytes(normalized);
+    final sheetXml = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(sheetXml, contains('>name</t>'));
+    expect(sheetXml, contains('>phone</t>'));
+    expect(sheetXml, contains('>email</t>'));
+    expect(sheetXml, contains('>password</t>'));
+    expect(sheetXml, contains('>designation</t>'));
+    expect(sheetXml, contains('>Senior Service Engineer</t>'));
+    expect(sheetXml, isNot(contains('Location')));
+    expect(sheetXml, isNot(contains('>Hyderabad</t>')));
   });
 
   test('equipment sample frequencies are tm_frequency keys', () {

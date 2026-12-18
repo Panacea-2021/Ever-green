@@ -240,6 +240,37 @@ class EquipmentApi {
     required List<int>? fileBytes,
     required String fileName,
     required int companyId,
+  }) =>
+      _uploadNormalizedExcel(
+        'user/uploadEquipmentData',
+        filePath: filePath,
+        fileBytes: fileBytes,
+        fileName: fileName,
+        fields: {'company_link': companyId},
+        normalize: normalizeEquipmentUploadWorkbook,
+      );
+
+  Future<UploadResult> uploadTechnicianExcel({
+    required String? filePath,
+    required List<int>? fileBytes,
+    required String fileName,
+  }) =>
+      _uploadNormalizedExcel(
+        'user/uploadTechnicianData',
+        filePath: filePath,
+        fileBytes: fileBytes,
+        fileName: fileName,
+        fields: const {},
+        normalize: normalizeTechnicianUploadWorkbook,
+      );
+
+  Future<UploadResult> _uploadNormalizedExcel(
+    String path, {
+    required String? filePath,
+    required List<int>? fileBytes,
+    required String fileName,
+    required Map<String, dynamic> fields,
+    required Uint8List Function(Uint8List) normalize,
   }) async {
     List<int>? rawBytes = fileBytes;
     if (rawBytes == null && filePath != null) {
@@ -247,29 +278,14 @@ class EquipmentApi {
         rawBytes = await XFile(filePath).readAsBytes();
       } catch (_) {}
     }
-    final normalizedBytes = rawBytes != null
-        ? normalizeEquipmentUploadWorkbook(Uint8List.fromList(rawBytes))
-        : null;
+    final normalizedBytes =
+        rawBytes != null ? normalize(Uint8List.fromList(rawBytes)) : null;
     return _uploadExcel(
-      'user/uploadEquipmentData',
+      path,
       filePath: normalizedBytes == null ? filePath : null,
       fileBytes: normalizedBytes,
       fileName: fileName,
-      fields: {'company_link': companyId},
-    );
-  }
-
-  Future<UploadResult> uploadTechnicianExcel({
-    required String? filePath,
-    required List<int>? fileBytes,
-    required String fileName,
-  }) {
-    return _uploadExcel(
-      'user/uploadTechnicianData',
-      filePath: filePath,
-      fileBytes: fileBytes,
-      fileName: fileName,
-      fields: const {},
+      fields: fields,
     );
   }
 

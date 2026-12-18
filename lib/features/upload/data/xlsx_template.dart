@@ -119,16 +119,15 @@ const companySampleRows = [
   ],
 ];
 
-/// `uploadTechnicianData` headers (service engineers). Location and Password
-/// are optional; blank password uses a temporary default. Designation can be
-/// Senior Service Engineer, Service Engineer, or Cold Room Service Engineer.
+/// `uploadTechnicianData` headers (service engineers). Password is optional;
+/// blank password uses a temporary default. Designation can be Senior Service
+/// Engineer, Service Engineer, or Cold Room Service Engineer.
 const technicianTemplateHeaders = [
   'Name',
   'Phone',
   'Email',
   'Password',
   'Designation',
-  'Location',
 ];
 
 /// Supported designations include Senior Service Engineer, Service Engineer,
@@ -140,7 +139,6 @@ const technicianSampleRows = [
     'suresh.reddy@example.com',
     'Suresh@123',
     'Senior Service Engineer',
-    'Hyderabad',
   ],
   [
     'Kiran Rao',
@@ -148,7 +146,6 @@ const technicianSampleRows = [
     'kiran.rao@example.com',
     'Kiran@123',
     'Service Engineer',
-    'Secunderabad',
   ],
 ];
 
@@ -328,6 +325,59 @@ String? _readCellText(
     return _unescapeXml(rawVal);
   }
   return null;
+}
+
+/// Maps website/mobile Service Engineer Excel headers (lowercased, punctuation
+/// & spaces normalized to underscores) to backend `uploadTechnicianData` keys.
+const Map<String, String> technicianUploadHeaderAliases = {
+  'name': 'name',
+  'full_name': 'name',
+  'engineer_name': 'name',
+  'technician_name': 'name',
+  'phone': 'phone',
+  'mobile': 'phone',
+  'mobile_number': 'phone',
+  'phone_number': 'phone',
+  'contact_number': 'phone',
+  'email': 'email',
+  'email_address': 'email',
+  'password': 'password',
+  'designation': 'designation',
+  'role': 'designation',
+  'access_type': 'designation',
+};
+
+/// Normalizes an uploaded service engineer `.xlsx` workbook so header aliases
+/// (e.g. `Mobile Number`, `Role`), designation labels (`Jr. Service Engineer`),
+/// map to backend `uploadTechnicianData` values and any `Location` column is
+/// removed.
+Uint8List normalizeTechnicianUploadWorkbook(Uint8List xlsxBytes) {
+  return _normalizeWorkbook(
+    xlsxBytes,
+    headerAliases: technicianUploadHeaderAliases,
+    removedHeaderKeys: const {'location'},
+    valueMapper: (mappedHeader, normalizedValue) {
+      if (mappedHeader == 'designation') {
+        return switch (normalizedValue) {
+          'senior_service_engineer' ||
+          'jr_service_engineer' ||
+          'jr._service_engineer' ||
+          'senior_technician' =>
+            'Senior Service Engineer',
+          'service_engineer' ||
+          'junior_service_engineer' ||
+          'junior_technician' ||
+          'technician' =>
+            'Service Engineer',
+          'cold_room_service_engineer' ||
+          'cold_room_technician' =>
+            'Cold Room Service Engineer',
+          _ => null,
+        };
+      }
+      return null;
+    },
+  );
 }
 
 /// Maps website/mobile Equipment Excel headers (lowercased, punctuation &
