@@ -498,10 +498,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       ),
       child: WebTable(
         columns: const [
-          WebColumn('Task', flex: 5),
-          WebColumn('Company / Contact', flex: 5),
+          WebColumn('Task', flex: 4),
+          WebColumn('Company / Contact', flex: 4),
           WebColumn('Status', flex: 3),
           WebColumn('Created', flex: 3),
+          WebColumn('Updated', flex: 3),
           WebColumn('Actions', flex: 6),
         ],
         onRowTap: (i) => context.push('${Routes.taskDetails}/${tasks[i].id}'),
@@ -554,6 +555,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                 ],
               ),
               _CreatedCell(task: t),
+              _UpdatedCell(task: t),
               Row(
                 children: [
                   SizedBox(
@@ -1018,15 +1020,19 @@ class _PartyCell extends StatelessWidget {
   }
 }
 
+String _formatBoardDate(DateTime d) {
+  final l = d.toLocal();
+  return '${l.day.toString().padLeft(2, '0')}-'
+      '${l.month.toString().padLeft(2, '0')}-${l.year}';
+}
+
 class _CreatedCell extends StatelessWidget {
   const _CreatedCell({required this.task});
   final TaskItem task;
 
   @override
   Widget build(BuildContext context) {
-    final d = task.createdAt.toLocal();
-    final date = '${d.day.toString().padLeft(2, '0')}-'
-        '${d.month.toString().padLeft(2, '0')}-${d.year}';
+    final date = _formatBoardDate(task.createdAt);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1060,6 +1066,17 @@ class _CreatedCell extends StatelessWidget {
         ],
       ],
     );
+  }
+}
+
+class _UpdatedCell extends StatelessWidget {
+  const _UpdatedCell({required this.task});
+  final TaskItem task;
+
+  @override
+  Widget build(BuildContext context) {
+    final updated = task.lastUpdated;
+    return WebCellText(updated == null ? '' : _formatBoardDate(updated));
   }
 }
 
