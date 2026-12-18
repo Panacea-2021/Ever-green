@@ -61,7 +61,7 @@ void main() {
     expect(companySampleRows.map((r) => r[type]), ['amc', 'non_amc']);
   });
 
-  test('company sample matches Create Company UI field names and includes GST Number',
+  test('company sample matches Create Company UI field names and includes Image URL without Admin Location',
       () {
     expect(companyTemplateHeaders, [
       'Company Name',
@@ -69,6 +69,7 @@ void main() {
       'Company Email',
       'GST Number',
       'Company Address',
+      'Image URL',
       'Service Type',
       'AMC Category',
       'Start Date',
@@ -78,6 +79,8 @@ void main() {
       'Manager Email',
       'Password',
     ]);
+    expect(companyTemplateHeaders, isNot(contains('Admin Location')));
+    expect(companyUploadHeaderAliases.containsKey('admin_location'), isFalse);
 
     final gstIndex = companyTemplateHeaders.indexOf('GST Number');
     final gstPattern =
@@ -89,14 +92,18 @@ void main() {
       buildXlsxTemplate(companyTemplateHeaders, rows: companySampleRows),
     );
     expect(text, contains('>GST Number</t>'));
+    expect(text, contains('>Image URL</t>'));
     expect(text, contains('>36AAACC1234F1Z5</t>'));
   });
 
   test(
-      'normalizeCompanyUploadWorkbook maps UI headers and display values to backend uploadCompanyData keys',
+      'normalizeCompanyUploadWorkbook maps Image URL to image_url and strips Admin Location column',
       () {
     final built = buildXlsxTemplate(
-      companyTemplateHeaders,
+      [
+        ...companyTemplateHeaders,
+        'Admin Location',
+      ],
       rows: [
         [
           'Acme Cooling',
@@ -104,6 +111,7 @@ void main() {
           'acme@co.com',
           '36AAACC1234F1Z5',
           'Road 1, Hyd',
+          'https://cdn.example.com/acme.png',
           'Non-AMC',
           'C-AMC',
           '2026-01-01',
@@ -112,6 +120,7 @@ void main() {
           '9876543210',
           'sita@co.com',
           'Pass@123',
+          'Hyderabad',
         ],
       ],
     );
@@ -126,6 +135,8 @@ void main() {
       '>company_email</t>',
       '>gst_number</t>',
       '>company_location</t>',
+      '>image_url</t>',
+      '>https://cdn.example.com/acme.png</t>',
       '>service_type</t>',
       '>amc_type</t>',
       '>start_date</t>',
@@ -139,6 +150,9 @@ void main() {
     ]) {
       expect(sheetXml, contains(expected));
     }
+    expect(sheetXml, isNot(contains('Admin Location')));
+    expect(sheetXml, isNot(contains('admin_location')));
+    expect(sheetXml, isNot(contains('>Hyderabad</t>')));
   });
 
   test(

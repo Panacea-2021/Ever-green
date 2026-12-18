@@ -58,9 +58,10 @@ const equipmentSampleRows = [
 ];
 
 /// `uploadCompanyData` headers matching the Create Company UI fields.
-/// Company Name, Branch Name, GST Number and Company Address are company
-/// details; Manager Name/Mobile Number/Manager Email/Password are optional
-/// (if supplied, Name, Mobile Number and Email are needed).
+/// Company Name, Branch Name, GST Number, Company Address, and optional
+/// Image URL are company details; Manager Name/Mobile Number/Manager
+/// Email/Password are optional (if supplied, Name, Mobile Number and Email
+/// are needed).
 /// service_type: amc, non_amc or regular; amc_type / AMC Category: c_amc or
 /// nc_amc; dates are YYYY-MM-DD.
 const companyTemplateHeaders = [
@@ -69,6 +70,7 @@ const companyTemplateHeaders = [
   'Company Email',
   'GST Number',
   'Company Address',
+  'Image URL',
   'Service Type',
   'AMC Category',
   'Start Date',
@@ -86,6 +88,7 @@ const companySampleRows = [
     'madhapur@croma.example.com',
     '36AAACC1234F1Z5',
     'Plot 12, Hitech City Road, Madhapur, Hyderabad',
+    '',
     'amc',
     'c_amc',
     '2026-11-01',
@@ -101,6 +104,7 @@ const companySampleRows = [
     'kukatpally@dmart.example.com',
     '36AAACD5678G1Z2',
     'KPHB Colony, Kukatpally, Hyderabad',
+    '',
     'non_amc',
     '',
     '',
@@ -244,6 +248,12 @@ const Map<String, String> companyUploadHeaderAliases = {
   'company_address': 'company_location',
   'company_location': 'company_location',
   'address': 'company_location',
+  'image_url': 'image_url',
+  'image': 'image_url',
+  'company_image': 'image_url',
+  'company_image_url': 'image_url',
+  'logo': 'image_url',
+  'logo_url': 'image_url',
   'service_type': 'service_type',
   'amc_category': 'amc_type',
   'amc_type': 'amc_type',
@@ -265,7 +275,6 @@ const Map<String, String> companyUploadHeaderAliases = {
   'password': 'admin_password',
   'manager_password': 'admin_password',
   'admin_password': 'admin_password',
-  'admin_location': 'admin_location',
 };
 
 String _unescapeXml(String raw) => raw
@@ -364,6 +373,7 @@ Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
       var sheetModified = false;
       String? serviceTypeCol;
       String? amcTypeCol;
+      final removedCols = <String>{};
 
       final rewritten = xml.replaceAllMapped(rowRe, (rowMatch) {
         final rowOpen = rowMatch.group(1)!;
@@ -384,10 +394,15 @@ Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
                 .trim()
                 .toLowerCase()
                 .replaceAll(RegExp(r'[\s\-_]+'), '_');
+            final colLetter = refRe.firstMatch(attrs)?.group(1);
+            if (normalizedKey == 'admin_location') {
+              if (colLetter != null) removedCols.add(colLetter);
+              sheetModified = true;
+              return '';
+            }
             final mapped = companyUploadHeaderAliases[normalizedKey];
             if (mapped == null) return cellMatch.group(0)!;
 
-            final colLetter = refRe.firstMatch(attrs)?.group(1);
             if (mapped == 'service_type' && colLetter != null) {
               serviceTypeCol = colLetter;
             } else if (mapped == 'amc_type' && colLetter != null) {
@@ -406,12 +421,19 @@ Uint8List normalizeCompanyUploadWorkbook(Uint8List xlsxBytes) {
           return '$rowOpen$newBody$rowClose';
         }
 
-        if (rowNum > 1 && (serviceTypeCol != null || amcTypeCol != null)) {
+        if (rowNum > 1 &&
+            (serviceTypeCol != null ||
+                amcTypeCol != null ||
+                removedCols.isNotEmpty)) {
           final newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
             final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
+            final colLetter = refRe.firstMatch(attrs)?.group(1);
+            if (colLetter != null && removedCols.contains(colLetter)) {
+              sheetModified = true;
+              return '';
+            }
             final inner = cellMatch.group(2);
             if (inner == null) return cellMatch.group(0)!;
-            final colLetter = refRe.firstMatch(attrs)?.group(1);
             if (colLetter == null ||
                 (colLetter != serviceTypeCol && colLetter != amcTypeCol)) {
               return cellMatch.group(0)!;
