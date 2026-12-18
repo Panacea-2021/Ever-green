@@ -1,11 +1,32 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:evergreen/core/models/backend_models.dart' as backend;
 import 'package:evergreen/features/tasks/data/service_report_service.dart';
+import 'package:evergreen/features/tasks/domain/models/task_event.dart';
 import 'package:evergreen/features/tasks/domain/models/task_item.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf/widgets.dart' as pw;
+
+String _extractPdfText(Uint8List pdfBytes) {
+  final raw = latin1.decode(pdfBytes);
+  final buf = StringBuffer();
+  final streamRe = RegExp(r'stream\r?\n(.*?)\r?\nendstream', dotAll: true);
+  final tokenRe = RegExp(r'\[\((.*?)\)\]TJ');
+  for (final m in streamRe.allMatches(raw)) {
+    final chunk = latin1.encode(m.group(1)!);
+    try {
+      final decoded = latin1.decode(const ZLibDecoder().decodeBytes(chunk));
+      for (final tok in tokenRe.allMatches(decoded)) {
+        buf
+          ..write(tok.group(1)!.replaceAll(r'\(', '(').replaceAll(r'\)', ')'))
+          ..write(' ');
+      }
+    } catch (_) {}
+  }
+  return buf.toString();
+}
 
 // Valid 1x1 transparent PNG.
 final Uint8List _png1x1 = base64Decode(
@@ -135,6 +156,85 @@ void main() {
       final pageMatches =
           RegExp(r'/Type\s*/Page(?![s\w])').allMatches(raw).length;
       expect(pageMatches, 1);
+    });
+
+    test('shows count and names of members working on the task in the report',
+        () async {
+      final task = _sampleTask();
+      final events = [
+        TaskEvent(
+          id: 1,
+          type: TaskEventType.assigned,
+          actorName: 'Admin',
+          actorRole: 'eg_super_admin',
+          targetId: 11,
+          targetName: 'Ravi Kumar',
+          at: DateTime(2026, 10, 1, 10),
+        ),
+        TaskEvent(
+          id: 2,
+          type: TaskEventType.accepted,
+          actorId: 11,
+          actorName: 'Ravi Kumar',
+          actorRole: 'technician',
+          at: DateTime(2026, 10, 1, 10, 15),
+        ),
+        TaskEvent(
+          id: 3,
+          type: TaskEventType.started,
+          actorId: 11,
+          actorName: 'Ravi Kumar',
+          actorRole: 'technician',
+          at: DateTime(2026, 10, 1, 10, 30),
+        ),
+        TaskEvent(
+          id: 4,
+          type: TaskEventType.assigned,
+          actorName: 'Admin',
+          actorRole: 'eg_super_admin',
+          targetId: 12,
+          targetName: 'Temp User',
+          at: DateTime(2026, 10, 1, 11),
+        ),
+        TaskEvent(
+          id: 5,
+          type: TaskEventType.unassigned,
+          actorName: 'Admin',
+          actorRole: 'eg_super_admin',
+          targetId: 12,
+          targetName: 'Temp User',
+          at: DateTime(2026, 10, 1, 11, 5),
+        ),
+        TaskEvent(
+          id: 6,
+          type: TaskEventType.reassigned,
+          actorName: 'Admin',
+          actorRole: 'eg_super_admin',
+          targetId: 7,
+          targetName: 'Tech Engineer',
+          at: DateTime(2026, 10, 1, 12),
+        ),
+        TaskEvent(
+          id: 7,
+          type: TaskEventType.completed,
+          actorId: 7,
+          actorName: 'Tech Engineer',
+          actorRole: 'technician',
+          at: DateTime(2026, 10, 1, 14),
+        ),
+      ];
+
+      final members = ServiceReportService.taskMembers(task, events);
+      expect(members.map((m) => m.name), ['Ravi Kumar', 'Tech Engineer']);
+
+      final bytes = await ServiceReportService.build(task, events: events);
+      final pdfText = _extractPdfText(bytes);
+      expect(pdfText, contains('2 Members'));
+      expect(pdfText, contains('SERVICE ENGINEERS (2)'));
+      expect(pdfText, contains('2 members working'));
+      expect(pdfText, contains('1. Ravi Kumar'));
+      expect(pdfText, contains('2. Tech Engineer'));
+      expect(pdfText, isNot(contains('Temp User')));
     });
   });
 }
