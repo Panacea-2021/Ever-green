@@ -706,6 +706,18 @@ void main() {
         await tester.enterText(mobileField, dummy);
         await tester.pump();
         expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+        if (isWeb) {
+          // Ensure no outer DecoratedBox draws a second red border around
+          // both the 'Mobile Number' label and the TextField.
+          final outerRedBoxes = find.byWidgetPredicate(
+            (w) =>
+                w is DecoratedBox &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).border?.top.color ==
+                    const Color(0xFFD32F2F),
+          );
+          expect(outerRedBoxes, findsNothing);
+        }
       }
 
       await tester.enterText(mobileField, '9876543210');

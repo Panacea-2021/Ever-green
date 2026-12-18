@@ -64,7 +64,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   void _onMobileChanged(String value) {
     final v = value.trim();
-    final nextErr = v.length == 10 ? _duplicateMobileError(v) : null;
+    final nextErr = Validators.mobileInput(v) ??
+        (v.length == 10 ? _duplicateMobileError(v) : null);
     if (nextErr != _mobileDuplicateError) {
       setState(() => _mobileDuplicateError = nextErr);
     }
@@ -802,13 +803,12 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                 LengthLimitingTextInputFormatter(10),
               ],
               validator: (value) {
-                if (value == null || value.isEmpty) {
-                  return 'Please enter mobile number';
-                }
-                if (!RegExp(r'^\d{10}$').hasMatch(value)) {
-                  return 'Must be 10 digits';
-                }
-                return _duplicateMobileError(value);
+                final mobileErr = Validators.mobileInput(
+                  value,
+                  requireComplete: true,
+                );
+                if (mobileErr != null) return mobileErr;
+                return _duplicateMobileError(value!.trim());
               },
             ),
           ],
@@ -1675,13 +1675,12 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                             LengthLimitingTextInputFormatter(10),
                           ],
                           validator: (value) {
-                            if (value == null || value.isEmpty) {
-                              return 'Please enter mobile number';
-                            }
-                            if (!RegExp(r'^\d{10}$').hasMatch(value)) {
-                              return 'Mobile number must be 10 digits';
-                            }
-                            return _duplicateMobileError(value);
+                            final mobileErr = Validators.mobileInput(
+                              value,
+                              requireComplete: true,
+                            );
+                            if (mobileErr != null) return mobileErr;
+                            return _duplicateMobileError(value!.trim());
                           },
                         ),
                       ],

@@ -59,14 +59,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   static final RegExp _gstPattern =
       RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
-  static final RegExp _mobilePattern = RegExp(r'^[6-9]\d{9}$');
-  static final RegExp _repeatedDigitsPattern = RegExp(r'^(\d)\1{9}$');
-  static final RegExp _trailingRepeatPattern = RegExp(r'^\d(\d)\1{8}$');
 
   static bool _isValidMobile(String value) =>
-      _mobilePattern.hasMatch(value) &&
-      !_repeatedDigitsPattern.hasMatch(value) &&
-      !_trailingRepeatPattern.hasMatch(value);
+      Validators.isValidMobileNumber(value);
 
   // Company Information
   final _companyController = TextEditingController();
@@ -831,16 +826,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   void _onManagerMobileChanged(String value) {
     final v = value.trim();
-    String? err;
-    if (v.isNotEmpty) {
-      final invalidPrefix = !RegExp(r'^[6-9]').hasMatch(v);
-      final completeInvalid = v.length == 10 && !_isValidMobile(v);
-      if (invalidPrefix || completeInvalid) {
-        err = 'Please enter a valid Mobile Number';
-      } else if (v.length == 10) {
-        err = _duplicateMobileError();
-      }
-    }
+    final err = Validators.mobileInput(v) ??
+        (v.length == 10 ? _duplicateMobileError() : null);
     setState(() {
       if (err != null) {
         _webErrors['managerMobile'] = err;
@@ -990,24 +977,29 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     return errors.isEmpty;
   }
 
-  Widget _withWebError(String key, Widget child) {
+  Widget _withWebError(
+    String key,
+    Widget child, {
+    bool showBoxBorder = false,
+  }) {
     final err = _webErrors[key];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        DecoratedBox(
-          decoration: err != null
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: const Color(0xFFD32F2F),
-                    width: 1.2,
-                  ),
-                )
-              : const BoxDecoration(),
-          child: child,
-        ),
+        if (showBoxBorder && err != null)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: const Color(0xFFD32F2F),
+                width: 1.2,
+              ),
+            ),
+            child: child,
+          )
+        else
+          child,
         if (err != null) ...[
           const SizedBox(height: 6),
           Padding(
@@ -1660,6 +1652,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               controller: _companyController,
               hint: 'Enter company name',
               icon: Icons.business_outlined,
+              hasError: _webErrors.containsKey('companyName'),
             ),
           ),
         ),
@@ -1671,6 +1664,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               controller: _branchNameController,
               hint: 'Enter branch name',
               icon: Icons.account_tree_outlined,
+              hasError: _webErrors.containsKey('branchName'),
             ),
           ),
         ),
@@ -1686,6 +1680,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter company email',
               icon: Icons.mail_outline,
               keyboardType: TextInputType.emailAddress,
+              hasError: _webErrors.containsKey('companyEmail'),
             ),
           ),
         ),
@@ -1698,6 +1693,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter GST number',
               icon: Icons.receipt_long_outlined,
               capitalization: TextCapitalization.characters,
+              hasError: _webErrors.containsKey('gst'),
             ),
           ),
         ),
@@ -1712,57 +1708,76 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             hint: 'Enter company address',
             icon: Icons.location_on_outlined,
             keyboardType: TextInputType.streetAddress,
+            hasError: _webErrors.containsKey('address'),
           ),
         ),
       ),
       const SizedBox(height: 18),
       if (!widget.isEdit && !_isAmc)
-        _withWebError(
-          'serviceType',
-          WebForm.labeledField('Service Type', _webServiceTypeField()),
+        WebForm.labeledField(
+          'Service Type',
+          _withWebError(
+            'serviceType',
+            _webServiceTypeField(),
+            showBoxBorder: true,
+          ),
         )
       else
         _webPair(
-          _withWebError(
-            'serviceType',
-            WebForm.labeledField('Service Type', _webServiceTypeField()),
+          WebForm.labeledField(
+            'Service Type',
+            _withWebError(
+              'serviceType',
+              _webServiceTypeField(),
+              showBoxBorder: true,
+            ),
           ),
-          _withWebError(
-            'amcCategory',
-            WebForm.labeledField('AMC Category', _webAmcCategoryField()),
+          WebForm.labeledField(
+            'AMC Category',
+            _withWebError(
+              'amcCategory',
+              _webAmcCategoryField(),
+              showBoxBorder: true,
+            ),
           ),
         ),
       if (_isAmc) ...[
         const SizedBox(height: 18),
         _webPair(
-          _withWebError(
-            'startDate',
-            WebForm.labeledField(
-              'Start Date',
+          WebForm.labeledField(
+            'Start Date',
+            _withWebError(
+              'startDate',
               _webDate(
                 hint: 'Select start date',
                 value: _formatDate(_startDate),
                 onTap: () => _selectDate(context, true),
               ),
+              showBoxBorder: true,
             ),
           ),
-          _withWebError(
-            'endDate',
-            WebForm.labeledField(
-              'End Date',
+          WebForm.labeledField(
+            'End Date',
+            _withWebError(
+              'endDate',
               _webDate(
                 hint: 'Select end date',
                 value: _formatDate(_endDate),
                 onTap: () => _selectDate(context, false),
               ),
+              showBoxBorder: true,
             ),
           ),
         ),
       ],
       const SizedBox(height: 22),
-      _withWebError(
-        'companyImage',
-        WebForm.labeledField('Company Image', _webUploadArea()),
+      WebForm.labeledField(
+        'Company Image',
+        _withWebError(
+          'companyImage',
+          _webUploadArea(),
+          showBoxBorder: true,
+        ),
       ),
     ];
   }
@@ -1778,6 +1793,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               controller: _nameController,
               hint: 'Enter name',
               icon: Icons.person_outline,
+              hasError: _webErrors.containsKey('managerName'),
             ),
           ),
         ),
@@ -1811,6 +1827,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter email',
               icon: Icons.alternate_email,
               keyboardType: TextInputType.emailAddress,
+              hasError: _webErrors.containsKey('managerEmail'),
             ),
           ),
         ),
@@ -1829,6 +1846,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                       : 'Enter password',
                   icon: Icons.lock_outline,
                   isPassword: true,
+                  hasError: _webErrors.containsKey('managerPassword'),
                 ),
               ),
             ),

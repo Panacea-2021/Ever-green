@@ -138,14 +138,11 @@ class _EditUserDialogState extends State<EditUserDialog> {
         }
       }
     }
-    String? phoneError;
     final normPhone = normalizeMobileDigits(phone);
     final initialNorm = normalizeMobileDigits(widget.initialPhone);
-    if (phone.isEmpty) {
-      phoneError = 'Mobile number is required';
-    } else if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
-      phoneError = 'Mobile number must be 10 digits';
-    } else if (normPhone != initialNorm &&
+    String? phoneError = Validators.mobileInput(phone, requireComplete: true);
+    if (phoneError == null &&
+        normPhone != initialNorm &&
         widget.existingPhones.contains(normPhone)) {
       phoneError =
           'Mobile number ($normPhone) already exists. Please use a different mobile number.';
@@ -270,16 +267,17 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 onChanged: (value) {
                   final norm = normalizeMobileDigits(value);
                   final initialNorm = normalizeMobileDigits(widget.initialPhone);
-                  setState(() {
-                    if (norm.length == 10 &&
-                        norm != initialNorm &&
-                        widget.existingPhones.contains(norm)) {
-                      _phoneError =
-                          'Mobile number ($norm) already exists. Please use a different mobile number.';
-                    } else {
-                      _phoneError = null;
-                    }
-                  });
+                  String? nextErr = Validators.mobileInput(norm);
+                  if (nextErr == null &&
+                      norm.length == 10 &&
+                      norm != initialNorm &&
+                      widget.existingPhones.contains(norm)) {
+                    nextErr =
+                        'Mobile number ($norm) already exists. Please use a different mobile number.';
+                  }
+                  if (nextErr != _phoneError) {
+                    setState(() => _phoneError = nextErr);
+                  }
                 },
                 inputFormatters: [
                   FilteringTextInputFormatter.digitsOnly,

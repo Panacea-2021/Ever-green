@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart' show IssueType;
 import '../../../../core/router/routes.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../data/task_provider.dart';
@@ -54,14 +55,6 @@ class _CreateIndividualTaskScreenState
     extends ConsumerState<CreateIndividualTaskScreen>
     with WebHeaderActionsMixin {
   static const Color _green = Color(0xFF106220);
-  static final RegExp _mobilePattern = RegExp(r'^[6-9]\d{9}$');
-  static final RegExp _repeatedDigitsPattern = RegExp(r'^(\d)\1{9}$');
-  static final RegExp _trailingRepeatPattern = RegExp(r'^\d(\d)\1{8}$');
-
-  static bool _isValidMobile(String value) =>
-      _mobilePattern.hasMatch(value) &&
-      !_repeatedDigitsPattern.hasMatch(value) &&
-      !_trailingRepeatPattern.hasMatch(value);
 
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
@@ -168,22 +161,8 @@ class _CreateIndividualTaskScreenState
     super.dispose();
   }
 
-  String? _validateMobileInput(String raw, {bool requireComplete = false}) {
-    final v = raw.trim();
-    if (v.isEmpty) {
-      return requireComplete ? 'Mobile number is required' : null;
-    }
-    if (!RegExp(r'^[6-9]').hasMatch(v)) {
-      return 'Please enter a valid Mobile Number';
-    }
-    if (v.length < 10) {
-      return requireComplete ? 'Mobile number must be 10 digits' : null;
-    }
-    if (!_isValidMobile(v)) {
-      return 'Please enter a valid Mobile Number';
-    }
-    return null;
-  }
+  String? _validateMobileInput(String raw, {bool requireComplete = false}) =>
+      Validators.mobileInput(raw, requireComplete: requireComplete);
 
   void _snack(String msg) {
     ScaffoldMessenger.of(context)
