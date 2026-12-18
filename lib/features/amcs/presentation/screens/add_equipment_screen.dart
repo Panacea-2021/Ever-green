@@ -13,7 +13,6 @@ import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
-import '../../../auth/domain/models/user_model.dart';
 import '../../../pickers/presentation/screens/company_picker_screen.dart';
 import '../../data/equipment_provider.dart';
 import '../../../../web/widgets/web_form_kit.dart';
@@ -234,6 +233,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       final showBulkUpload = !editing &&
           Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
       setHeaderActions([
+        WebHeaderAction(
+          label: 'Reset',
+          icon: Icons.refresh_rounded,
+          onPressed: _resetForm,
+          isPrimary: false,
+        ),
         if (showBulkUpload)
           WebHeaderAction(
             label: 'Bulk Upload',
@@ -259,22 +264,18 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: kIsWeb ? const Color(0xFFF2F6F2) : Colors.white,
+        backgroundColor: kIsWeb ? const Color(0xFFF7F9F7) : Colors.white,
         resizeToAvoidBottomInset: true,
         body: Stack(
           children: [
             Positioned.fill(
               child: kIsWeb
-                  ? const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color(0xFFF6F9F6),
-                            Color(0xFFEDF4EE),
-                          ],
-                        ),
+                  ? Opacity(
+                      opacity: 0.25,
+                      child: Image.asset(
+                        'assets/images/home_bg.png',
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                       ),
                     )
                   : Image.asset(
@@ -295,9 +296,10 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                     child: _restoringEdit
                         ? const Center(child: CircularProgressIndicator())
                         : kIsWeb
-                            ? WebForm.page(
-                                maxWidth: 1120,
-                                [_webFormCard()],
+                            ? SingleChildScrollView(
+                                padding:
+                                    const EdgeInsets.fromLTRB(24, 24, 24, 32),
+                                child: _webFormCard(),
                               )
                             : SingleChildScrollView(
                                 padding:
@@ -516,40 +518,114 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     );
   }
 
-  /// Web layout of the form: the same fields paired in two columns inside a
-  /// section card, then the description and the upload box.
+  static const _webLine = Color(0xFFE2E8E3);
+
+  void _resetForm() {
+    setState(() {
+      _webErrors.clear();
+      if (_isEdit) {
+        final edit = widget.editEquipment;
+        if (edit != null) {
+          _applyEditData(edit);
+        }
+        return;
+      }
+      if (_needsCompany) _companyId = null;
+      _equipmentNameController.clear();
+      _makeController.clear();
+      _modelController.clear();
+      _serialNumberController.clear();
+      _locationController.clear();
+      _floorController.clear();
+      _descriptionController.clear();
+      _selectedYear = null;
+      _selectedFrequency = null;
+      _imageUrl = null;
+    });
+  }
+
+  /// Web layout: matches Create Task's two-card split with left-icon labelled
+  /// fields and primary CTA aligned right.
   Widget _webFormCard() {
-    return WebForm.section(
-      icon: Icons.apartment,
-      title: 'Equipment Information',
-      subtitle: 'Provide basic details of the Equipment',
-      children: [
-        WebForm.split(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: WebForm.pairs([
-              if (_needsCompany)
-                _withWebError('company', _buildCompanyPicker()),
-              _withWebError(
-                'name',
-                _pillField(_equipmentNameController, 'Equipment Name *'),
-              ),
-              _withWebError('make', _pillField(_makeController, 'Make')),
-              _withWebError(
-                'model',
-                _pillField(_modelController, 'Model Number'),
-              ),
-              _withWebError(
-                'serial',
-                _pillField(_serialNumberController, 'Serial Number *'),
-              ),
+    return WebForm.split(
+      _webSection(
+        header: true,
+        children: [
+          if (_needsCompany) ...[
+            _webLabelled(
+              'Company *',
+              _withWebError('company', _buildCompanyPicker()),
+              Icons.apartment_rounded,
+            ),
+            const SizedBox(height: 18),
+          ],
+          _webLabelled(
+            'Equipment Name *',
+            _withWebError(
+              'name',
+              _pillField(_equipmentNameController, 'Enter equipment name'),
+            ),
+            Icons.precision_manufacturing_outlined,
+          ),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Make',
+            _withWebError(
+              'make',
+              _pillField(_makeController, 'Enter make'),
+            ),
+            Icons.factory_outlined,
+          ),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Model Number',
+            _withWebError(
+              'model',
+              _pillField(_modelController, 'Enter model number'),
+            ),
+            Icons.qr_code_2_outlined,
+          ),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Serial Number *',
+            _withWebError(
+              'serial',
+              _pillField(_serialNumberController, 'Enter serial number'),
+            ),
+            Icons.pin_outlined,
+          ),
+        ],
+      ),
+      _webSection(
+        children: [
+          _webLabelled(
+            'Location',
+            _withWebError(
+              'location',
+              _pillField(_locationController, 'Enter location'),
+            ),
+            Icons.location_on_outlined,
+          ),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Floor',
+            _withWebError(
+              'floor',
+              _pillField(_floorController, 'Enter floor'),
+            ),
+            Icons.layers_outlined,
+          ),
+          const SizedBox(height: 18),
+          WebForm.row(
+            _webLabelled(
+              'Manufacturer Year',
               _withWebError(
                 'year',
                 _keyboardClearable(
                   focusNode: _yearFocus,
                   onClear: () => setState(() => _selectedYear = null),
                   child: _dropdownField(
-                    'Manufacturer Year',
+                    'Select manufacturer year',
                     _selectedYear,
                     const [],
                     (_) {},
@@ -557,83 +633,190 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                   ),
                 ),
               ),
-              _withWebError(
-                'location',
-                _pillField(_locationController, 'Location'),
-              ),
-              _withWebError(
-                'floor',
-                _pillField(_floorController, 'Floor'),
-              ),
+              Icons.calendar_today_outlined,
+            ),
+            _webLabelled(
+              'PM Frequency',
               _withWebError(
                 'frequency',
                 _keyboardClearable(
                   focusNode: _frequencyFocus,
                   onClear: () => setState(() => _selectedFrequency = null),
-                  child: kIsWeb
-                      ? _dropdownField(
-                          'PM Frequency',
-                          _selectedFrequency,
-                          const [],
-                          (_) {},
-                          onTapOverride: _pickPmFrequency,
-                        )
-                      : _dropdownField(
-                          'PM Frequency',
-                          _selectedFrequency,
-                          _frequencies,
-                          (v) => setState(() => _selectedFrequency = v),
-                        ),
+                  child: _dropdownField(
+                    'Select PM frequency',
+                    _selectedFrequency,
+                    const [],
+                    (_) {},
+                    onTapOverride: _pickPmFrequency,
+                  ),
                 ),
               ),
-            ]),
+              Icons.event_repeat_outlined,
+            ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _withWebError('description', _buildDescriptionField()),
-              const SizedBox(height: 20),
-              _withWebError('image', _buildUploadBox()),
-              if (!_isEdit) ...[
-                const SizedBox(height: 20),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: _buildWebAddButton(),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Description',
+            _withWebError('description', _buildDescriptionField()),
+            Icons.notes_rounded,
+          ),
+          const SizedBox(height: 20),
+          WebForm.labeledField(
+            'Attach Image',
+            _withWebError('image', _buildUploadBox()),
+          ),
+          if (!_isEdit) ...[
+            const SizedBox(height: 24),
+            Align(
+              alignment: Alignment.centerRight,
+              child: _buildWebAddButton(),
+            ),
+          ],
+        ],
+      ),
+      leftFlex: 2,
+      rightFlex: 3,
+    );
+  }
+
+  Widget _webSection({bool header = false, required List<Widget> children}) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(26, 24, 26, 26),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _webLine),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (header) ...[
+            Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDCEBDD),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: const Icon(
+                    Icons.precision_manufacturing_outlined,
+                    color: Color(0xFF278245),
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Equipment Information',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF14201A),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Provide basic details of the Equipment',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.black.withValues(alpha: 0.45),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
-            ],
-          ),
-          leftFlex: 3,
-          rightFlex: 2,
+            ),
+            const SizedBox(height: 20),
+            const Divider(height: 1, color: _webLine),
+            const SizedBox(height: 22),
+          ],
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _webLabelled(String label, Widget field, IconData icon) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              margin: const EdgeInsets.only(top: 18),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAF4EC),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(
+                icon,
+                size: 20,
+                color: const Color(0xFF187333),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF3F4D44),
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  field,
+                ],
+              ),
+            ),
+          ],
         ),
-        if (kIsWeb &&
-            !_isEdit &&
-            (ref.watch(currentUserRoleProvider) == UserRole.superAdmin ||
-                ref.watch(currentUserRoleProvider) == UserRole.manager))
-          const SizedBox(height: 64),
       ],
     );
   }
 
   Widget _buildWebAddButton() {
     return SizedBox(
-      height: 44,
+      height: 48,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: const Color(0xFF106220),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF106220).withValues(alpha: 0.18),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
+              color: const Color(0xFF106220).withValues(alpha: 0.32),
+              blurRadius: 12,
+              offset: const Offset(0, 5),
             ),
           ],
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             onTap: _saving ? null : _saveEquipment,
             child: const Padding(
               padding: EdgeInsets.symmetric(horizontal: 24),
@@ -671,12 +854,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     return _dropdownField(
       hasError
           ? kIsWeb
-              ? 'Company *'
+              ? 'Select company'
               : 'Company (tap to retry)'
           : kIsWeb && _pickingCompany
               ? 'Loading companies...'
               : kIsWeb
-                  ? 'Company *'
+                  ? 'Select company'
                   : 'Company',
       selected?.displayName,
       const [],
@@ -1019,7 +1202,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       child: TextField(
         controller: _descriptionController,
         cursorColor: _green,
-        maxLines: 6,
+        maxLines: kIsWeb ? 4 : 6,
         style: const TextStyle(
           fontFamily: 'Montserrat',
           fontSize: 15,
@@ -1029,7 +1212,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         decoration: InputDecoration(
           filled: true,
           fillColor: Colors.white,
-          hintText: 'Description',
+          hintText: kIsWeb ? 'Enter description' : 'Description',
           hintStyle: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 15,
