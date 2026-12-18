@@ -255,6 +255,9 @@ class TaskActions {
 
   Future<List<String>> _upload(List<XFile> files, String folder) async {
     if (files.isEmpty) return const [];
+    for (final file in files) {
+      await validateUploadImageSize(file);
+    }
     return Future.wait([
       for (final file in files) _repo.uploadFile(file, folderName: folder),
     ]);
@@ -326,6 +329,9 @@ class TaskActions {
     DateTime? dueDate,
     List<XFile> imageFiles = const [],
   }) async {
+    if (imageFiles.length > maxTaskImages) {
+      throw const RepositoryException(maxTaskImagesMessage);
+    }
     final images = await _upload(imageFiles, 'tasks');
     final normalizedName = name.trim().toLowerCase();
     final existing = _ref.read(tasksProvider).valueOrNull;
@@ -395,6 +401,9 @@ class TaskActions {
     required String address,
     List<XFile> imageFiles = const [],
   }) async {
+    if (imageFiles.length > maxTaskImages) {
+      throw const RepositoryException(maxTaskImagesMessage);
+    }
     final images = await _upload(imageFiles, 'tasks');
     final normalizedName = name.trim().toLowerCase();
     final normalizedContactName = contactName.trim().toLowerCase();
@@ -439,12 +448,26 @@ class TaskActions {
     String? contactPhone,
     String? address,
     List<XFile> imageFiles = const [],
+    List<String>? retainedImages,
   }) async {
+    final originalImages = t.editableImageValues;
+    final keptImages = <String>{
+      for (final url in (retainedImages ?? originalImages))
+        if (url.trim().isNotEmpty) url.trim(),
+    }.toList();
+    if (keptImages.length + imageFiles.length > maxTaskImages) {
+      throw const RepositoryException(maxTaskImagesMessage);
+    }
     final uploaded = await _upload(imageFiles, 'tasks');
     final mergedImages = <String>{
-      ...t.attachments.where((u) => u.isNotEmpty),
+      ...keptImages,
       ...uploaded,
     }.toList();
+    if (mergedImages.length > maxTaskImages) {
+      throw const RepositoryException(maxTaskImagesMessage);
+    }
+    final existingChanged =
+        retainedImages != null && keptImages.length != originalImages.length;
     await _post('user/updateTask', {
       'task_link': t.taskId,
       if (name != null) 'name': name,
@@ -458,8 +481,7 @@ class TaskActions {
       if (contactName != null) 'contact_name': contactName,
       if (contactPhone != null) 'contact_phone': contactPhone,
       if (address != null) 'address': address,
-      // When adding screenshots, merge with existing attachments so originals are preserved.
-      if (uploaded.isNotEmpty) 'images': mergedImages,
+      if (uploaded.isNotEmpty || existingChanged) 'images': mergedImages,
     });
   }
 

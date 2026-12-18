@@ -171,7 +171,9 @@ class EvergreenRepository {
   }) async {
     await validateUploadImageSize(file);
     final Uint8List? bytes =
-        (kIsWeb || fromBytes) ? await file.readAsBytes() : null;
+        (kIsWeb || fromBytes || file.path.isEmpty)
+            ? await file.readAsBytes()
+            : null;
     if (bytes != null && bytes.length > maxUploadImageBytes) {
       throw const RepositoryException(imageSizeLimitMessage);
     }
@@ -246,9 +248,18 @@ class RepositoryException implements Exception {
 const int maxUploadImageBytes = 5 * 1024 * 1024;
 const String imageSizeLimitMessage = 'Image size must be 5 MB or less.';
 
+/// Maximum number of attachments allowed on a task.
+const int maxTaskImages = 3;
+const String maxTaskImagesMessage = 'Maximum 3 images allowed';
+
 /// Ensures [file] does not exceed [maxUploadImageBytes].
 Future<void> validateUploadImageSize(XFile file) async {
-  final size = await file.length();
+  var size = await file.length();
+  if (size <= 0) {
+    try {
+      size = (await file.readAsBytes()).length;
+    } catch (_) {}
+  }
   if (size > maxUploadImageBytes) {
     throw const RepositoryException(imageSizeLimitMessage);
   }

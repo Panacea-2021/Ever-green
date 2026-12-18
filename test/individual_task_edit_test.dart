@@ -73,6 +73,7 @@ class _RecordingTaskActions extends TaskActions {
     String? contactPhone,
     String? address,
     List imageFiles = const [],
+    List<String>? retainedImages,
   }) async {
     updatedTask = t;
     updatedName = name;

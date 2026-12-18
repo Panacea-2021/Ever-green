@@ -87,8 +87,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   final _subjectController = TextEditingController();
   final _descriptionController = TextEditingController();
 
+  /// Existing server images retained when editing a raised task.
+  final List<String> _existingImages = [];
+
   /// Locally picked images (uploaded on save).
   final List<XFile> _selectedImages = [];
+
+  int get _totalImagesCount => _existingImages.length + _selectedImages.length;
 
   bool _prefilledEdit = false;
   bool _preselectedEquipment = false;
@@ -168,6 +173,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     }
     _subjectController.text = t.source?.name ?? t.title;
     _descriptionController.text = t.description;
+    _existingImages
+      ..clear()
+      ..addAll(t.editableImageValues);
+  }
+
+  void _openExistingImagePreview(int index) {
+    if (index < 0 || index >= _existingImages.length) return;
+    showUploadedImagePreviewDialog(
+      context,
+      networkUrl: mediaUrl(_existingImages[index]),
+      title: 'Uploaded Image ${index + 1}',
+      onRemove: () => _removeExistingImage(index),
+    );
   }
 
   void _openTaskImagePreview(int index) {
@@ -175,12 +193,27 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     showUploadedImagePreviewDialog(
       context,
       file: _selectedImages[index],
-      title: 'Uploaded Image ${index + 1}',
+      title: 'Uploaded Image ${_existingImages.length + index + 1}',
       onRemove: () => _removeImage(index),
     );
   }
 
+  void _showMaxImagesMessage() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(maxTaskImagesMessage),
+          backgroundColor: Color(0xFF106220),
+        ),
+      );
+  }
+
   void _showImagePickerDialog() {
+    if (_totalImagesCount >= maxTaskImages) {
+      _showMaxImagesMessage();
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     if (kIsWeb) {
       showImageUploadDialog(
@@ -287,13 +320,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Future<void> _addImage(ImageSource source) async {
-    if (_selectedImages.length >= 3) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Maximum 3 images allowed'),
-          backgroundColor: Color(0xFF106220),
-        ),
-      );
+    if (_totalImagesCount >= maxTaskImages) {
+      _showMaxImagesMessage();
       return;
     }
     try {
@@ -303,18 +331,31 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           : await pickImageFrom(source, context: context);
       if (image != null) {
         await validateUploadImageSize(image);
-        if (mounted) setState(() => _selectedImages.add(image));
+        if (!mounted) return;
+        if (_totalImagesCount >= maxTaskImages) {
+          _showMaxImagesMessage();
+          return;
+        }
+        setState(() => _selectedImages.add(image));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('$e'),
+              backgroundColor: Colors.red,
+            ),
+          );
       }
     }
+  }
+
+  void _removeExistingImage(int index) {
+    setState(() {
+      _existingImages.removeAt(index);
+    });
   }
 
   void _removeImage(int index) {
@@ -337,6 +378,15 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       _pendingEditCallType = null;
       _subjectController.clear();
       _descriptionController.clear();
+      _existingImages.clear();
+      if (_isEdit) {
+        final editing = _editingTask(
+          ref.read(taskItemsProvider).valueOrNull ?? const [],
+        );
+        if (editing != null) {
+          _existingImages.addAll(editing.editableImageValues);
+        }
+      }
       _selectedImages.clear();
     });
   }
@@ -507,6 +557,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           equipmentId: _equipmentId,
           location: location,
           imageFiles: List.of(_selectedImages),
+          retainedImages: List.of(_existingImages),
         ),
         success: l10n?.taskUpdatedSuccessfully ?? 'Task updated successfully',
       );
@@ -1920,8 +1971,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Widget _buildImageUploadSection() {
-    final showWebInlinePreviews = kIsWeb && _selectedImages.isNotEmpty;
-    final showMobileInlinePreviews = !kIsWeb && _selectedImages.isNotEmpty;
+    final hasImages = _totalImagesCount > 0;
+    final showInlinePreviews = hasImages;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1930,11 +1981,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           onTap: _showImagePickerDialog,
           child: Container(
             width: double.infinity,
-            height: (kIsWeb || showMobileInlinePreviews) ? null : 169,
-            constraints: (kIsWeb || showMobileInlinePreviews)
+            height: (kIsWeb || showInlinePreviews) ? null : 169,
+            constraints: (kIsWeb || showInlinePreviews)
                 ? const BoxConstraints(minHeight: 169)
                 : null,
-            padding: (kIsWeb || showMobileInlinePreviews)
+            padding: (kIsWeb || showInlinePreviews)
                 ? const EdgeInsets.symmetric(horizontal: 14, vertical: 14)
                 : null,
             decoration: BoxDecoration(
@@ -1953,36 +2004,55 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                       ),
                     ],
             ),
-            child: showWebInlinePreviews
+            child: showInlinePreviews
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Wrap(
-                        spacing: 14,
-                        runSpacing: 14,
+                        spacing: kIsWeb ? 14 : 12,
+                        runSpacing: kIsWeb ? 14 : 12,
                         alignment: WrapAlignment.center,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          for (int index = 0;
+                              index < _existingImages.length;
+                              index++)
+                            RemovableImageThumb(
+                              networkUrl: mediaUrl(_existingImages[index]),
+                              size: 84,
+                              borderColor: kIsWeb
+                                  ? const Color(0xFFB9D5BF)
+                                  : const Color(0xFFD0D5EE),
+                              removeButtonKey: ValueKey(
+                                'task-existing-image-remove-cross-$index',
+                              ),
+                              onTap: () => _openExistingImagePreview(index),
+                              onRemove: () => _removeExistingImage(index),
+                            ),
                           for (int index = 0;
                               index < _selectedImages.length;
                               index++)
                             RemovableImageThumb(
                               file: _selectedImages[index],
                               size: 84,
-                              borderColor: const Color(0xFFB9D5BF),
+                              borderColor: kIsWeb
+                                  ? const Color(0xFFB9D5BF)
+                                  : const Color(0xFFD0D5EE),
                               removeButtonKey: ValueKey(
                                 'task-image-remove-cross-$index',
                               ),
                               onTap: () => _openTaskImagePreview(index),
                               onRemove: () => _removeImage(index),
                             ),
-                          if (_selectedImages.length < 3)
+                          if (_totalImagesCount < maxTaskImages)
                             Container(
-                              width: 96,
-                              height: 96,
+                              width: kIsWeb ? 96 : 92,
+                              height: kIsWeb ? 96 : 92,
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.7),
+                                color: Colors.white.withValues(
+                                  alpha: kIsWeb ? 0.7 : 0.78,
+                                ),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color: const Color(0xFF9AC2A3),
@@ -1999,13 +2069,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                     size: 24,
                                   ),
                                   const SizedBox(height: 6),
-                                  const Text(
+                                  Text(
                                     'Add image',
                                     style: TextStyle(
                                       fontFamily: 'Montserrat',
-                                      fontSize: 11.5,
+                                      fontSize: kIsWeb ? 11.5 : 11,
                                       fontWeight: FontWeight.w600,
-                                      color: Color(0xFF106220),
+                                      color: const Color(0xFF106220),
                                     ),
                                   ),
                                 ],
@@ -2015,89 +2085,18 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        '${_selectedImages.length}/3 images • Jpg,Png upto 5MB',
+                        '$_totalImagesCount/$maxTaskImages images • Jpg,Png upto 5MB',
                         style: TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 12,
-                          fontWeight: FontWeight.w400,
+                          fontWeight:
+                              kIsWeb ? FontWeight.w400 : FontWeight.w500,
                           color: Colors.black.withValues(alpha: 0.55),
                         ),
                       ),
                     ],
                   )
-                : showMobileInlinePreviews
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            alignment: WrapAlignment.center,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              for (int index = 0;
-                                  index < _selectedImages.length;
-                                  index++)
-                                RemovableImageThumb(
-                                  file: _selectedImages[index],
-                                  size: 84,
-                                  borderColor: const Color(0xFFD0D5EE),
-                                  removeButtonKey: ValueKey(
-                                    'task-image-remove-cross-$index',
-                                  ),
-                                  onTap: () => _openTaskImagePreview(index),
-                                  onRemove: () => _removeImage(index),
-                                ),
-                              if (_selectedImages.length < 3)
-                                Container(
-                                  width: 92,
-                                  height: 92,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.78),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: const Color(0xFF9AC2A3),
-                                      width: 1.2,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.add_photo_alternate_outlined,
-                                        color: const Color(0xFF106220)
-                                            .withValues(alpha: 0.85),
-                                        size: 24,
-                                      ),
-                                      const SizedBox(height: 6),
-                                      const Text(
-                                        'Add image',
-                                        style: TextStyle(
-                                          fontFamily: 'Montserrat',
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF106220),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            '${_selectedImages.length}/3 images • Jpg,Png upto 5MB',
-                            style: TextStyle(
-                              fontFamily: 'Montserrat',
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.black.withValues(alpha: 0.55),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Column(
+                : Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Container(

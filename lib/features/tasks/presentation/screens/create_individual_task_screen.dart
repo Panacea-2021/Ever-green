@@ -81,6 +81,9 @@ class _CreateIndividualTaskScreenState
     _descriptionController.text = t.description;
     _issueTypeId = t.source?.issueTypeId;
     _priority = t.priority;
+    _existingImages
+      ..clear()
+      ..addAll(t.editableImageValues);
     _didPrefillEditTask = true;
   }
 
@@ -118,8 +121,13 @@ class _CreateIndividualTaskScreenState
   final LayerLink _issueTypeLink = LayerLink();
   final LayerLink _priorityLink = LayerLink();
 
+  /// Existing server images retained when editing a raised task.
+  final List<String> _existingImages = [];
+
   /// Locally picked images (uploaded on save).
   final List<XFile> _selectedImages = [];
+
+  int get _totalImagesCount => _existingImages.length + _selectedImages.length;
 
   @override
   void dispose() {
@@ -152,6 +160,7 @@ class _CreateIndividualTaskScreenState
       _addressController.clear();
       _issueTypeId = null;
       _priority = null;
+      _existingImages.clear();
       _selectedImages.clear();
     });
   }
@@ -191,6 +200,7 @@ class _CreateIndividualTaskScreenState
               contactPhone: normalizeContactPhone(phone),
               address: address,
               imageFiles: List.of(_selectedImages),
+              retainedImages: List.of(_existingImages),
             ),
         success: 'Task updated successfully',
       );
@@ -234,14 +244,20 @@ class _CreateIndividualTaskScreenState
     }
   }
 
-  Future<void> _addImage(ImageSource source) async {
-    if (_selectedImages.length >= 3) {
-      ScaffoldMessenger.of(context).showSnackBar(
+  void _showMaxImagesMessage() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
         const SnackBar(
-          content: Text('Maximum 3 images allowed'),
+          content: Text(maxTaskImagesMessage),
           backgroundColor: _green,
         ),
       );
+  }
+
+  Future<void> _addImage(ImageSource source) async {
+    if (_totalImagesCount >= maxTaskImages) {
+      _showMaxImagesMessage();
       return;
     }
     try {
@@ -251,16 +267,23 @@ class _CreateIndividualTaskScreenState
           : await pickImageFrom(source, context: context);
       if (image != null) {
         await validateUploadImageSize(image);
-        if (mounted) setState(() => _selectedImages.add(image));
+        if (!mounted) return;
+        if (_totalImagesCount >= maxTaskImages) {
+          _showMaxImagesMessage();
+          return;
+        }
+        setState(() => _selectedImages.add(image));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('$e'),
+              backgroundColor: Colors.red,
+            ),
+          );
       }
     }
   }
@@ -1115,17 +1138,31 @@ class _CreateIndividualTaskScreenState
     );
   }
 
+  void _openExistingImagePreview(int index) {
+    if (index < 0 || index >= _existingImages.length) return;
+    showUploadedImagePreviewDialog(
+      context,
+      networkUrl: mediaUrl(_existingImages[index]),
+      title: 'Uploaded Image ${index + 1}',
+      onRemove: () => setState(() => _existingImages.removeAt(index)),
+    );
+  }
+
   void _openImagePreview(int index) {
     if (index < 0 || index >= _selectedImages.length) return;
     showUploadedImagePreviewDialog(
       context,
       file: _selectedImages[index],
-      title: 'Uploaded Image ${index + 1}',
+      title: 'Uploaded Image ${_existingImages.length + index + 1}',
       onRemove: () => setState(() => _selectedImages.removeAt(index)),
     );
   }
 
   void _showImagePickerDialog() {
+    if (_totalImagesCount >= maxTaskImages) {
+      _showMaxImagesMessage();
+      return;
+    }
     if (kIsWeb) {
       showImageUploadDialog(
         context,
@@ -1214,7 +1251,7 @@ class _CreateIndividualTaskScreenState
   }
 
   Widget _buildImageUploadSection() {
-    final showMobileInlinePreviews = !kIsWeb && _selectedImages.isNotEmpty;
+    final showMobileInlinePreviews = !kIsWeb && _totalImagesCount > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1254,6 +1291,21 @@ class _CreateIndividualTaskScreenState
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           for (int index = 0;
+                              index < _existingImages.length;
+                              index++)
+                            RemovableImageThumb(
+                              networkUrl: mediaUrl(_existingImages[index]),
+                              size: 84,
+                              borderColor: const Color(0xFFD0D5EE),
+                              removeButtonKey: ValueKey(
+                                'individual-existing-image-remove-cross-$index',
+                              ),
+                              onTap: () => _openExistingImagePreview(index),
+                              onRemove: () => setState(
+                                () => _existingImages.removeAt(index),
+                              ),
+                            ),
+                          for (int index = 0;
                               index < _selectedImages.length;
                               index++)
                             RemovableImageThumb(
@@ -1268,7 +1320,7 @@ class _CreateIndividualTaskScreenState
                                 () => _selectedImages.removeAt(index),
                               ),
                             ),
-                          if (_selectedImages.length < 3)
+                          if (_totalImagesCount < maxTaskImages)
                             Container(
                               width: 92,
                               height: 92,
@@ -1306,7 +1358,7 @@ class _CreateIndividualTaskScreenState
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        '${_selectedImages.length}/3 images • Jpg,Png upto 5MB',
+                        '$_totalImagesCount/$maxTaskImages images • Jpg,Png upto 5MB',
                         style: TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 12,
@@ -1344,7 +1396,9 @@ class _CreateIndividualTaskScreenState
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Jpg,Png upto 5MB (Max 3 images)',
+                        _totalImagesCount > 0
+                            ? '$_totalImagesCount/$maxTaskImages images • Jpg,Png upto 5MB'
+                            : 'Jpg,Png upto 5MB (Max 3 images)',
                         style: TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 12,
@@ -1356,28 +1410,45 @@ class _CreateIndividualTaskScreenState
                   ),
           ),
         ),
-        if (kIsWeb && _selectedImages.isNotEmpty) ...[
+        if (kIsWeb && _totalImagesCount > 0) ...[
           const SizedBox(height: 16),
           SizedBox(
             height: 112,
-            child: ListView.builder(
+            child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.only(top: 8),
-              itemCount: _selectedImages.length,
-              itemBuilder: (context, index) => Container(
-                margin: const EdgeInsets.only(right: 14),
-                child: RemovableImageThumb(
-                  file: _selectedImages[index],
-                  size: 88,
-                  borderColor: Colors.black.withValues(alpha: 0.45),
-                  removeButtonKey: ValueKey(
-                    'individual-image-remove-cross-$index',
+              children: [
+                for (int index = 0; index < _existingImages.length; index++)
+                  Container(
+                    margin: const EdgeInsets.only(right: 14),
+                    child: RemovableImageThumb(
+                      networkUrl: mediaUrl(_existingImages[index]),
+                      size: 88,
+                      borderColor: Colors.black.withValues(alpha: 0.45),
+                      removeButtonKey: ValueKey(
+                        'individual-existing-image-remove-cross-$index',
+                      ),
+                      onTap: () => _openExistingImagePreview(index),
+                      onRemove: () =>
+                          setState(() => _existingImages.removeAt(index)),
+                    ),
                   ),
-                  onTap: () => _openImagePreview(index),
-                  onRemove: () =>
-                      setState(() => _selectedImages.removeAt(index)),
-                ),
-              ),
+                for (int index = 0; index < _selectedImages.length; index++)
+                  Container(
+                    margin: const EdgeInsets.only(right: 14),
+                    child: RemovableImageThumb(
+                      file: _selectedImages[index],
+                      size: 88,
+                      borderColor: Colors.black.withValues(alpha: 0.45),
+                      removeButtonKey: ValueKey(
+                        'individual-image-remove-cross-$index',
+                      ),
+                      onTap: () => _openImagePreview(index),
+                      onRemove: () =>
+                          setState(() => _selectedImages.removeAt(index)),
+                    ),
+                  ),
+              ],
             ),
           ),
         ],

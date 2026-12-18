@@ -441,6 +441,26 @@ class TaskItem {
       .where((u) => u.isNotEmpty)
       .toList();
 
+  /// Raw stored attachment strings deduplicated by their resolved [mediaUrl]
+  /// so edit forms can display previews and preserve or remove existing ones.
+  List<String> get editableImageValues {
+    final raw = (source?.images.isNotEmpty ?? false)
+        ? source!.images
+        : attachments;
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in raw) {
+      final trimmed = item.trim();
+      if (trimmed.isEmpty) continue;
+      final normalized = mediaUrl(trimmed);
+      if (normalized.isEmpty) continue;
+      if (seen.add(normalized)) {
+        result.add(trimmed);
+      }
+    }
+    return result;
+  }
+
   bool get hasAttachedImages => attachedImages.isNotEmpty;
 
   /// Normalized, deduplicated technician screenshot URLs (`out_images` and any
