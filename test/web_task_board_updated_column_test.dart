@@ -30,19 +30,64 @@ Widget _board(List<TaskItem> tasks) {
   );
 }
 
+String _expectedTime(DateTime dt) {
+  final l = dt.toLocal();
+  final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
+  final ampm = l.hour < 12 ? 'AM' : 'PM';
+  return '${h.toString().padLeft(2, '0')}:'
+      '${l.minute.toString().padLeft(2, '0')} $ampm';
+}
+
 void main() {
+  test('TaskItem.lastUpdated picks latest timestamp across task edits, assignment, and creation',
+      () {
+    final createdOnly = TaskItem.fromService(
+      backend.ServiceTask.fromJson({
+        'id': 1,
+        'status': 'open',
+        'task': {
+          'id': 1,
+          'ticket_no': 'EG-1',
+          'name': 'New task',
+          'created_at': '2026-12-18T03:45:00Z',
+        },
+      }),
+    );
+    expect(createdOnly.lastUpdated, DateTime.utc(2026, 12, 18, 3, 45).toLocal());
+
+    final taskEditNewerThanAssignment = TaskItem.fromService(
+      backend.ServiceTask.fromJson({
+        'id': 2,
+        'status': 'in_progress',
+        'updated_at': '2026-12-18T04:00:00Z',
+        'task': {
+          'id': 2,
+          'ticket_no': 'EG-2',
+          'name': 'Edited task',
+          'created_at': '2026-12-18T03:00:00Z',
+          'updated_at': '2026-12-18T05:15:00Z',
+        },
+      }),
+    );
+    expect(
+      taskEditNewerThanAssignment.lastUpdated,
+      DateTime.utc(2026, 12, 18, 5, 15).toLocal(),
+    );
+  });
+
   testWidgets(
-      'WebTaskBoardScreen shows Updated column between Created and Actions without overflow at narrow table width',
+      'WebTaskBoardScreen shows Updated latest time between Created and Actions without overflow',
       (tester) async {
     tester.view.physicalSize = const Size(960, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final withSourceUpdate = TaskItem.fromService(
+    final updatedAt = DateTime.utc(2026, 12, 18, 6, 30);
+    final updatedTask = TaskItem.fromService(
       backend.ServiceTask.fromJson({
         'id': 1,
         'status': 'in_progress',
-        'updated_at': '2026-12-18T06:30:00Z',
+        'updated_at': updatedAt.toIso8601String(),
         'task': {
           'id': 1,
           'ticket_no': 'EG-12',
@@ -52,17 +97,18 @@ void main() {
       }),
     );
 
-    final withoutUpdate = TaskItem(
+    final createdAtOnly = DateTime(2026, 12, 11, 9, 15);
+    final newlyCreated = TaskItem(
       id: '2',
       title: 'Valve replacement',
       equipment: 'Valve',
       companyName: 'Acme Foods',
       ticketNo: 'EG-13',
       status: TaskStatus.open,
-      createdAt: DateTime(2026, 12, 11),
+      createdAt: createdAtOnly,
     );
 
-    await tester.pumpWidget(_board([withSourceUpdate, withoutUpdate]));
+    await tester.pumpWidget(_board([updatedTask, newlyCreated]));
     await tester.pumpAndSettle();
 
     final createdHeader = find.text('CREATED');
@@ -79,9 +125,11 @@ void main() {
     expect(updatedDx, greaterThan(createdDx));
     expect(actionsDx, greaterThan(updatedDx));
 
+    // Updated column shows the latest updated time (or creation time when newly created).
+    expect(find.text(_expectedTime(updatedAt)), findsOneWidget);
+    expect(find.text('09:15 AM'), findsOneWidget);
     expect(find.text('10-12-2026'), findsOneWidget);
-    expect(find.text('18-12-2026'), findsOneWidget);
-    expect(find.text('-'), findsWidgets);
+    expect(find.text('11-12-2026'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

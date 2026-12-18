@@ -659,8 +659,29 @@ class TaskItem {
     return slaDeadline.difference(now ?? DateTime.now()).inHours;
   }
 
-  /// Last update timestamp from [updatedAt] or underlying [source].
-  DateTime? get lastUpdated => updatedAt ?? source?.updatedAt;
+  /// Latest update timestamp across creation, task edits, assignments, holds,
+  /// work start, resolution, and closing.
+  DateTime? get lastUpdated {
+    final candidates = <DateTime>[
+      if (updatedAt != null) updatedAt!,
+      if (source?.updatedAt != null) source!.updatedAt!,
+      if (source?.taskUpdatedAt != null) source!.taskUpdatedAt!,
+      if (source?.createdAt != null) source!.createdAt!,
+      if (createdAt.millisecondsSinceEpoch > 0) createdAt,
+      if (assignedAt != null) assignedAt!,
+      if (acceptedAt != null) acceptedAt!,
+      if (startedAt != null) startedAt!,
+      if (resolvedAt != null) resolvedAt!,
+      if (closedAt != null) closedAt!,
+      for (final h in source?.holdReasons ?? const []) ...[
+        if (h.createdAt != null) h.createdAt!,
+        if (h.updatedAt != null) h.updatedAt!,
+      ],
+    ];
+    if (candidates.isEmpty) return null;
+    candidates.sort((a, b) => a.compareTo(b));
+    return candidates.last;
+  }
 
   /// Resolution time in hours for closed tasks.
   int? get resolutionHours => closedAt?.difference(createdAt).inHours;
