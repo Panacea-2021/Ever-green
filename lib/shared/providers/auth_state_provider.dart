@@ -12,7 +12,12 @@ import '../../features/admin/data/admin_provider.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/auth/data/repositories/auth_repository_impl.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
+import '../../features/enquiries/data/enquiries_repository.dart';
 import '../../features/notifications/data/notifications_provider.dart';
+import '../../features/pm/data/pm_provider.dart';
+import '../../features/profile/data/auth_profile_provider.dart';
+import '../../features/profile/data/my_companies_provider.dart';
+import '../../features/users/data/user_provider.dart' show usersListProvider;
 import '../../shared/widgets/notification_popup_host.dart';
 
 /// Tracks whether the app has finished checking persisted session on startup.
@@ -163,17 +168,23 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
     _ref.invalidate(deletedTasksProvider);
     _ref.invalidate(equipmentsProvider);
     _ref.invalidate(techniciansProvider);
+    _ref.invalidate(usersListProvider);
+    _ref.invalidate(dashboardUsersProvider);
     _ref.invalidate(taskCountsProvider);
+    _ref.invalidate(pmProvider);
+    _ref.invalidate(myCompaniesProvider);
+    _ref.invalidate(authProfileProvider);
+    _ref.invalidate(enquiriesListProvider);
     _ref.invalidate(notificationsControllerProvider);
     _ref.invalidate(unreadNotificationsCountProvider);
     _ref.invalidate(myPermissionsProvider); // Clear permission cache
   }
 
   void setAuthenticated(User user) {
-    // Only drop session-scoped caches when the signed-in user (or active
-    // status) actually changes, so a background refresh of the same user does
-    // not trigger a redundant refetch of dashboard/task data.
-    if (state.user?.id != user.id || state.user?.isActive != user.isActive) {
+    // Only drop session-scoped caches when replacing an existing user session
+    // (or when active status changes), avoiding cold-start invalidations.
+    if (state.user != null &&
+        (state.user?.id != user.id || state.user?.isActive != user.isActive)) {
       _clearSessionScopedCaches();
     }
     state = AuthState(

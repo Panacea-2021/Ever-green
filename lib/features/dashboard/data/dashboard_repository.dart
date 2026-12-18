@@ -7,6 +7,7 @@ import '../../auth/domain/models/user_model.dart';
 import '../../notifications/data/notifications_provider.dart';
 import '../../tasks/data/task_provider.dart';
 import '../../tasks/domain/models/task_item.dart' as ti;
+import '../../users/data/user_provider.dart';
 import '../domain/models/dashboard_data.dart';
 
 /// Task counts by status from `getAllTasksCount` (scoped to the caller like
@@ -278,6 +279,8 @@ final dashboardUsersProvider =
     switch (role) {
       case UserRole.superAdmin:
       case UserRole.manager:
+        // Reuse usersListProvider so Dashboard and Users/Tasks share one fetch.
+        return await ref.watch(usersListProvider.future);
       case UserRole.clientAdmin:
         return await repo.getUsers();
       case UserRole.seniorTechnician:
@@ -296,6 +299,7 @@ final dashboardUsersProvider =
 /// as recent activity.
 final dashboardDataProvider =
     FutureProvider.autoDispose<DashboardData>((ref) async {
+  cacheFor(ref, listCacheDuration);
   final counts = await ref.watch(taskCountsProvider.future);
   var recent = const <DashboardActivity>[];
   try {

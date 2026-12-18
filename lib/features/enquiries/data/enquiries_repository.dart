@@ -197,3 +197,29 @@ class EnquiriesRepository {
 final enquiriesRepositoryProvider = Provider<EnquiriesRepository>((ref) {
   return EnquiriesRepository(ref.watch(evergreenRepositoryProvider).api);
 });
+
+/// Cached merged enquiries feed (guest repair bookings + free estimates),
+/// keeping the Enquiries module instant when revisiting between tabs.
+final enquiriesListProvider =
+    FutureProvider.autoDispose<List<Enquiry>>((ref) async {
+  cacheFor(ref, listCacheDuration);
+  final repo = ref.watch(enquiriesRepositoryProvider);
+  final results = await Future.wait([
+    repo.fetchGuestRepairBookings(page: 1),
+    repo.fetchFreeEstimates(),
+  ]);
+  final seen = <String>{};
+  final all = <Enquiry>[];
+  for (final e in [...results[0], ...results[1]]) {
+    if (seen.add(e.tokenId)) all.add(e);
+  }
+  all.sort((a, b) {
+    final da = a.submissionDate;
+    final db = b.submissionDate;
+    if (da == null && db == null) return 0;
+    if (da == null) return 1;
+    if (db == null) return -1;
+    return db.compareTo(da);
+  });
+  return all;
+});

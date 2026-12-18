@@ -498,12 +498,12 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       ),
       child: WebTable(
         columns: const [
-          WebColumn('Task', flex: 4),
+          WebColumn('Task', flex: 6),
           WebColumn('Company / Contact', flex: 4),
           WebColumn('Status', flex: 4),
-          WebColumn('Created', flex: 3),
-          WebColumn('Updated', flex: 3),
-          WebColumn('Actions', flex: 7),
+          WebColumn('Created', width: 108),
+          WebColumn('Updated', width: 102),
+          WebColumn('Actions', width: 212),
         ],
         onRowTap: (i) => context.push('${Routes.taskDetails}/${tasks[i].id}'),
         rows: [
@@ -1066,6 +1066,14 @@ class _CreatedCell extends StatelessWidget {
   }
 }
 
+String _formatBoardTime(DateTime d) {
+  final l = d.toLocal();
+  final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
+  final ampm = l.hour < 12 ? 'AM' : 'PM';
+  return '${h.toString().padLeft(2, '0')}:'
+      '${l.minute.toString().padLeft(2, '0')} $ampm';
+}
+
 class _UpdatedCell extends StatelessWidget {
   const _UpdatedCell({required this.task});
   final TaskItem task;
@@ -1073,7 +1081,11 @@ class _UpdatedCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final updated = task.lastUpdated;
-    return WebCellText(updated == null ? '' : _formatBoardDate(updated));
+    if (updated == null) return const WebCellText('');
+    return WebCellText(
+      _formatBoardTime(updated),
+      subtitle: _formatBoardDate(updated),
+    );
   }
 }
 

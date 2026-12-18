@@ -123,7 +123,7 @@ class _CompanyEquipmentsScreenState
       error: (e, _) => _message(
         'Could not load equipment',
         '$e',
-        onRetry: () => ref.invalidate(equipmentsProvider(companyId)),
+        onRetry: () => ref.invalidate(equipmentsProvider),
       ),
       data: (items) {
         final filtered =
@@ -149,7 +149,10 @@ class _CompanyEquipmentsScreenState
         }
         return RefreshIndicator(
           color: _addGreen,
-          onRefresh: () => ref.refresh(equipmentsProvider(companyId).future),
+          onRefresh: () async {
+            ref.invalidate(equipmentsProvider(null));
+            await ref.refresh(equipmentsProvider(companyId).future);
+          },
           child: filtered.isEmpty
               ? ListView(
                   physics: const AlwaysScrollableScrollPhysics(),

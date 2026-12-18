@@ -12,6 +12,7 @@ import '../../l10n/app_localizations.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
+import '../../features/users/data/user_provider.dart';
 import '../providers/auth_state_provider.dart';
 
 /// Number of companies visible to the signed-in user (drawer badge).
@@ -22,13 +23,14 @@ final drawerCompaniesCountProvider = Provider.autoDispose<int?>((ref) {
 /// Number of users the signed-in user manages (drawer badge). Admins read the
 /// global `getUserStats` total; a Client Admin counts their companies' users.
 final drawerUsersCountProvider = FutureProvider.autoDispose<int?>((ref) async {
+  cacheFor(ref, listCacheDuration);
   final role = ref.watch(currentUserRoleProvider);
   try {
     if (role == UserRole.superAdmin || role == UserRole.manager) {
       return (await ref.watch(userStatsProvider.future)).total;
     }
     if (role == UserRole.clientAdmin) {
-      return (await ref.watch(evergreenRepositoryProvider).getUsers(accessLevel: 'client')).length;
+      return (await ref.watch(usersListProvider.future)).length;
     }
   } catch (_) {
     // Badge is informational; hide it when the count can't be loaded.

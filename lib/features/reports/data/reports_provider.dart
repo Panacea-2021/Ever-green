@@ -449,15 +449,17 @@ class _PrioritySlaBucket {
 final slaComplianceReportProvider =
     FutureProvider<SlaComplianceReport>((ref) async {
   final range = ref.watch(reportDateRangeProvider);
-  final report = await ref.watch(reportsApiProvider).getSlaCompliance(
-        from: range.from,
-        to: range.to,
-      );
-  var tasks = const <ServiceTask>[];
-  try {
-    tasks = await ref.watch(tasksProvider.future);
-  } catch (_) {
-    // Keep backend metrics if task list fails to load.
-  }
+  final tasksFuture = ref
+      .watch(tasksProvider.future)
+      .catchError((Object _) => const <ServiceTask>[]);
+  final results = await Future.wait<dynamic>([
+    ref.watch(reportsApiProvider).getSlaCompliance(
+          from: range.from,
+          to: range.to,
+        ),
+    tasksFuture,
+  ]);
+  final report = results[0] as SlaComplianceReport;
+  final tasks = results[1] as List<ServiceTask>;
   return enrichSlaComplianceFromTasks(report, tasks, range);
 });

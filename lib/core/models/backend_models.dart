@@ -874,6 +874,7 @@ class ServiceTask {
   final String? deleteReason;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final DateTime? taskUpdatedAt;
   final Map<String, dynamic> raw;
 
   const ServiceTask({
@@ -928,6 +929,7 @@ class ServiceTask {
     this.deleteReason,
     this.createdAt,
     this.updatedAt,
+    this.taskUpdatedAt,
     this.raw = const {},
   });
 
@@ -1049,6 +1051,9 @@ class ServiceTask {
             json['createdAt'],
       ),
       updatedAt: _date(json['updated_at'] ?? task['updated_at']),
+      taskUpdatedAt: _date(
+        task['updated_at'] ?? task['updatedAt'] ?? json['updatedAt'],
+      ),
       raw: json,
     );
   }

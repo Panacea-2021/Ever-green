@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/permissions.dart';
 import '../../../core/data/evergreen_repository.dart'
-    show FailureException, unwrap;
+    show FailureException, cacheFor, listCacheDuration, unwrap;
 import '../../../core/models/backend_models.dart' show dataList;
 import '../../../core/network/api_client.dart';
 import '../../../shared/providers/auth_state_provider.dart';
@@ -293,6 +293,7 @@ class AnnouncementController extends AsyncNotifier<AnnouncementState> {
 /// Backend-provided unread announcement count (refreshed on demand).
 final announcementUnreadCountProvider =
     FutureProvider.autoDispose<int>((ref) async {
+  cacheFor(ref, listCacheDuration);
   final user = ref.watch(currentUserProvider);
   if (user == null || !user.isActive) return 0;
   try {
