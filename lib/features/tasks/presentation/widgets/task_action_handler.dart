@@ -7,7 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:printing/printing.dart';
 
 import '../../../../core/data/evergreen_repository.dart'
-    show validateUploadImageSize;
+    show RepositoryException, validateUploadImageSize;
 import '../../../../core/models/backend_models.dart' show HoldType;
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
@@ -498,8 +498,13 @@ class TaskActionHandler {
         await validateUploadImageSize(picked);
       }
       return picked;
+    } on RepositoryException catch (e) {
+      if (context.mounted) _snack(e.message, isError: true);
+      return null;
     } catch (e) {
-      if (context.mounted) _snack('Could not capture or pick image: $e');
+      if (context.mounted) {
+        _snack('Could not capture or pick image: $e', isError: true);
+      }
       return null;
     }
   }
@@ -1360,9 +1365,9 @@ class TaskActionHandler {
         TaskPriority.low => const Color(0xFF6B6B6B),
       };
 
-  void _snack(String msg) {
+  void _snack(String msg, {bool isError = false}) {
     if (context.mounted) {
-      showSuccessToast(context, msg, centered: true);
+      showSuccessToast(context, msg, isError: isError, centered: true);
     }
   }
 }

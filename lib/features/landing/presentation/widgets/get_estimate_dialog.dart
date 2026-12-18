@@ -3,24 +3,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/data/evergreen_repository.dart';
 import '../../../free_estimates/data/free_estimates_repository.dart';
 import '../landing_theme.dart';
 import 'searchable_option_picker.dart';
 
-Future<void> showGetEstimateDialog(BuildContext context) {
+Future<void> showGetEstimateDialog(
+  BuildContext context, {
+  Future<List<PlatformFile>?> Function()? pickPhotosOverride,
+}) {
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
     barrierLabel: 'Get Estimate',
     transitionDuration: const Duration(milliseconds: 120),
-    pageBuilder: (_, __, ___) => const _GetEstimateDialog(),
+    pageBuilder: (_, __, ___) =>
+        _GetEstimateDialog(pickPhotosOverride: pickPhotosOverride),
     transitionBuilder: (_, animation, __, child) =>
         FadeTransition(opacity: animation, child: child),
   );
 }
 
 class _GetEstimateDialog extends ConsumerStatefulWidget {
-  const _GetEstimateDialog();
+  const _GetEstimateDialog({this.pickPhotosOverride});
+
+  final Future<List<PlatformFile>?> Function()? pickPhotosOverride;
 
   @override
   ConsumerState<_GetEstimateDialog> createState() => _GetEstimateDialogState();
@@ -102,16 +109,35 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
 
   Future<void> _pickPhotos() async {
     try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.image,
-        allowMultiple: true,
-        withData: true,
-      );
-      if (!mounted || result == null) return;
-      final files = result.files.take(5).toList();
+      final List<PlatformFile>? pickedFiles;
+      final override = widget.pickPhotosOverride;
+      if (override != null) {
+        pickedFiles = await override();
+      } else {
+        final result = await FilePicker.pickFiles(
+          type: FileType.image,
+          allowMultiple: true,
+          withData: true,
+        );
+        pickedFiles = result?.files;
+      }
+      if (!mounted || pickedFiles == null) return;
+      final validFiles = <PlatformFile>[];
+      var rejectedOversize = false;
+      for (final file in pickedFiles) {
+        try {
+          await validateUploadPlatformFileSize(file);
+          validFiles.add(file);
+        } on RepositoryException {
+          rejectedOversize = true;
+        }
+      }
+      if (!mounted) return;
       setState(() {
-        _photos = files;
-        _photoError = null;
+        if (validFiles.isNotEmpty || !rejectedOversize) {
+          _photos = validFiles.take(5).toList();
+        }
+        _photoError = rejectedOversize ? imageSizeLimitMessage : null;
       });
     } on PlatformException {
       if (!mounted) return;

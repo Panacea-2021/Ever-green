@@ -32,11 +32,15 @@ class AddEquipmentScreen extends ConsumerStatefulWidget {
   /// saving.
   final Map<String, dynamic>? editEquipment;
 
+  /// Optional test hook overriding camera/gallery selection.
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
+
   const AddEquipmentScreen({
     super.key,
     required this.companyId,
     this.companyName,
     this.editEquipment,
+    @visibleForTesting this.imagePickerOverride,
   });
 
   bool get isEdit => editEquipment != null;
@@ -1854,13 +1858,16 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   Future<void> _pickImage(ImageSource source) async {
     final XFile? file;
     try {
-      file = (kIsWeb && source == ImageSource.camera)
-          ? await captureWebPhoto(context)
-          : await ImagePicker().pickImage(
-              source: source,
-              maxWidth: 1600,
-              imageQuality: 80,
-            );
+      final picker = widget.imagePickerOverride;
+      file = picker != null
+          ? await picker(source)
+          : (kIsWeb && source == ImageSource.camera)
+              ? await captureWebPhoto(context)
+              : await ImagePicker().pickImage(
+                  source: source,
+                  maxWidth: 1600,
+                  imageQuality: 80,
+                );
     } catch (e) {
       _snack('Could not open ${source.name}: $e', error: true);
       return;

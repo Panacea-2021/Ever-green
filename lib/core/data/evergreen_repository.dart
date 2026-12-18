@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fpdart/fpdart.dart';
@@ -258,6 +260,23 @@ Future<void> validateUploadImageSize(XFile file) async {
   if (size <= 0) {
     try {
       size = (await file.readAsBytes()).length;
+    } catch (_) {}
+  }
+  if (size > maxUploadImageBytes) {
+    throw const RepositoryException(imageSizeLimitMessage);
+  }
+}
+
+/// Ensures a picked [PlatformFile] image does not exceed [maxUploadImageBytes].
+Future<void> validateUploadPlatformFileSize(PlatformFile file) async {
+  var size = math.max(file.bytes?.length ?? 0, file.size);
+  if (size <= 0 && file.path != null && file.path!.isNotEmpty) {
+    try {
+      final xfile = XFile(file.path!);
+      size = await xfile.length();
+      if (size <= 0) {
+        size = (await xfile.readAsBytes()).length;
+      }
     } catch (_) {}
   }
   if (size > maxUploadImageBytes) {

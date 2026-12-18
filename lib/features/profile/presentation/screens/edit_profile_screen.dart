@@ -16,7 +16,10 @@ import '../../../auth/domain/models/user_model.dart';
 import '../../../users/data/users_repository.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
-  const EditProfileScreen({super.key});
+  const EditProfileScreen({super.key, this.imagePickerOverride});
+
+  /// Optional test hook overriding camera/gallery selection.
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
 
   @override
   ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -142,20 +145,33 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         : ImageSource.gallery;
     final XFile? file;
     try {
+      final picker = widget.imagePickerOverride;
       // Browsers can't open a camera through ImagePicker (it only shows a file
       // chooser), so on web use a live webcam capture dialog instead.
-      file = (kIsWeb && source == ImageSource.camera)
-          ? await captureWebPhoto(context)
-          : await ImagePicker().pickImage(
-              source: source,
-              maxWidth: 800,
-              imageQuality: 80,
-            );
+      file = picker != null
+          ? await picker(source)
+          : (kIsWeb && source == ImageSource.camera)
+              ? await captureWebPhoto(context)
+              : await ImagePicker().pickImage(
+                  source: source,
+                  maxWidth: 800,
+                  imageQuality: 80,
+                );
     } catch (e) {
       if (mounted) _snack('Could not open ${source.name}: $e', error: true);
       return;
     }
     if (file == null || !mounted) return;
+    try {
+      await validateUploadImageSize(file);
+    } on RepositoryException catch (e) {
+      if (mounted) _snack(e.message, error: true);
+      return;
+    } catch (e) {
+      if (mounted) _snack('Could not pick image: $e', error: true);
+      return;
+    }
+    if (!mounted) return;
     setState(() => _pickedPhoto = file);
   }
 

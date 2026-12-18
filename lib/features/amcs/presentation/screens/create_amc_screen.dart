@@ -37,10 +37,14 @@ class CreateAmcScreen extends ConsumerStatefulWidget {
   /// Test-only override to exercise the Web layout and validation on VM.
   final bool? isWebOverride;
 
+  /// Optional test hook overriding camera/gallery selection.
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
+
   const CreateAmcScreen({
     super.key,
     this.editCompany,
     @visibleForTesting this.isWebOverride,
+    @visibleForTesting this.imagePickerOverride,
   });
 
   bool get isEdit => editCompany != null;
@@ -1066,27 +1070,26 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
   }
 
-  static const int _maxImageBytes = 5 * 1024 * 1024;
-
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final file = (kIsWeb && source == ImageSource.camera)
-          ? await captureWebPhoto(context)
-          : await ImagePicker().pickImage(
-              source: source,
-              maxWidth: 1600,
-              imageQuality: 85,
-            );
+      final picker = widget.imagePickerOverride;
+      final file = picker != null
+          ? await picker(source)
+          : (kIsWeb && source == ImageSource.camera)
+              ? await captureWebPhoto(context)
+              : await ImagePicker().pickImage(
+                  source: source,
+                  maxWidth: 1600,
+                  imageQuality: 85,
+                );
       if (file == null || !mounted) return;
-      final size = await file.length();
-      if (size > _maxImageBytes) {
-        if (mounted) {
-          _showError('Image size must be 5 MB or less.');
-        }
-        return;
-      }
+      await validateUploadImageSize(file);
       if (mounted) {
         setState(() => _selectedImage = file);
+      }
+    } on RepositoryException catch (e) {
+      if (mounted) {
+        _showError(e.message);
       }
     } catch (e) {
       if (mounted) {
