@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/data/evergreen_repository.dart' show tasksProvider;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../data/notifications_provider.dart';
@@ -62,6 +63,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
     if (!mounted) return;
     if (notification.taskId != null) {
+      ref.invalidate(tasksProvider);
       context.push('${Routes.taskDetails}/${notification.taskId}');
     } else {
       Navigator.push(
@@ -2188,9 +2190,13 @@ class NotificationDetailScreen extends StatelessWidget {
                                     if (notification.taskId != null) ...[
                                       const SizedBox(height: 16),
                                       GestureDetector(
-                                        onTap: () => context.push(
-                                          '${Routes.taskDetails}/${notification.taskId}',
-                                        ),
+                                        onTap: () {
+                                          ProviderScope.containerOf(context)
+                                              .invalidate(tasksProvider);
+                                          context.push(
+                                            '${Routes.taskDetails}/${notification.taskId}',
+                                          );
+                                        },
                                         child: Container(
                                           height: 40,
                                           width: double.infinity,
