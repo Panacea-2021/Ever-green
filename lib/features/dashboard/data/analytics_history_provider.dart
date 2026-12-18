@@ -203,28 +203,46 @@ Future<T?> _orNull<T>(Future<T> future) async {
 final analyticsHistoryProvider =
     FutureProvider.autoDispose<List<AnalyticsSnapshot>>((ref) async {
   cacheFor(ref, listCacheDuration);
-  final results = await Future.wait<dynamic>([
+  final fast = await Future.wait<dynamic>([
     ref.watch(monthlyStatsProvider.future),
     _orNull(ref.watch(dashboardUsersProvider.future)),
-    _orNull(ref.watch(tasksProvider.future)),
     _orNull(ref.watch(companiesProvider.future)),
-    _orNull(ref.watch(equipmentsProvider(null).future)),
   ]);
-  final monthly = results[0] as MonthlyStats?;
+  final monthly = fast[0] as MonthlyStats?;
+  final users = fast[1] as List<User>?;
+  final companies = fast[2] as List<Company>?;
+  // Monthly stats already include tasks and equipment totals; only fall back
+  // to the full lists when monthly stats are unavailable or incomplete.
+  final tasks = monthly == null
+      ? await _orNull(ref.watch(tasksProvider.future))
+      : (ref.exists(tasksProvider) ? ref.read(tasksProvider).valueOrNull : null);
+  final hasMonthlyEquipment = monthly != null &&
+      (monthly.current?.equipmentTotal != null ||
+          monthly.months.any((m) => m.equipmentTotal != null));
+  final equipment = hasMonthlyEquipment
+      ? (ref.exists(equipmentsProvider(null))
+          ? ref.read(equipmentsProvider(null)).valueOrNull
+          : null)
+      : await _orNull(ref.watch(equipmentsProvider(null).future));
   return buildAnalyticsHistory(
     now: DateTime.now(),
-    users: results[1] as List<User>?,
+    users: users,
     monthlyStats: monthly,
-    tasks: results[2] as List<ServiceTask>?,
-    companies: results[3] as List<Company>?,
-    equipment: results[4] as List<Equipment>?,
-  );
+    tasks: tasks,
+    companies: companies,
+    equipment: equipment,
+  )..sort((a, b) => a.date.compareTo(b.date));
 });
 
-List<AnalyticsSnapshot> _sorted(Ref ref) {
+final _sortedAnalyticsHistoryProvider =
+    Provider.autoDispose<List<AnalyticsSnapshot>>((ref) {
   final history = ref.watch(analyticsHistoryProvider).valueOrNull ?? const [];
+  if (history.length <= 1) return history;
   return [...history]..sort((a, b) => a.date.compareTo(b.date));
-}
+});
+
+List<AnalyticsSnapshot> _sorted(Ref ref) =>
+    ref.watch(_sortedAnalyticsHistoryProvider);
 
 /// Trend for a metric: this month's snapshot vs the previous month's.
 final trendProvider =

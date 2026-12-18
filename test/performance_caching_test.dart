@@ -5,12 +5,17 @@ import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/models/backend_models.dart';
 import 'package:evergreen/core/network/api_client.dart';
 import 'package:evergreen/core/storage/token_storage.dart';
+import 'package:evergreen/features/amcs/data/amc_provider.dart';
 import 'package:evergreen/features/amcs/data/equipment_provider.dart';
+import 'package:evergreen/features/amcs/domain/models/amc_contract.dart';
 import 'package:evergreen/features/amcs/presentation/screens/equipment_details_screen.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/dashboard/data/analytics_history_provider.dart';
+import 'package:evergreen/features/dashboard/data/analytics_provider.dart';
 import 'package:evergreen/features/dashboard/data/dashboard_repository.dart';
 import 'package:evergreen/features/users/data/user_provider.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
+import 'package:evergreen/web/screens/web_dashboard_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -159,5 +164,88 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  test('dashboardAnalyticsProvider and analyticsHistoryProvider skip getAllEquipments when monthly stats include equipmentTotal', () async {
+    final now = DateTime.now();
+
+    final container = ProviderContainer(
+      overrides: [
+        evergreenRepositoryProvider
+            .overrideWith((ref) => _CountingRepo(ref.watch(apiClientProvider))),
+        currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+        dashboardUsersProvider.overrideWith((ref) async => const []),
+        taskCountsProvider.overrideWith((ref) async => const TaskCounts({})),
+        companiesProvider.overrideWith((ref) async => const []),
+        monthlyStatsProvider.overrideWith(
+          (ref) async => MonthlyStats(
+            months: [
+              MonthStats(
+                month: DateTime(now.year, now.month),
+                tasksCreated: 4,
+                tasksClosed: 2,
+                companyManagers: 1,
+                serviceEngineers: 3,
+                equipmentTotal: 12,
+              ),
+            ],
+            current: MonthStats(
+              month: DateTime(now.year, now.month),
+              tasksCreated: 4,
+              tasksClosed: 2,
+              companyManagers: 1,
+              serviceEngineers: 3,
+              equipmentTotal: 12,
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final repo = container.read(evergreenRepositoryProvider) as _CountingRepo;
+    final analytics = await container.read(dashboardAnalyticsProvider.future);
+    final history = await container.read(analyticsHistoryProvider.future);
+
+    expect(analytics.totalTasks, 0);
+    expect(history, isNotEmpty);
+    expect(history.last.equipment, 12);
+    expect(repo.equipmentCalls, 0);
+  });
+
+  testWidgets('WebDashboardScreen renders Business Summary immediately while user analytics is loading', (tester) async {
+    final pendingAnalytics = Completer<DashboardAnalytics>();
+    final company = Company.fromJson({'id': 1, 'company_name': 'Acme Cold'});
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              email: 'admin@example.com',
+              name: 'Admin',
+              role: UserRole.superAdmin,
+            ),
+          ),
+          taskCountsProvider.overrideWith(
+            (ref) async => const TaskCounts({TaskStatus.open: 7}),
+          ),
+          companiesProvider.overrideWith((ref) async => [company]),
+          amcRenewalsProvider.overrideWithValue(const <AmcContract>[]),
+          dashboardAnalyticsProvider
+              .overrideWith((ref) => pendingAnalytics.future),
+          analyticsHistoryProvider.overrideWith((ref) async => const []),
+        ],
+        child: const MaterialApp(home: WebDashboardScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Business Summary'), findsOneWidget);
+    expect(find.text('Companies'), findsOneWidget);
+    expect(find.text('Tasks'), findsOneWidget);
   });
 }
