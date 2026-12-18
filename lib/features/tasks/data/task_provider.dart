@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/data/evergreen_repository.dart';
+import '../../../core/errors/failures.dart';
 import '../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../core/utils/create_confirmation_poll.dart';
 import '../../../shared/providers/auth_state_provider.dart';
@@ -537,6 +538,18 @@ class TaskActions {
     });
   }
 
+  bool _isHoldTypeRejected(Object error) {
+    if (error is! FailureException) return false;
+    final failure = error.failure;
+    if (failure is ValidationFailure) return true;
+    if (failure is ServerFailure) {
+      return failure.statusCode == 400 ||
+          failure.statusCode == 422 ||
+          failure.statusCode == 500;
+    }
+    return false;
+  }
+
   /// Puts the ticket on hold with a reason. The backend keys hold reasons by
   /// (type, spare part number, task), so the part number is sent as '' when
   /// not applicable.
@@ -550,17 +563,32 @@ class TaskActions {
     final image = imagePath == null
         ? null
         : (await _upload([XFile(imagePath)], 'out_images')).first;
-    await _post('user/updateTaskStatus', {
-      'task_user_link': _taskUserLink(t),
-      'status': ServiceStatus.hold.key,
-      'reason': reason.isEmpty ? type.label : reason,
-      'hold': {
-        'hold_reason': type.key,
-        'spare_part_number': sparePartNumber,
-        'reason': reason.isEmpty ? type.label : reason,
-        if (image != null) 'image': image,
-      },
-    });
+    final trimmed = reason.trim();
+    final effectiveReason = trimmed.isEmpty ? type.label : trimmed;
+    Map<String, dynamic> buildPayload(HoldType holdType, String text) => {
+          'task_user_link': _taskUserLink(t),
+          'status': ServiceStatus.hold.key,
+          'reason': text,
+          'hold': {
+            'hold_reason': holdType.key,
+            'spare_part_number': sparePartNumber,
+            'reason': text,
+            if (image != null) 'image': image,
+          },
+        };
+    try {
+      await _post('user/updateTaskStatus', buildPayload(type, effectiveReason));
+    } catch (e) {
+      final isExtendedHold =
+          type == HoldType.gatePass || type == HoldType.clientHold;
+      if (!isExtendedHold || !_isHoldTypeRejected(e)) rethrow;
+      final fallbackReason =
+          trimmed.isEmpty ? type.label : '${type.label}: $trimmed';
+      await _post(
+        'user/updateTaskStatus',
+        buildPayload(HoldType.others, fallbackReason),
+      );
+    }
   }
 
   /// Edits the active hold reason of a ticket that is already on hold.

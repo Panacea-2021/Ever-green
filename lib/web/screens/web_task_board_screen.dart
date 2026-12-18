@@ -498,11 +498,12 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       ),
       child: WebTable(
         columns: const [
-          WebColumn('Task', flex: 5),
-          WebColumn('Company / Contact', flex: 5),
-          WebColumn('Status', flex: 3),
+          WebColumn('Task', flex: 4),
+          WebColumn('Company / Contact', flex: 4),
+          WebColumn('Status', flex: 4),
           WebColumn('Created', flex: 3),
-          WebColumn('Actions', flex: 6),
+          WebColumn('Updated', flex: 3),
+          WebColumn('Actions', flex: 7),
         ],
         onRowTap: (i) => context.push('${Routes.taskDetails}/${tasks[i].id}'),
         rows: [
@@ -554,7 +555,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                 ],
               ),
               _CreatedCell(task: t),
-              Row(
+              _UpdatedCell(task: t),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   SizedBox(
                     width: 70,
@@ -564,8 +569,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                       onTap: () => _handler.serviceReport(t),
                     ),
                   ),
-                  if (canAcceptFromCard(t, user)) ...[
-                    const SizedBox(width: 8),
+                  if (canAcceptFromCard(t, user))
                     SizedBox(
                       width: 76,
                       child: _SmallButton(
@@ -574,9 +578,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                         onTap: () => _handler.run(t, TaskAction.accept),
                       ),
                     ),
-                  ],
-                  if (canAssignFromCard(t, role)) ...[
-                    const SizedBox(width: 8),
+                  if (canAssignFromCard(t, role))
                     SizedBox(
                       width: 80,
                       child: _SmallButton(
@@ -585,9 +587,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                         onTap: () => _assign(t, reassign: t.hasAssignee),
                       ),
                     ),
-                  ],
-                  if (!t.isDeleted && _showOverflowActions(t, role)) ...[
-                    const SizedBox(width: 6),
+                  if (!t.isDeleted && _showOverflowActions(t, role))
                     _TaskActionsMenu(
                       task: t,
                       user: user,
@@ -596,7 +596,6 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                       onAssign: () => _assign(t, reassign: t.hasAssignee),
                       onDeleted: () => ref.invalidate(tasksProvider),
                     ),
-                  ],
                 ],
               ),
             ],
@@ -831,7 +830,9 @@ class _TaskCell extends StatelessWidget {
               WebCellText(
                 task.title,
                 bold: true,
-                subtitle: task.ticketNo.isEmpty ? null : 'S.No ${task.ticketNo}',
+                subtitle: task.displayTicketNo.isEmpty
+                    ? null
+                    : 'S.No ${task.displayTicketNo}',
               ),
               if (attached.isNotEmpty ||
                   screenshots.isNotEmpty ||
@@ -855,10 +856,10 @@ class _TaskCell extends StatelessWidget {
                       _mediaPill(
                         context,
                         pillKey: ValueKey('task-screenshot-pill-${task.id}'),
-                        icon: Icons.screenshot_monitor_outlined,
+                        icon: Icons.image_outlined,
                         label: screenshots.length == 1
-                            ? 'Screenshot'
-                            : 'Screenshots (${screenshots.length})',
+                            ? 'Completed Image'
+                            : 'Completed Images (${screenshots.length})',
                         images: screenshots,
                         background: const Color(0xFFEAF3FB),
                         foreground: const Color(0xFF1565C0),
@@ -929,13 +930,17 @@ class _TaskCell extends StatelessWidget {
           children: [
             Icon(icon, size: 13, color: foreground),
             const SizedBox(width: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontFamily: WebTokens.fontFamily,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: foreground,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: WebTokens.fontFamily,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: foreground,
+                ),
               ),
             ),
           ],
@@ -1012,15 +1017,19 @@ class _PartyCell extends StatelessWidget {
   }
 }
 
+String _formatBoardDate(DateTime d) {
+  final l = d.toLocal();
+  return '${l.day.toString().padLeft(2, '0')}-'
+      '${l.month.toString().padLeft(2, '0')}-${l.year}';
+}
+
 class _CreatedCell extends StatelessWidget {
   const _CreatedCell({required this.task});
   final TaskItem task;
 
   @override
   Widget build(BuildContext context) {
-    final d = task.createdAt.toLocal();
-    final date = '${d.day.toString().padLeft(2, '0')}-'
-        '${d.month.toString().padLeft(2, '0')}-${d.year}';
+    final date = _formatBoardDate(task.createdAt);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1057,6 +1066,17 @@ class _CreatedCell extends StatelessWidget {
   }
 }
 
+class _UpdatedCell extends StatelessWidget {
+  const _UpdatedCell({required this.task});
+  final TaskItem task;
+
+  @override
+  Widget build(BuildContext context) {
+    final updated = task.lastUpdated;
+    return WebCellText(updated == null ? '' : _formatBoardDate(updated));
+  }
+}
+
 /// Small flag + label showing a task's priority in the table view.
 class _TablePriorityPill extends StatelessWidget {
   const _TablePriorityPill({required this.priority});
@@ -1081,13 +1101,17 @@ class _TablePriorityPill extends StatelessWidget {
         children: [
           Icon(Icons.flag_rounded, size: 12, color: color),
           const SizedBox(width: 4),
-          Text(
-            priority.label,
-            style: TextStyle(
-              fontFamily: WebTokens.fontFamily,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: color,
+          Flexible(
+            child: Text(
+              priority.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: WebTokens.fontFamily,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
             ),
           ),
         ],
@@ -1382,15 +1406,15 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       const Icon(
-                                        Icons.screenshot_monitor_outlined,
+                                        Icons.image_outlined,
                                         size: 12,
                                         color: Color(0xFF1565C0),
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
                                         t.technicianScreenshots.length == 1
-                                            ? 'Screenshot'
-                                            : 'Screenshots (${t.technicianScreenshots.length})',
+                                            ? 'Completed Image'
+                                            : 'Completed Images (${t.technicianScreenshots.length})',
                                         style: const TextStyle(
                                           fontFamily: WebTokens.fontFamily,
                                           fontSize: 11,
@@ -1428,7 +1452,7 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                       _infoRow('Company', t.companyName),
                     ],
                     const SizedBox(height: 6),
-                    _infoRow('S.No', t.ticketNo),
+                    _infoRow('S.No', t.displayTicketNo),
                   ],
                 ),
               ),
@@ -1771,15 +1795,14 @@ class _TaskActionsMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final actions = taskButtonsFor(task, user);
     final role = user?.role ?? UserRole.client;
-    // Filter out serviceReport (shown as button), unassign, and accept when
-    // already exposed as a direct action button on the row.
-    final hideAccept = canAcceptFromCard(task, user);
+    // Filter out serviceReport (shown as button), unassign, and accept
+    // (technicians accept after reviewing Task Details).
     final menuActions = actions
         .where(
           (b) =>
               b.action != TaskAction.serviceReport &&
               b.action != TaskAction.unassign &&
-              (!hideAccept || b.action != TaskAction.accept),
+              b.action != TaskAction.accept,
         )
         .toList();
 

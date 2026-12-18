@@ -71,48 +71,71 @@ class ServiceReportService {
     ];
 
     final doc = pw.Document();
+    const pageMargin = pw.EdgeInsets.fromLTRB(18, 16, 18, 14);
+    final usableWidth = PdfPageFormat.a4.width - pageMargin.horizontal;
 
     doc.addPage(
-      pw.MultiPage(
+      pw.Page(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
-        footer: (_) => pw.Padding(
-          padding: const pw.EdgeInsets.only(top: 8),
-          child: pw.Text(
-            'Evergreen Enterprises Sainathnagar, Hyderabad service.9@example.com',
-            style: const pw.TextStyle(fontSize: 7, color: _grey),
-          ),
+        margin: pageMargin,
+        build: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Expanded(
+              child: pw.FittedBox(
+                fit: pw.BoxFit.scaleDown,
+                alignment: pw.Alignment.topCenter,
+                child: pw.SizedBox(
+                  width: usableWidth,
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                    mainAxisSize: pw.MainAxisSize.min,
+                    children: [
+                      _header(task),
+                      _infoStrip(task),
+                      pw.SizedBox(height: 6),
+                      _threeColumn(task),
+                      pw.SizedBox(height: 8),
+                      _sectionBar(task.isIndividual ? 'TASK' : 'EQUIPMENT'),
+                      _equipmentTable(task),
+                      pw.SizedBox(height: 8),
+                      _sectionBar('ISSUE'),
+                      _issue(task),
+                      pw.SizedBox(height: 8),
+                      _sectionBar('TIMELINE OF EVENTS'),
+                      _timeline(task, events),
+                      pw.SizedBox(height: 8),
+                      _sectionBar('TASK PHOTOS / ATTACHMENTS'),
+                      _attachments(
+                        attachments: resolvedAttachments,
+                        technicianPhotos: resolvedTechPhotos,
+                      ),
+                      pw.SizedBox(height: 8),
+                      _sectionBar('CUSTOMER CONFIRMATION'),
+                      _confirmation(task),
+                      pw.SizedBox(height: 8),
+                      _sectionBar('SERVICE COST'),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.symmetric(vertical: 4),
+                        child: pw.Text(
+                          '-',
+                          style: const pw.TextStyle(fontSize: 9.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(top: 6),
+              child: pw.Text(
+                'Evergreen Enterprises Sainathnagar, Hyderabad service.9@example.com',
+                style: const pw.TextStyle(fontSize: 7, color: _grey),
+              ),
+            ),
+          ],
         ),
-        build: (context) => [
-          _header(task),
-          _infoStrip(task),
-          pw.SizedBox(height: 10),
-          _threeColumn(task),
-          pw.SizedBox(height: 12),
-          _sectionBar(task.isIndividual ? 'TASK' : 'EQUIPMENT'),
-          _equipmentTable(task),
-          pw.SizedBox(height: 12),
-          _sectionBar('ISSUE'),
-          _issue(task),
-          pw.SizedBox(height: 12),
-          _sectionBar('TIMELINE OF EVENTS'),
-          _timeline(task, events),
-          pw.SizedBox(height: 12),
-          _sectionBar('TASK PHOTOS / ATTACHMENTS'),
-          _attachments(
-            attachments: resolvedAttachments,
-            technicianPhotos: resolvedTechPhotos,
-          ),
-          pw.SizedBox(height: 12),
-          _sectionBar('CUSTOMER CONFIRMATION'),
-          _confirmation(task),
-          pw.SizedBox(height: 12),
-          _sectionBar('SERVICE COST'),
-          pw.Padding(
-            padding: const pw.EdgeInsets.symmetric(vertical: 6),
-            child: pw.Text('-', style: const pw.TextStyle(fontSize: 10)),
-          ),
-        ],
       ),
     );
 
@@ -187,7 +210,7 @@ class ServiceReportService {
   }
 
   static String _fileTicket(TaskItem t) =>
-      (t.ticketNo.isEmpty ? '${t.taskId}' : t.ticketNo)
+      (t.displayTicketNo.isEmpty ? '${t.taskId}' : t.displayTicketNo)
           .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
 
   // --- PDF sections --------------------------------------------------------
@@ -195,7 +218,7 @@ class ServiceReportService {
   static pw.Widget _header(TaskItem t) {
     return pw.Container(
       color: _navy,
-      padding: const pw.EdgeInsets.all(14),
+      padding: const pw.EdgeInsets.fromLTRB(12, 10, 12, 8),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
@@ -210,7 +233,7 @@ class ServiceReportService {
                     'EVERGREEN ENTERPRISES',
                     style: const pw.TextStyle(
                       color: PdfColors.white,
-                      fontSize: 15,
+                      fontSize: 14,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
@@ -218,14 +241,14 @@ class ServiceReportService {
                   pw.Text(
                     'Imported and Indian Equipment Spares and Service',
                     style:
-                        const pw.TextStyle(color: PdfColors.white, fontSize: 8),
+                        const pw.TextStyle(color: PdfColors.white, fontSize: 7.5),
                   ),
                 ],
               ),
               pw.Container(
                 color: _blue,
                 padding:
-                    const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 child: pw.Text(
                   'SERVICE REPORT',
                   style: const pw.TextStyle(
@@ -245,15 +268,15 @@ class ServiceReportService {
   static pw.Widget _infoStrip(TaskItem t) {
     return pw.Container(
       color: _navy,
-      padding: const pw.EdgeInsets.fromLTRB(14, 0, 14, 12),
+      padding: const pw.EdgeInsets.fromLTRB(12, 0, 12, 9),
       child: pw.Row(
         children: [
           _stripCol(
             'Service Report',
-            t.ticketNo,
+            t.displayTicketNo,
             statusLabel: t.lifecycleLabel,
           ),
-          _stripCol('Ticket', t.ticketNo),
+          _stripCol('Ticket', t.displayTicketNo),
           _stripCol('Created', _createdOn(t)),
         ],
       ),
@@ -330,6 +353,11 @@ class ServiceReportService {
       );
     }
 
+    final raisedName = t.source?.raisedBy?.name.trim() ?? '';
+    final createdByName = raisedName.isNotEmpty
+        ? raisedName
+        : (t.clientName.trim().isNotEmpty ? t.clientName : t.managerName);
+
     return pw.Row(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -345,9 +373,8 @@ class ServiceReportService {
             _dash(t.source?.company?.location ?? t.source?.equipment?.location),
           ]),
         pw.SizedBox(width: 8),
-        col('Raised By', [
-          _dash(t.clientName),
-          'Created by ${_dash(t.managerName)}',
+        col('Created By', [
+          _dash(createdByName),
         ]),
         pw.SizedBox(width: 8),
         col('Service Engineer', [
@@ -432,19 +459,19 @@ class ServiceReportService {
 
   static pw.Widget _issue(TaskItem t) {
     return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 6),
+      padding: const pw.EdgeInsets.symmetric(vertical: 4),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           pw.Text(
             t.title,
             style: const pw.TextStyle(
-              fontSize: 10,
+              fontSize: 9.5,
               color: _blue,
               fontWeight: pw.FontWeight.bold,
             ),
           ),
-          pw.SizedBox(height: 2),
+          pw.SizedBox(height: 1),
           pw.Text(
             t.description.isNotEmpty
                 ? t.description
@@ -472,7 +499,7 @@ class ServiceReportService {
 
   static List<(String, DateTime?, String)> _timestampSteps(TaskItem t) {
     return <(String, DateTime?, String)>[
-      ('Task created', t.source?.createdAt, 'Ticket ${t.ticketNo} was raised.'),
+      ('Task created', t.source?.createdAt, 'Ticket ${t.displayTicketNo} was raised.'),
       if (t.hasAssignee)
         (
           'Service Engineer assigned',
@@ -502,19 +529,19 @@ class ServiceReportService {
 
   static pw.Widget _timelineList(List<(String, DateTime?, String)> events) {
     return pw.Padding(
-      padding: const pw.EdgeInsets.only(top: 6),
+      padding: const pw.EdgeInsets.only(top: 4),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           for (final e in events)
             pw.Padding(
-              padding: const pw.EdgeInsets.only(bottom: 6),
+              padding: const pw.EdgeInsets.only(bottom: 3),
               child: pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Container(
-                    width: 6,
-                    height: 6,
+                    width: 5,
+                    height: 5,
                     margin: const pw.EdgeInsets.only(top: 2, right: 6),
                     decoration: const pw.BoxDecoration(
                       color: _blue,
@@ -527,16 +554,16 @@ class ServiceReportService {
                       children: [
                         pw.Text(
                           e.$2 != null ? _fmtDateTime(e.$2!) : '-',
-                          style: const pw.TextStyle(fontSize: 7, color: _grey),
+                          style: const pw.TextStyle(fontSize: 6.5, color: _grey),
                         ),
                         pw.Text(
                           e.$1,
                           style: const pw.TextStyle(
-                            fontSize: 9,
+                            fontSize: 8.5,
                             fontWeight: pw.FontWeight.bold,
                           ),
                         ),
-                        pw.Text(e.$3, style: const pw.TextStyle(fontSize: 8)),
+                        pw.Text(e.$3, style: const pw.TextStyle(fontSize: 7.5)),
                       ],
                     ),
                   ),
@@ -554,10 +581,10 @@ class ServiceReportService {
   }) {
     if (attachments.isEmpty && technicianPhotos.isEmpty) {
       return pw.Padding(
-        padding: const pw.EdgeInsets.symmetric(vertical: 6),
+        padding: const pw.EdgeInsets.symmetric(vertical: 4),
         child: pw.Text(
           'No attachments.',
-          style: const pw.TextStyle(fontSize: 8.5, color: _grey),
+          style: const pw.TextStyle(fontSize: 8, color: _grey),
         ),
       );
     }
@@ -565,7 +592,7 @@ class ServiceReportService {
     pw.Widget photoTile(_ResolvedPhoto photo) {
       if (photo.image == null) {
         return pw.Container(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           decoration: pw.BoxDecoration(
             color: _light,
             borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
@@ -573,13 +600,13 @@ class ServiceReportService {
           ),
           child: pw.Text(
             '- ${photo.label}',
-            style: const pw.TextStyle(fontSize: 8.5, color: _blue),
+            style: const pw.TextStyle(fontSize: 8, color: _blue),
           ),
         );
       }
       return pw.Container(
-        width: 148,
-        padding: const pw.EdgeInsets.all(4),
+        width: 100,
+        padding: const pw.EdgeInsets.all(3),
         decoration: pw.BoxDecoration(
           color: _light,
           borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
@@ -589,17 +616,17 @@ class ServiceReportService {
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             pw.Container(
-              height: 96,
+              height: 62,
               width: double.infinity,
               alignment: pw.Alignment.center,
               color: PdfColors.white,
               child: pw.Image(photo.image!, fit: pw.BoxFit.contain),
             ),
-            pw.SizedBox(height: 3),
+            pw.SizedBox(height: 2),
             pw.Text(
               photo.label,
               maxLines: 1,
-              style: const pw.TextStyle(fontSize: 7, color: _grey),
+              style: const pw.TextStyle(fontSize: 6.5, color: _grey),
             ),
           ],
         ),
@@ -613,15 +640,15 @@ class ServiceReportService {
           pw.Text(
             title,
             style: const pw.TextStyle(
-              fontSize: 8.5,
+              fontSize: 8,
               color: _navy,
               fontWeight: pw.FontWeight.bold,
             ),
           ),
-          pw.SizedBox(height: 6),
+          pw.SizedBox(height: 4),
           pw.Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 6,
+            runSpacing: 6,
             children: [for (final p in items) photoTile(p)],
           ),
         ],
@@ -629,15 +656,15 @@ class ServiceReportService {
     }
 
     return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 8),
+      padding: const pw.EdgeInsets.symmetric(vertical: 5),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           if (attachments.isNotEmpty) group('Task Attachments', attachments),
           if (attachments.isNotEmpty && technicianPhotos.isNotEmpty)
-            pw.SizedBox(height: 10),
+            pw.SizedBox(height: 6),
           if (technicianPhotos.isNotEmpty)
-            group('Technician Photos / Screenshots', technicianPhotos),
+            group('Completed Images', technicianPhotos),
         ],
       ),
     );
@@ -645,23 +672,23 @@ class ServiceReportService {
 
   static pw.Widget _confirmation(TaskItem t) {
     return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 6),
+      padding: const pw.EdgeInsets.symmetric(vertical: 4),
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
           pw.Text(
             'Serviced to satisfaction : ${_yesNo(t.source?.serviceSatisfactory)}',
-            style: const pw.TextStyle(fontSize: 9, color: _blue),
+            style: const pw.TextStyle(fontSize: 8.5, color: _blue),
           ),
-          pw.SizedBox(height: 2),
+          pw.SizedBox(height: 1),
           pw.Text(
             'Comments : ${_dash(t.feedback)}',
-            style: const pw.TextStyle(fontSize: 9, color: _blue),
+            style: const pw.TextStyle(fontSize: 8.5, color: _blue),
           ),
-          pw.SizedBox(height: 2),
+          pw.SizedBox(height: 1),
           pw.Text(
             'Rating : ${t.rating != null ? '${t.rating} / 5' : '-'}',
-            style: const pw.TextStyle(fontSize: 9, color: _blue),
+            style: const pw.TextStyle(fontSize: 8.5, color: _blue),
           ),
         ],
       ),

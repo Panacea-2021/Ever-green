@@ -63,7 +63,8 @@ class _TechnicianTasksScreenState extends ConsumerState<TechnicianTasksScreen> {
       return t.title.toLowerCase().contains(q) ||
           t.equipment.toLowerCase().contains(q) ||
           t.companyName.toLowerCase().contains(q) ||
-          t.ticketNo.toLowerCase().contains(q);
+          t.ticketNo.toLowerCase().contains(q) ||
+          t.displayTicketNo.toLowerCase().contains(q);
     }).toList()
       ..sort((a, b) {
         if (a.priority.rank != b.priority.rank) {

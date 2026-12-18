@@ -213,6 +213,7 @@ class TaskItem {
   final String managerName; // manager overseeing the task
   final String clientName;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   final DateTime? assignedAt; // when a technician was assigned
   final DateTime? acceptedAt; // when that technician accepted/claimed it
   final DateTime? dueDate;
@@ -259,6 +260,7 @@ class TaskItem {
     this.managerName = '',
     this.clientName = '',
     required this.createdAt,
+    this.updatedAt,
     this.assignedAt,
     this.acceptedAt,
     this.dueDate,
@@ -293,7 +295,7 @@ class TaskItem {
         t.status == ServiceStatus.completed || t.status == ServiceStatus.closed;
     return TaskItem(
       id: '${t.id}',
-      title: t.name.isNotEmpty ? t.name : 'Ticket ${t.ticketNo}',
+      title: t.name.isNotEmpty ? t.name : 'Ticket ${t.displayTicketNo}',
       equipment: t.equipment?.name ?? '',
       companyName: t.company?.displayName ?? '',
       ticketNo: t.ticketNo,
@@ -312,6 +314,7 @@ class TaskItem {
       clientName: t.client?.name ?? '',
       createdAt:
           t.createdAt ?? t.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt: t.updatedAt,
       assignedAt: hasTech ? t.assignedAt : null,
       acceptedAt: hasTech ? t.acceptedAt : null,
       dueDate: t.dueDate,
@@ -481,6 +484,9 @@ class TaskItem {
     return equipment.isEmpty && companyName.isEmpty && contactName.isNotEmpty;
   }
 
+  /// Ticket number formatted with at least 5 numeric digits on display.
+  String get displayTicketNo => backend.formatTicketNo(ticketNo);
+
   /// Who / where the ticket is for: the company for equipment tickets, the
   /// contact person for individual ones.
   String get partyName => isIndividual ? contactName : companyName;
@@ -496,6 +502,7 @@ class TaskItem {
       assignee,
       clientName,
       ticketNo,
+      displayTicketNo,
       lifecycleLabel,
       priority.label,
       contactName,
@@ -652,6 +659,9 @@ class TaskItem {
     return slaDeadline.difference(now ?? DateTime.now()).inHours;
   }
 
+  /// Last update timestamp from [updatedAt] or underlying [source].
+  DateTime? get lastUpdated => updatedAt ?? source?.updatedAt;
+
   /// Resolution time in hours for closed tasks.
   int? get resolutionHours => closedAt?.difference(createdAt).inHours;
 
@@ -667,6 +677,7 @@ class TaskItem {
     String? managerName,
     String? clientName,
     DateTime? createdAt,
+    DateTime? updatedAt,
     DateTime? assignedAt,
     DateTime? acceptedAt,
     DateTime? dueDate,
@@ -696,6 +707,7 @@ class TaskItem {
     bool clearResolvedAt = false,
     bool clearResolutionNotes = false,
     bool clearClosedAt = false,
+    bool clearUpdatedAt = false,
   }) {
     return TaskItem(
       id: id,
@@ -710,6 +722,7 @@ class TaskItem {
       managerName: managerName ?? this.managerName,
       clientName: clientName ?? this.clientName,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: clearUpdatedAt ? null : (updatedAt ?? this.updatedAt),
       assignedAt: clearAssignedAt ? null : (assignedAt ?? this.assignedAt),
       acceptedAt: clearAcceptedAt ? null : (acceptedAt ?? this.acceptedAt),
       dueDate: dueDate ?? this.dueDate,
@@ -751,6 +764,7 @@ class TaskItem {
         'managerName': managerName,
         'clientName': clientName,
         'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt?.toIso8601String(),
         'assignedAt': assignedAt?.toIso8601String(),
         'acceptedAt': acceptedAt?.toIso8601String(),
         'dueDate': dueDate?.toIso8601String(),
@@ -791,6 +805,7 @@ class TaskItem {
       managerName: json['managerName'] as String? ?? '',
       clientName: json['clientName'] as String? ?? '',
       createdAt: date('createdAt') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      updatedAt: date('updatedAt'),
       assignedAt: date('assignedAt'),
       acceptedAt: date('acceptedAt'),
       dueDate: date('dueDate'),

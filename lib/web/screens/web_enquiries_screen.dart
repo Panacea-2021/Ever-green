@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/auth/permissions.dart';
+import '../../core/models/backend_models.dart' show formatTicketNo;
 import '../../core/router/routes.dart';
 import '../../core/utils/file_download.dart';
 import '../../features/auth/domain/models/user_model.dart';
@@ -1721,7 +1722,9 @@ class _EnquiryDetailsDialogState extends ConsumerState<_EnquiryDetailsDialog> {
         widget.onRefresh();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Task created successfully! Ticket: ${result['ticket_no'] ?? 'N/A'}'),
+            content: Text(
+              'Task created successfully! Ticket: ${result['ticket_no'] != null ? formatTicketNo('${result['ticket_no']}') : 'N/A'}',
+            ),
             backgroundColor: _green,
             action: SnackBarAction(
               label: 'View Task Board',

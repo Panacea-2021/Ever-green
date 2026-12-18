@@ -2189,7 +2189,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       final overdue = !done(t) && t.dueDate != null && t.dueDate!.isBefore(now);
       b.writeln(
         [
-          t.ticketNo,
+          t.displayTicketNo,
           t.name,
           t.equipment?.name ?? '',
           t.equipment?.company?.displayName ?? t.client?.name ?? '',

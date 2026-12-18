@@ -244,20 +244,11 @@ class TaskActionHandler {
     await _runReport(t, choice: choice);
   }
 
-  /// Fetches the backend PDF for admins, or builds the local PDF otherwise.
+  /// Always builds the single-page local PDF report so every role gets the
+  /// unified Created By + single-page Service Report layout.
   Future<Uint8List> _loadReportBytes(TaskItem t) async {
-    final role = ref.read(currentUserRoleProvider);
-    Uint8List? bytes;
-    if (role == UserRole.superAdmin || role == UserRole.manager) {
-      try {
-        bytes = await _actions.serviceReportPdf(t);
-      } catch (_) {
-        bytes = null;
-      }
-    }
-    if (bytes != null) return bytes;
     var events = const <TaskEvent>[];
-    var localScreenshots = <({String name, Uint8List bytes})>[];
+    final localScreenshots = <({String name, Uint8List bytes})>[];
     if (t.taskId > 0) {
       try {
         events = await ref.read(taskTimelineProvider(t.taskId).future);
@@ -269,7 +260,7 @@ class TaskActionHandler {
         final fileBytes = await file.readAsBytes();
         if (fileBytes.isNotEmpty) {
           localScreenshots.add((
-            name: file.name.isEmpty ? 'screenshot.png' : file.name,
+            name: file.name.isEmpty ? 'image.png' : file.name,
             bytes: fileBytes,
           ));
         }
@@ -290,8 +281,8 @@ class TaskActionHandler {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => _ServiceReportViewerScreen(
-            title: t.ticketNo.isNotEmpty
-                ? 'Service Report • ${t.ticketNo}'
+            title: t.displayTicketNo.isNotEmpty
+                ? 'Service Report • ${t.displayTicketNo}'
                 : 'Service Report',
             fileName: ServiceReportService.fileName(t),
             loadPdf: () => _loadReportBytes(t),
@@ -559,10 +550,10 @@ class TaskActionHandler {
     return picked;
   }
 
-  /// Start Work flow: prompt for screenshot (Add Screenshot), upload it to the
+  /// Start Work flow: prompt for image (Add Image), upload it to the
   /// task so it is saved/persisted, then start work.
   Future<void> _startWorkWithScreenshot(TaskItem t) async {
-    final picked = await _pickAndConfirmScreenshot(title: 'Add Screenshot');
+    final picked = await _pickAndConfirmScreenshot(title: 'Add Image');
     if (!context.mounted) return;
     if (picked != null) {
       final role = ref.read(currentUserRoleProvider);
@@ -571,7 +562,7 @@ class TaskActionHandler {
         final uploaded = await runTaskAction(
           context,
           () => _actions.update(t, imageFiles: [picked]),
-          success: 'Screenshot uploaded successfully.',
+          success: 'Image uploaded successfully.',
         );
         if (!uploaded || !context.mounted) return;
       } else {
@@ -581,7 +572,7 @@ class TaskActionHandler {
         final notifier = ref.read(pendingScreenshotsProvider.notifier);
         final list = [...?notifier.state[t.id], picked];
         notifier.state = {...notifier.state, t.id: list};
-        _snack('Screenshot selected. It will be uploaded when work is submitted.');
+        _snack('Image selected. It will be uploaded when work is submitted.');
       }
     }
     await runTaskAction(
@@ -591,9 +582,9 @@ class TaskActionHandler {
     );
   }
 
-  /// Picks a screenshot and uploads it to the task immediately so it is saved.
+  /// Picks an image and uploads it to the task immediately so it is saved.
   Future<void> _addScreenshot(TaskItem t) async {
-    final picked = await _pickAndConfirmScreenshot(title: 'Add Screenshot');
+    final picked = await _pickAndConfirmScreenshot(title: 'Add Image');
     if (picked == null || !context.mounted) return;
     final role = ref.read(currentUserRoleProvider);
     final canUpdateTask = role == UserRole.superAdmin || role == UserRole.manager;
@@ -601,7 +592,7 @@ class TaskActionHandler {
       await runTaskAction(
         context,
         () => _actions.update(t, imageFiles: [picked]),
-        success: 'Screenshot uploaded successfully.',
+        success: 'Image uploaded successfully.',
       );
       return;
     }
@@ -611,149 +602,22 @@ class TaskActionHandler {
     final notifier = ref.read(pendingScreenshotsProvider.notifier);
     final list = [...?notifier.state[t.id], picked];
     notifier.state = {...notifier.state, t.id: list};
-    _snack('Screenshot selected. It will be uploaded when work is submitted.');
+    _snack('Image selected. It will be uploaded when work is submitted.');
   }
 
-  /// Hold needs a reason on the backend: pick one of its hold types and optional reason.
+  /// Hold needs a hold type and a written reason on both mobile and web.
   Future<void> _holdSheet(TaskItem t) async {
-    // Show a dialog/sheet with hold type selection AND a reason text field
-    HoldType? selectedType;
-    final reasonController = TextEditingController();
-    
     final result = await showDialog<(HoldType, String)>(
-            context: context,
-            barrierColor: Colors.black.withValues(alpha: 0.4),
-            builder: (ctx) => StatefulBuilder(
-              builder: (ctx, setDialogState) => Dialog(
-                backgroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420, maxHeight: 520),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
-                        child: Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'Hold Task',
-                                style: TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              icon: const Icon(Icons.close, color: Color(0xFF8A988E)),
-                              tooltip: 'Close',
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Divider(height: 1),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                        child: Text(
-                          'Select hold reason type:',
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                      ),
-                      for (final h in HoldType.values)
-                        RadioListTile<HoldType>(
-                          value: h,
-                          groupValue: selectedType,
-                          onChanged: (val) => setDialogState(() => selectedType = val),
-                          activeColor: _green,
-                          title: Text(h.label, style: _tileStyle(selectedType == h)),
-                          secondary: Icon(
-                            switch (h) {
-                              HoldType.spareRequired => Icons.build_circle_outlined,
-                              HoldType.expertServiceRequired => Icons.engineering_outlined,
-                              HoldType.others => Icons.more_horiz,
-                            },
-                            color: selectedType == h ? _green : const Color(0xFF9A9A9A),
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                        child: Text(
-                          'Additional details (optional):',
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                        child: TextField(
-                          controller: reasonController,
-                          maxLines: 3,
-                          maxLength: 300,
-                          textCapitalization: TextCapitalization.sentences,
-                          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-                          decoration: InputDecoration(
-                            hintText: 'Enter reason for hold...',
-                            filled: true,
-                            fillColor: Colors.grey.shade50,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: Colors.grey.shade200),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: ElevatedButton(
-                            onPressed: selectedType == null
-                                ? null
-                                : () => Navigator.pop(ctx, (selectedType!, reasonController.text.trim())),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _green,
-                              disabledBackgroundColor: Colors.grey.shade300,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: const Text(
-                              'Hold Task',
-                              style: TextStyle(
-                                fontFamily: 'Montserrat',
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.4),
+      builder: (_) => _HoldTaskDialog(tileStyle: _tileStyle),
+    );
 
     if (result == null || !context.mounted) return;
     final (type, reason) = result;
     await runTaskAction(
       context,
-      () => _actions.hold(t, type: type, reason: reason ?? ''),
+      () => _actions.hold(t, type: type, reason: reason),
       success: 'Status -> ${TaskStatus.hold.label}',
     );
   }
@@ -1072,7 +936,7 @@ class TaskActionHandler {
                     const SizedBox(width: 8),
                     Text(
                       '${t.technicianScreenshots.length + pending.length} '
-                      'screenshot(s) attached',
+                      'image(s) attached',
                       style: TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 12.5,
@@ -1111,7 +975,7 @@ class TaskActionHandler {
                           onTap: () => showUploadedImagePreviewDialog(
                             ctx,
                             file: pending[i],
-                            title: 'Screenshot ${i + 1}',
+                            title: 'Image ${i + 1}',
                             onRemove: () {
                               final notifier = sheetRef
                                   .read(pendingScreenshotsProvider.notifier);
@@ -1337,7 +1201,7 @@ class TaskActionHandler {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Confirm that the work on "${t.title}" (Ticket ${t.ticketNo}) '
+                  'Confirm that the work on "${t.title}" (Ticket ${t.displayTicketNo}) '
                   'has been completed satisfactorily?\n\n'
                   'This will close the task and notify all parties.',
                   style: const TextStyle(
@@ -1663,8 +1527,8 @@ class _TechnicianWorkPreview extends StatelessWidget {
           if (screenshots.isNotEmpty) ...[
             Text(
               screenshots.length == 1
-                  ? 'Technician Screenshot'
-                  : 'Technician Screenshots (${screenshots.length})',
+                  ? 'Completed Image'
+                  : 'Completed Images (${screenshots.length})',
               style: const TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 11.5,
@@ -1821,6 +1685,204 @@ class _ServiceReportViewerScreenState
         canDebug: false,
         loadingWidget: const Center(
           child: CircularProgressIndicator(color: _green),
+        ),
+      ),
+    );
+  }
+}
+
+/// Centered dialog used on both mobile and web when putting a task on hold.
+/// Requires picking a [HoldType] and entering a non-empty written reason.
+class _HoldTaskDialog extends StatefulWidget {
+  const _HoldTaskDialog({required this.tileStyle});
+
+  final TextStyle Function(bool selected) tileStyle;
+
+  @override
+  State<_HoldTaskDialog> createState() => _HoldTaskDialogState();
+}
+
+class _HoldTaskDialogState extends State<_HoldTaskDialog> {
+  final _reasonController = TextEditingController();
+  HoldType? _selectedType;
+  String? _reasonError;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final type = _selectedType;
+    if (type == null) return;
+    if (type == HoldType.others) {
+      final reason = _reasonController.text.trim();
+      if (reason.isEmpty) {
+        setState(() => _reasonError = 'Please enter a reason for hold');
+        return;
+      }
+      Navigator.pop(context, (type, reason));
+      return;
+    }
+    Navigator.pop(context, (type, type.label));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 620),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Hold Task',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close, color: Color(0xFF8A988E)),
+                    tooltip: 'Close',
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+                      child: Text(
+                        'Select hold reason type:',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                    ),
+                    for (final h in HoldType.values)
+                      RadioListTile<HoldType>(
+                        dense: true,
+                        visualDensity: const VisualDensity(vertical: -2),
+                        value: h,
+                        groupValue: _selectedType,
+                        onChanged: (val) => setState(() {
+                          _selectedType = val;
+                          _reasonError = null;
+                        }),
+                        activeColor: _green,
+                        title: Text(
+                          h.label,
+                          style: widget.tileStyle(_selectedType == h),
+                        ),
+                        secondary: Icon(
+                          switch (h) {
+                            HoldType.spareRequired =>
+                              Icons.build_circle_outlined,
+                            HoldType.expertServiceRequired =>
+                              Icons.engineering_outlined,
+                            HoldType.gatePass => Icons.badge_outlined,
+                            HoldType.clientHold => Icons.person_outline,
+                            HoldType.others => Icons.more_horiz,
+                          },
+                          color: _selectedType == h
+                              ? _green
+                              : const Color(0xFF9A9A9A),
+                        ),
+                      ),
+                    if (_selectedType == HoldType.others) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+                        child: Text(
+                          'Reason *',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                        child: TextField(
+                          controller: _reasonController,
+                          maxLines: 3,
+                          maxLength: 300,
+                          textCapitalization: TextCapitalization.sentences,
+                          onChanged: (_) {
+                            if (_reasonError != null) {
+                              setState(() => _reasonError = null);
+                            }
+                          },
+                          style: const TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 14,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Enter reason for hold...',
+                            errorText: _reasonError,
+                            filled: true,
+                            fillColor: Colors.grey.shade50,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: Colors.grey.shade200),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ] else
+                      const SizedBox(height: 10),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _selectedType == null ? null : _submit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _green,
+                    disabledBackgroundColor: Colors.grey.shade300,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text(
+                    'Hold Task',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

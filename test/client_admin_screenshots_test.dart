@@ -130,7 +130,7 @@ void main() {
 
       final pill = find.byKey(ValueKey('task-screenshot-pill-${task.id}'));
       expect(pill, findsOneWidget);
-      expect(find.text('Screenshots (2)'), findsOneWidget);
+      expect(find.text('Completed Images (2)'), findsOneWidget);
 
       await tester.tap(pill);
       await tester.pump();
@@ -193,18 +193,19 @@ void main() {
       );
       await tester.pump();
 
-      // Task details renders Screenshots section and Work Done summary.
-      expect(find.text('Screenshots'), findsOneWidget);
+      // Task details renders Completed Images section side-by-side and Work Done summary.
+      expect(find.text('Completed Images'), findsOneWidget);
+      expect(find.text('Screenshots'), findsNothing);
       expect(find.textContaining('Replaced faulty sensor'), findsOneWidget);
       expect(find.text('View 2 Images'), findsOneWidget);
 
-      // Opening Confirm & Rate sheet shows technician screenshots inline and lets user zoom.
+      // Opening Confirm & Rate sheet shows completed images inline and lets user zoom.
       final rateBtn = find.byKey(const ValueKey('task-action-rate'));
       await tester.ensureVisible(rateBtn);
       await tester.tap(rateBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('Technician Screenshots (2)'), findsOneWidget);
+      expect(find.text('Completed Images (2)'), findsOneWidget);
       final previewThumb = find.byKey(ValueKey('confirm-screenshot-${task.id}-0'));
       await tester.ensureVisible(previewThumb);
       expect(previewThumb, findsOneWidget);
@@ -359,7 +360,8 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('Screenshots'), findsOneWidget);
+      expect(find.text('Completed Images'), findsOneWidget);
+      expect(find.text('Screenshots'), findsNothing);
       expect(find.textContaining('Replaced faulty sensor'), findsOneWidget);
       expect(find.text('View 2 Images'), findsOneWidget);
 
@@ -368,7 +370,7 @@ void main() {
       await tester.tap(rateBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('Technician Screenshots (2)'), findsOneWidget);
+      expect(find.text('Completed Images (2)'), findsOneWidget);
       await tester.tap(find.byKey(ValueKey('confirm-screenshot-${task.id}-0')));
       await tester.pump();
       expect(find.text('1 of 2'), findsOneWidget);

@@ -68,27 +68,30 @@ void main() {
     await tester.tap(find.text('Complete Work'));
     await tester.pumpAndSettle();
 
+    expect(TaskAction.addScreenshot.label, 'Add Image');
     expect(find.text('Complete work'), findsOneWidget);
-    expect(find.text('0 screenshot(s) attached'), findsOneWidget);
+    expect(find.text('0 image(s) attached'), findsOneWidget);
 
     // Tap Add -> should offer both Take Photo (camera) and Choose from Gallery.
     await tester.tap(find.text('Add'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Upload Image'), findsOneWidget);
     expect(find.text('Choose from Gallery'), findsOneWidget);
     expect(find.text('Take Photo'), findsOneWidget);
 
-    // Pick Take Photo (camera).
+    // Pick Take Photo (camera) -> confirmation popup shows Add Image.
     await tester.tap(find.text('Take Photo'));
     await tester.pumpAndSettle();
 
     expect(sourcesPicked, [ImageSource.camera]);
+    expect(find.text('Add Image'), findsOneWidget);
     expect(find.text('Upload'), findsOneWidget);
 
     await tester.tap(find.text('Upload'));
     await tester.pumpAndSettle();
 
-    expect(find.text('1 screenshot(s) attached'), findsOneWidget);
+    expect(find.text('1 image(s) attached'), findsOneWidget);
     expect(find.byType(RemovableImageThumb), findsOneWidget);
 
     // Also allow Choose from Gallery.
@@ -100,7 +103,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(sourcesPicked, [ImageSource.camera, ImageSource.gallery]);
-    expect(find.text('2 screenshot(s) attached'), findsOneWidget);
+    expect(find.text('2 image(s) attached'), findsOneWidget);
     expect(find.byType(RemovableImageThumb), findsNWidgets(2));
+
+    // Preview popup for attached image uses Image title, not Screenshot.
+    await tester.tap(find.byType(RemovableImageThumb).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Image 1'), findsOneWidget);
   });
 }

@@ -109,5 +109,32 @@ void main() {
       expect(utf8.decode(bytes.sublist(0, 5)), '%PDF-');
       expect(bytes.length, greaterThan(500));
     });
+
+    test('always produces a single-page PDF even with many photos and events',
+        () async {
+      final task = _sampleTask(
+        images: const [
+          'https://example.com/uploads/tasks/1.png',
+          'https://example.com/uploads/tasks/2.png',
+          'https://example.com/uploads/tasks/3.png',
+        ],
+        outImages: const [
+          'https://example.com/uploads/out_images/1.png',
+          'https://example.com/uploads/out_images/2.png',
+          'https://example.com/uploads/out_images/3.png',
+        ],
+      );
+      final bytes = await ServiceReportService.build(
+        task,
+        localScreenshots: [
+          for (var i = 1; i <= 4; i++) (name: 'shot_$i.png', bytes: _png1x1),
+        ],
+        imageLoader: (_) async => pw.MemoryImage(_png1x1),
+      );
+      final raw = latin1.decode(bytes);
+      final pageMatches =
+          RegExp(r'/Type\s*/Page(?![s\w])').allMatches(raw).length;
+      expect(pageMatches, 1);
+    });
   });
 }

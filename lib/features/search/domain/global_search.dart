@@ -8,6 +8,7 @@ enum SearchTab {
   companies('Companies'),
   equipments('Equipments'),
   tasks('Tasks'),
+  reports('Reports'),
   serviceEngineers('Service Engineers');
 
   const SearchTab(this.label);
@@ -18,11 +19,12 @@ enum SearchTab {
 /// to reach, and its data comes from an endpoint the backend serves to it.
 List<SearchTab> searchTabsFor(UserRole role) => [
       // Client / Company Manager already have Company's List — hide Companies
-      // from Search so they only browse Equipments and Tasks here.
+      // from Search so they only browse Equipments, Tasks and Reports here.
       if (Permissions.canAccessRoute(role, Routes.amcs) && !role.isClientSide)
         SearchTab.companies,
       SearchTab.equipments,
       SearchTab.tasks,
+      SearchTab.reports,
       // `getAllUser` lists service engineers only for admins and senior
       // service engineers.
       if (Permissions.canAccessRoute(role, Routes.technicianTasks) &&
@@ -31,16 +33,17 @@ List<SearchTab> searchTabsFor(UserRole role) => [
         SearchTab.serviceEngineers,
     ];
 
-/// Tabs shown by the web Search module. Technician roles get a Tasks-only
-/// module on web; every other role keeps [searchTabsFor].
-List<SearchTab> webSearchTabsFor(UserRole role) =>
-    role.isTechnicianLevel ? const [SearchTab.tasks] : searchTabsFor(role);
+/// Tabs shown by the web Search module. Technician roles get Tasks and Reports
+/// on web; every other role keeps [searchTabsFor].
+List<SearchTab> webSearchTabsFor(UserRole role) => role.isTechnicianLevel
+    ? const [SearchTab.tasks, SearchTab.reports]
+    : searchTabsFor(role);
 
 /// Tabs shown by the mobile Search module. Technician and Jr. Service
-/// Engineer see Tasks only. Every other role keeps its existing mobile tabs.
+/// Engineer see Tasks and Reports. Every other role keeps its existing tabs.
 List<SearchTab> mobileSearchTabsFor(UserRole role) {
   if (role == UserRole.technician || role == UserRole.seniorTechnician) {
-    return const [SearchTab.tasks];
+    return const [SearchTab.tasks, SearchTab.reports];
   }
   final tabs = searchTabsFor(role);
   if (role.isTechnicianLevel) {
@@ -113,6 +116,13 @@ Iterable<String?> taskSearchFields(ServiceTask t) {
   final contact = taskContact(t);
   return [
     t.ticketNo,
+    if (t.ticketNo.isNotEmpty) '#${t.ticketNo}',
+    t.displayTicketNo,
+    if (t.displayTicketNo.isNotEmpty) '#${t.displayTicketNo}',
+    if (t.id > 0) '${t.id}',
+    if (t.id > 0) '#${t.id}',
+    if ((t.taskUserId ?? 0) > 0) '${t.taskUserId}',
+    if ((t.taskUserId ?? 0) > 0) '#${t.taskUserId}',
     t.name,
     t.description,
     t.company?.name,
@@ -129,6 +139,9 @@ Iterable<String?> taskSearchFields(ServiceTask t) {
     contact.address,
   ];
 }
+
+/// Searchable fields for a ticket's Service Report entry in the Reports tab.
+Iterable<String?> reportSearchFields(ServiceTask t) => taskSearchFields(t);
 
 Iterable<String?> engineerSearchFields(User u) => [
       u.name,
