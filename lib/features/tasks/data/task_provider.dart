@@ -362,6 +362,7 @@ class TaskActions {
     required String name,
     required String description,
     IssueType? issueType,
+    String? issueTypeName,
     TaskPriority? priority,
     String? companyName,
     required String contactName,
@@ -370,10 +371,14 @@ class TaskActions {
     List<String> images = const [],
   }) {
     final trimmedCompany = companyName?.trim() ?? '';
+    final typedIssue = issueTypeName?.trim() ?? '';
     return {
       'name': name,
       'description': description,
       if (issueType != null) ...issueTypeBody(issueType),
+      // Free-text issue type for individual tasks (backend find-or-creates).
+      if (issueType == null && typedIssue.isNotEmpty)
+        'issue_type_name': typedIssue,
       if (priority != null) 'priority': priority.key,
       if (trimmedCompany.isNotEmpty) 'company_name': trimmedCompany,
       'contact_name': contactName,
@@ -388,6 +393,7 @@ class TaskActions {
     required String name,
     required String description,
     IssueType? issueType,
+    String? issueTypeName,
     TaskPriority? priority,
     String? companyName,
     required String contactName,
@@ -407,6 +413,7 @@ class TaskActions {
         name: name,
         description: description,
         issueType: issueType,
+        issueTypeName: issueTypeName,
         priority: priority,
         companyName: companyName,
         contactName: contactName,
@@ -421,6 +428,9 @@ class TaskActions {
               (t.contactName ?? '').trim().toLowerCase() ==
                   normalizedContactName),
     );
+    if ((issueTypeName ?? '').trim().isNotEmpty) {
+      _ref.invalidate(issueTypesProvider);
+    }
   }
 
   Future<void> update(
@@ -428,6 +438,7 @@ class TaskActions {
     String? name,
     String? description,
     IssueType? issueType,
+    String? issueTypeName,
     int? equipmentId,
     String? location,
     TaskPriority? priority,
@@ -443,11 +454,14 @@ class TaskActions {
       ...t.attachments.where((u) => u.isNotEmpty),
       ...uploaded,
     }.toList();
+    final typedIssue = issueTypeName?.trim() ?? '';
     await _post('user/updateTask', {
       'task_link': t.taskId,
       if (name != null) 'name': name,
       if (description != null) 'description': description,
       if (issueType != null) ...issueTypeBody(issueType),
+      if (issueType == null && typedIssue.isNotEmpty)
+        'issue_type_name': typedIssue,
       if (location != null) 'location': location.trim(),
       if (equipmentId != null) 'equipment_link': equipmentId,
       if (priority != null) 'priority': priority.key,
@@ -459,6 +473,9 @@ class TaskActions {
       // When adding screenshots, merge with existing attachments so originals are preserved.
       if (uploaded.isNotEmpty) 'images': mergedImages,
     });
+    if (typedIssue.isNotEmpty) {
+      _ref.invalidate(issueTypesProvider);
+    }
   }
 
   /// Soft-deletes an open ticket; [reason] is required by the backend.

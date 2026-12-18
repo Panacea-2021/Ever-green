@@ -1768,7 +1768,9 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                                     ),
                                   ),
                                   TextSpan(
-                                    text: TaskBoardCard.formatDate(t.updatedAt),
+                                    text: TaskBoardCard.formatDateTime(
+                                      t.lastUpdated,
+                                    ),
                                     style: const TextStyle(color: WebTokens.ink),
                                   ),
                                 ],
