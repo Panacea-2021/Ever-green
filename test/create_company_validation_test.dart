@@ -713,4 +713,61 @@ void main() {
       expect(find.text('Please enter a valid Mobile Number'), findsNothing);
     });
   }
+
+  for (final isWeb in [true, false]) {
+    testWidgets(
+        'Update Company exposes all Service Type options (AMC, NC-AMC, C-AMC, Non-AMC, Regular) on ${isWeb ? "web" : "mobile"}',
+        (tester) async {
+      final repo = _RecordingAmcRepository();
+      tester.view.physicalSize =
+          isWeb ? const Size(1280, 1200) : const Size(600, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      const nonAmcExisting = Company(
+        id: 88,
+        name: 'Arctic Kitchens',
+        branchName: 'Main',
+        gstNumber: '29ABCDE1234F1Z5',
+        location: 'Hyd',
+        serviceType: CompanyServiceType.nonAmc,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+            companiesProvider
+                .overrideWith((ref) async => const [nonAmcExisting]),
+            usersListProvider.overrideWith((ref) async => const []),
+            amcRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CreateAmcScreen(
+              isWebOverride: isWeb,
+              editCompany: const {'company': nonAmcExisting},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final serviceDropdown = find.text('Non-AMC').last;
+      await tester.ensureVisible(serviceDropdown);
+      await tester.tap(serviceDropdown);
+      await tester.pumpAndSettle();
+
+      for (final option in ['AMC', 'NC-AMC', 'C-AMC', 'Non-AMC', 'Regular']) {
+        expect(find.text(option), findsWidgets);
+      }
+
+      await tester.tap(find.text('NC-AMC').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Start Date'), findsOneWidget);
+      expect(find.text('End Date'), findsOneWidget);
+    });
+  }
 }
