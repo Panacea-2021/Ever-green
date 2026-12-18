@@ -10,11 +10,13 @@ pluginManagement {
     includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
 
     repositories {
-        // Prefer Google + GCS Maven Central mirror. Avoid plugins.gradle.org —
-        // GitHub Actions runners often get HTTP 429 there for Kotlin artifacts.
+        // Prefer Google + GCS Maven Central for Android/Kotlin artifacts.
+        // Keep gradlePluginPortal last for portal-only plugins (e.g. kotlin-dsl);
+        // never point the portal at the GCS Maven mirror — that breaks APK CI.
         google()
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         maven { url = uri("https://storage.googleapis.com/download.flutter.io") }
+        gradlePluginPortal()
     }
 
     resolutionStrategy {
