@@ -128,6 +128,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Update Ramesh POC'), findsOneWidget);
+      // Access type is locked to POC with no dropdown for Company Manager.
+      expect(find.byType(DropdownButtonFormField<UserRole>), findsNothing);
+      final lockedAccessType = tester.widget<TextFormField>(
+        find.byKey(const ValueKey('locked-access-type')),
+      );
+      expect(lockedAccessType.enabled, isFalse);
+      expect(find.text('POC'), findsWidgets);
+
       // Only Company Manager's own company appears in the company picker.
       expect(find.text('Polar Foods - Hyd'), findsOneWidget);
       expect(find.text('Other Foods - Blr'), findsNothing);

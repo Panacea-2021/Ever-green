@@ -93,6 +93,58 @@ class _EditUserDialogState extends State<EditUserDialog> {
   /// company from this form. Company Manager and POC still are.
   bool get _hidesCompanyAssignment => !_role.isClientSide;
 
+  /// Locks Access type when editing Super Admin or when the signed-in actor
+  /// only has a single assignable role (e.g. Company Manager editing a POC).
+  bool get _locksRoleSelection =>
+      widget.initialRole == UserRole.superAdmin ||
+      (widget.roleChoices.length <= 1 &&
+          (widget.roleChoices.isEmpty ||
+              widget.roleChoices.contains(widget.initialRole)));
+
+  Widget _lockedReadOnlyField({
+    required String label,
+    required String value,
+    Key? fieldKey,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            _fieldLabel(label),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.lock_outline,
+              size: 13,
+              color: Colors.grey.shade500,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          key: fieldKey,
+          initialValue: value,
+          enabled: false,
+          readOnly: true,
+          style: const TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 14,
+            color: Color(0xFF808080),
+          ),
+          decoration: _inputDecoration().copyWith(
+            filled: true,
+            fillColor: const Color(0xFFF3F4F6),
+            disabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppColors.divider),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   String _lockedCompanyLabel() {
     if (widget.initialRole.isClientSide || _selectedCompanies.isEmpty) {
       return 'EverGreen';
@@ -339,36 +391,11 @@ class _EditUserDialogState extends State<EditUserDialog> {
               const SizedBox(height: 24),
               _sectionLabel('Access & assignment'),
               const SizedBox(height: 12),
-              if (widget.initialRole == UserRole.superAdmin) ...[
-                Row(
-                  children: [
-                    _fieldLabel('Access type'),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.lock_outline,
-                      size: 13,
-                      color: Colors.grey.shade500,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  initialValue: UserRole.superAdmin.label,
-                  enabled: false,
-                  readOnly: true,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 14,
-                    color: Color(0xFF808080),
-                  ),
-                  decoration: _inputDecoration().copyWith(
-                    filled: true,
-                    fillColor: const Color(0xFFF3F4F6),
-                    disabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.divider),
-                    ),
-                  ),
+              if (_locksRoleSelection) ...[
+                _lockedReadOnlyField(
+                  fieldKey: const ValueKey('locked-access-type'),
+                  label: 'Access type',
+                  value: _role.label,
                 ),
               ] else ...[
                 _fieldLabel('Access type'),
@@ -401,36 +428,10 @@ class _EditUserDialogState extends State<EditUserDialog> {
               ],
               const SizedBox(height: 16),
               if (_hidesCompanyAssignment) ...[
-                Row(
-                  children: [
-                    _fieldLabel('Company'),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.lock_outline,
-                      size: 13,
-                      color: Colors.grey.shade500,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: ValueKey('locked-company-${_role.name}'),
-                  initialValue: _lockedCompanyLabel(),
-                  enabled: false,
-                  readOnly: true,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 14,
-                    color: Color(0xFF808080),
-                  ),
-                  decoration: _inputDecoration().copyWith(
-                    filled: true,
-                    fillColor: const Color(0xFFF3F4F6),
-                    disabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.divider),
-                    ),
-                  ),
+                _lockedReadOnlyField(
+                  fieldKey: ValueKey('locked-company-${_role.name}'),
+                  label: 'Company',
+                  value: _lockedCompanyLabel(),
                 ),
               ] else ...[
                 _fieldLabel('Assign to company / AMC'),
