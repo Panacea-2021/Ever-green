@@ -10,6 +10,7 @@ import 'package:evergreen/features/tasks/presentation/screens/task_details_scree
 import 'package:evergreen/features/users/data/user_provider.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
+import 'package:evergreen/web/widgets/web_header_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -327,4 +328,81 @@ void main() {
     expect(find.text('Floor : '), findsOneWidget);
     expect(find.text('Basement 2'), findsOneWidget);
   });
+
+  for (final isWeb in [false, true]) {
+    final surface = isWeb ? 'web' : 'mobile';
+    for (final (label, expectedKey) in const [
+      ('3 Months', 'quarterly'),
+      ('6 Months', 'semi_annual'),
+      ('Yearly', 'annual'),
+    ]) {
+      testWidgets(
+          'AddEquipmentScreen ($surface) exposes PM Frequency "$label" ($expectedKey) and sends it on Save',
+          (tester) async {
+        final api = _CapturingEquipmentApi();
+        tester.view.physicalSize =
+            isWeb ? const Size(1280, 1400) : const Size(800, 2000);
+        tester.view.devicePixelRatio = isWeb ? 1 : 2.5;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserRoleProvider.overrideWithValue(UserRole.manager),
+              serviceTypesProvider.overrideWith((ref) async => const []),
+              companiesProvider.overrideWith((ref) async => const []),
+              equipmentApiProvider.overrideWithValue(api),
+            ],
+            child: MaterialApp(
+              home: AddEquipmentScreen(
+                companyId: '3',
+                isWebOverride: isWeb,
+                editEquipment: const {
+                  'id': 55,
+                  'companyId': 3,
+                  'name': 'Walk-in Cooler',
+                  'serialNumber': 'SN-55',
+                  'frequency': 'monthly',
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final freqDropdown = find.text('Monthly').last;
+        await tester.ensureVisible(freqDropdown);
+        await tester.tap(freqDropdown);
+        await tester.pumpAndSettle();
+
+        expect(find.text('3 Months'), findsWidgets);
+        expect(find.text('6 Months'), findsWidgets);
+        expect(find.text('Yearly'), findsWidgets);
+
+        final optionFinder = find.text(label).last;
+        await tester.ensureVisible(optionFinder);
+        await tester.tap(optionFinder);
+        await tester.pumpAndSettle();
+
+        if (!isWeb) {
+          final saveBtn = find.text('Save');
+          await tester.ensureVisible(saveBtn);
+          await tester.tap(saveBtn);
+          await tester.pumpAndSettle();
+        } else {
+          final container = ProviderScope.containerOf(
+            tester.element(find.text(label).last),
+          );
+          final updateAction = container
+              .read(webHeaderActionsProvider)
+              .actions
+              .firstWhere((a) => a.label == 'Update');
+          updateAction.onPressed();
+          await tester.pumpAndSettle();
+        }
+        expect(api.updatedId, 55);
+        expect(api.updatedFields?['tm_frequency'], expectedKey);
+      });
+    }
+  }
 }

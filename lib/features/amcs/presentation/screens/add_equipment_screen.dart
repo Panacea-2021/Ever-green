@@ -35,12 +35,16 @@ class AddEquipmentScreen extends ConsumerStatefulWidget {
   /// Optional test hook overriding camera/gallery selection.
   final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
 
+  /// Test-only override to exercise the Web layout on VM.
+  final bool? isWebOverride;
+
   const AddEquipmentScreen({
     super.key,
     required this.companyId,
     this.companyName,
     this.editEquipment,
     @visibleForTesting this.imagePickerOverride,
+    @visibleForTesting this.isWebOverride,
   });
 
   bool get isEdit => editEquipment != null;
@@ -85,6 +89,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   bool _restoringEdit = false;
 
   bool get _isEdit => _editData != null;
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
 
   static const Color _green = Color(0xFF106220);
   static const Color _resetBorder = Color(0x80155622); // rgba(21,86,34,0.5)
@@ -93,9 +98,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   static const Map<String, TmFrequency> _frequencyValues = {
     'Daily': TmFrequency.daily,
     'Weekly': TmFrequency.weekly,
+    'Bi-Weekly': TmFrequency.biweekly,
     'Monthly': TmFrequency.monthly,
     'Bi-Monthly': TmFrequency.biMonthly,
-    'Bi-Weekly': TmFrequency.biweekly,
+    '3 Months': TmFrequency.quarterly,
+    '6 Months': TmFrequency.semiAnnual,
+    'Yearly': TmFrequency.annual,
   };
 
   static const int _firstManufacturerYear = 1970;
@@ -230,7 +238,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   @override
   Widget build(BuildContext context) {
     // Register header actions for web
-    if (kIsWeb) {
+    if (_isWeb) {
       // While a refreshed edit page reloads its record, keep the edit heading
       // and hide the create-only actions so the page never flashes "Add".
       final editing = _isEdit || _restoringEdit;
@@ -268,12 +276,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: kIsWeb ? const Color(0xFFF7F9F7) : Colors.white,
+        backgroundColor: _isWeb ? const Color(0xFFF7F9F7) : Colors.white,
         resizeToAvoidBottomInset: true,
         body: Stack(
           children: [
             Positioned.fill(
-              child: kIsWeb
+              child: _isWeb
                   ? Opacity(
                       opacity: 0.25,
                       child: Image.asset(
@@ -295,11 +303,11 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               bottom: false,
               child: Column(
                 children: [
-                  if (!kIsWeb) _buildHeader(context),
+                  if (!_isWeb) _buildHeader(context),
                   Expanded(
                     child: _restoringEdit
                         ? const Center(child: CircularProgressIndicator())
-                        : kIsWeb
+                        : _isWeb
                             ? SingleChildScrollView(
                                 padding:
                                     const EdgeInsets.fromLTRB(24, 24, 24, 32),
@@ -311,7 +319,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                                 child: _buildFormCard(),
                               ),
                   ),
-                  if (!kIsWeb) _buildBottomButtons(),
+                  if (!_isWeb) _buildBottomButtons(),
                 ],
               ),
             ),
@@ -1669,36 +1677,41 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
         content: SizedBox(
           width: 300,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final frequency in _frequencies)
-                ListTile(
-                  dense: true,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  selected: _selectedFrequency == frequency,
-                  selectedTileColor: _green.withValues(alpha: 0.12),
-                  title: Text(
-                    frequency,
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 14,
-                      fontWeight: _selectedFrequency == frequency
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                      color: _selectedFrequency == frequency
-                          ? _green
-                          : Colors.black87,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 380),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final frequency in _frequencies)
+                    ListTile(
+                      dense: true,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      selected: _selectedFrequency == frequency,
+                      selectedTileColor: _green.withValues(alpha: 0.12),
+                      title: Text(
+                        frequency,
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 14,
+                          fontWeight: _selectedFrequency == frequency
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: _selectedFrequency == frequency
+                              ? _green
+                              : Colors.black87,
+                        ),
+                      ),
+                      trailing: _selectedFrequency == frequency
+                          ? const Icon(Icons.check, color: _green, size: 18)
+                          : null,
+                      onTap: () => Navigator.pop(context, frequency),
                     ),
-                  ),
-                  trailing: _selectedFrequency == frequency
-                      ? const Icon(Icons.check, color: _green, size: 18)
-                      : null,
-                  onTap: () => Navigator.pop(context, frequency),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
         actions: [
@@ -1922,7 +1935,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   /// full `getAllCompanies` refetch (the backend also enforces active status).
   /// Edit and the website keep their current checks.
   bool _mobileCreateBlockedForInactiveCompany() {
-    if (kIsWeb || _isEdit || _companyId == null) return false;
+    if (_isWeb || _isEdit || _companyId == null) return false;
     final cached = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
     for (final company in cached) {
       if (company.id == _companyId) return !company.hasActiveStatus;
@@ -1931,10 +1944,10 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   }
 
   Future<void> _saveEquipment() async {
-    if (kIsWeb && !_validateWebEquipment()) {
+    if (_isWeb && !_validateWebEquipment()) {
       return;
     }
-    if (kIsWeb && !_isEdit && _companyId != null) {
+    if (_isWeb && !_isEdit && _companyId != null) {
       try {
         final latestCompanies = await ref.refresh(companiesProvider.future);
         if (!mounted) return;
@@ -1979,7 +1992,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       _snack('Please wait for the image to finish uploading', error: true);
       return;
     }
-    if (!kIsWeb && !_isEdit && (_imageUrl ?? '').isEmpty) {
+    if (!_isWeb && !_isEdit && (_imageUrl ?? '').isEmpty) {
       _snack('Please upload an equipment image', error: true);
       _showImagePickerDialog();
       return;
@@ -2035,7 +2048,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       final successMsg = _isEdit
           ? 'Equipment updated successfully!'
           : 'Equipment added successfully!';
-      if (kIsWeb) {
+      if (_isWeb) {
         ref.invalidate(equipmentsProvider);
         ref.invalidate(equipmentInfoProvider);
         if (_isEdit) ref.invalidate(tasksProvider);
