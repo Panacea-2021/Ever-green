@@ -537,7 +537,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     }
     final issueTypeText = _issueTypeController.text.trim();
     if (issueTypeText.isEmpty) {
-      return _snack(l10n?.pleaseChooseIssueType ?? 'Please enter issue');
+      return _snack(l10n?.pleaseChooseIssueType ?? 'Please enter issue type');
     }
     if (subject.isEmpty) return _snack(l10n?.pleaseEnterSubject ?? 'Please enter a subject');
     final issueType = await _resolveTypedIssueType(issueTypeText, issueTypes);

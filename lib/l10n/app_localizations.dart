@@ -1038,7 +1038,7 @@ abstract class AppLocalizations {
   /// No description provided for @pleaseChooseIssueType.
   ///
   /// In en, this message translates to:
-  /// **'Please enter issue'**
+  /// **'Please enter issue type'**
   String get pleaseChooseIssueType;
 
   /// No description provided for @pleaseEnterSubject.

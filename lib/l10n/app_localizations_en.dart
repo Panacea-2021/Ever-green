@@ -486,7 +486,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get closeItBeforeRaisingAnother => 'Close it before raising another.';
 
   @override
-  String get pleaseChooseIssueType => 'Please enter issue';
+  String get pleaseChooseIssueType => 'Please enter issue type';
 
   @override
   String get pleaseEnterSubject => 'Please enter a subject';
