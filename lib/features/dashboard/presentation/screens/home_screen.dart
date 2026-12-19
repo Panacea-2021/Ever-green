@@ -276,8 +276,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
       return TaskCounts(byStatus);
     }
-    // POC counts come from getAllTasksCount (only the tickets this POC
-    // created). Do not wait for the full task list.
+    // POC counts come from taskCountsProvider (all active/completed/confirmed
+    // tasks of the POC's companies plus any tickets raised by the POC).
     if (!kIsWeb && role == UserRole.client) {
       return ref.watch(taskCountsProvider).valueOrNull;
     }

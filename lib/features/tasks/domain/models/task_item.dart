@@ -511,7 +511,8 @@ class TaskItem {
   int? get managerId => source?.manager?.id;
   int? get clientId => source?.client?.id;
   String get clientPhone => source?.client?.phone ?? '';
-  int? get companyId => source?.company?.id ?? source?.equipment?.companyId;
+  int? get companyId =>
+      source?.company?.id ?? source?.equipment?.companyId ?? source?.companyId;
   int? get equipmentId => source?.equipment?.id;
   backend.CallType? get callType => source?.callType;
   backend.HoldReason? get activeHold => source?.activeHold;

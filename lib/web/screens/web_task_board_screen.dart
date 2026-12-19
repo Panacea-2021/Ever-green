@@ -4,10 +4,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/auth/permissions.dart';
 import '../../core/data/evergreen_repository.dart';
-import '../../core/models/backend_models.dart' show ServiceTask;
+import '../../core/models/backend_models.dart' show Company, ServiceTask;
 import '../../core/router/routes.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/branches/data/branch_provider.dart';
+import '../../features/profile/data/my_companies_provider.dart';
 import '../../features/tasks/data/task_provider.dart';
 import '../../features/tasks/domain/models/task_item.dart';
 import '../../features/tasks/presentation/screens/task_board_screen.dart'
@@ -231,11 +232,17 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
           .where((t) => t.clientId != null && t.clientId == user?.backendId)
           .toList();
     } else {
+      final clientCompanies = role == UserRole.client &&
+              (user?.companies.isEmpty ?? true) &&
+              ref.exists(myCompaniesProvider)
+          ? (ref.watch(myCompaniesProvider).valueOrNull ?? const <Company>[])
+          : const <Company>[];
       scopedList = scopeTasksForUserBoard(
         all,
         user: user,
         role: role,
         knownBranches: knownBranches,
+        clientCompanies: clientCompanies,
       );
     }
     List<TaskItem> visible = _filter == _BoardFilter.deleted

@@ -861,6 +861,7 @@ class ServiceTask {
   final DateTime? closedAt;
   final String? resolutionNotes;
   final String? rejectionReason;
+  final int? companyId;
 
   /// Contact details of an individual ticket (one with no equipment).
   final String? companyName;
@@ -924,6 +925,7 @@ class ServiceTask {
     this.closedAt,
     this.resolutionNotes,
     this.rejectionReason,
+    this.companyId,
     this.companyName,
     this.contactName,
     this.contactPhone,
@@ -1051,6 +1053,18 @@ class ServiceTask {
       closedAt: _date(task['closed_at']),
       resolutionNotes: _strOrNull(task['resolution_notes']),
       rejectionReason: _strOrNull(task['rejection_reason']),
+      companyId: _intOrNull(task['company_link']) ??
+          _intOrNull(task['company_id']) ??
+          _intOrNull(task['companyId']) ??
+          _intOrNull(_map(task['company'])?['id']) ??
+          _intOrNull(json['company_link']) ??
+          _intOrNull(json['company_id']) ??
+          _intOrNull(json['companyId']) ??
+          _intOrNull(_map(json['company'])?['id']) ??
+          _intOrNull(equipment?['company_link']) ??
+          _intOrNull(equipment?['company_id']) ??
+          _intOrNull(equipment?['companyId']) ??
+          _intOrNull(_map(equipment?['company'])?['id']),
       companyName: _strOrNull(task['company_name']) ??
           _strOrNull(task['companyName']) ??
           _strOrNull(_map(task['company'])?['company_name']) ??

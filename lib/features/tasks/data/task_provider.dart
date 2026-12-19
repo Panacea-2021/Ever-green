@@ -71,6 +71,23 @@ final taskByIdProvider =
   }
 });
 
+bool taskMatchesClientScope(
+  TaskItem t, {
+  required int userId,
+  Set<int> companyIds = const {},
+  Set<String> companyNames = const {},
+}) {
+  if (t.clientId != null && t.clientId == userId) return true;
+  if (companyIds.isEmpty && companyNames.isEmpty) return false;
+  final cid = t.companyId;
+  if (cid != null && cid > 0) return companyIds.contains(cid);
+  final rawName = t.companyName.trim().toLowerCase();
+  if (rawName.isEmpty) return false;
+  if (companyNames.contains(rawName)) return true;
+  final baseName = rawName.split(' - ').first.trim();
+  return baseName.isNotEmpty && companyNames.contains(baseName);
+}
+
 /// Scopes [all] tasks to match the exact task list shown on the signed-in
 /// role's primary Tasks / My Tasks / My Service Tasks board.
 List<TaskItem> scopeTasksForRoleBoard(
@@ -82,7 +99,18 @@ List<TaskItem> scopeTasksForRoleBoard(
   String? technicianLocation,
   Iterable<String> technicianCompanyBranches = const [],
   Iterable<String> knownBranches = const [],
+  Iterable<int> clientCompanyIds = const [],
+  Iterable<String> clientCompanyNames = const [],
 }) {
+  final companyIdSet = <int>{
+    for (final id in clientCompanyIds)
+      if (id > 0) id,
+  };
+  final companyNameSet = <String>{
+    for (final name in clientCompanyNames)
+      if (name.trim().isNotEmpty) name.trim().toLowerCase(),
+  };
+
   if (isWeb) {
     if (role.isTechnicianLevel) {
       return all
@@ -99,7 +127,14 @@ List<TaskItem> scopeTasksForRoleBoard(
     }
     if (role == UserRole.client) {
       return all
-          .where((t) => t.clientId != null && t.clientId == userId)
+          .where(
+            (t) => taskMatchesClientScope(
+              t,
+              userId: userId,
+              companyIds: companyIdSet,
+              companyNames: companyNameSet,
+            ),
+          )
           .toList();
     }
     return all.toList();
@@ -123,7 +158,14 @@ List<TaskItem> scopeTasksForRoleBoard(
     });
   } else if (role == UserRole.client) {
     scoped = all.where(
-      (t) => t.clientId != null && t.clientId == userId && !t.isDeleted,
+      (t) =>
+          !t.isDeleted &&
+          taskMatchesClientScope(
+            t,
+            userId: userId,
+            companyIds: companyIdSet,
+            companyNames: companyNameSet,
+          ),
     );
   } else if (role == UserRole.coldRoomTechnician ||
       role == UserRole.technician) {
@@ -145,13 +187,14 @@ List<TaskItem> scopeTasksForRoleBoard(
 }
 
 /// Convenience wrapper for [scopeTasksForRoleBoard] that forwards the signed-in
-/// technician's branch/location fields when available.
+/// technician's branch/location and POC company metadata when available.
 List<TaskItem> scopeTasksForUserBoard(
   Iterable<TaskItem> all, {
   required User? user,
   required UserRole role,
   bool isWeb = kIsWeb,
   Iterable<String> knownBranches = const [],
+  Iterable<Company> clientCompanies = const [],
 }) =>
     scopeTasksForRoleBoard(
       all,
@@ -163,6 +206,18 @@ List<TaskItem> scopeTasksForUserBoard(
       technicianCompanyBranches:
           user?.companies.map((c) => c.branchName) ?? const [],
       knownBranches: knownBranches,
+      clientCompanyIds: [
+        for (final c in user?.companies ?? const <UserCompany>[])
+          if (c.id > 0) c.id,
+        for (final c in clientCompanies)
+          if (c.id > 0) c.id,
+      ],
+      clientCompanyNames: [
+        for (final c in user?.companies ?? const <UserCompany>[])
+          if (c.name.trim().isNotEmpty) c.name.trim(),
+        for (final c in clientCompanies)
+          if (c.name.trim().isNotEmpty) c.name.trim(),
+      ],
     );
 
 /// Counts [tasks] across every backend [ServiceStatus] bucket so Dashboard and
