@@ -15,6 +15,7 @@ import 'package:evergreen/features/messaging/presentation/screens/messages_scree
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:evergreen/shared/widgets/app_drawer.dart';
+import 'package:evergreen/web/widgets/web_module_frame.dart';
 import 'package:evergreen/web/widgets/web_side_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -176,6 +177,7 @@ void main() {
           reason: 'Web nav leaked Messages for $blocked',
         );
       }
+      expect(WebModuleFrame.shouldShowBackButton(Routes.messages), isFalse);
     });
 
     testWidgets('AppDrawer shows Messages for clientAdmin and hides for technician',
@@ -226,6 +228,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Messages'), findsNothing);
+      expect(WebModuleFrame.shouldShowBackButton(Routes.messages), isFalse);
     });
   });
 
@@ -241,6 +244,7 @@ void main() {
         validateTextOnlyMessage('a' * (maxTextMessageLength + 1)).error,
         contains('$maxTextMessageLength'),
       );
+      expect(WebModuleFrame.shouldShowBackButton(Routes.messages), isFalse);
     });
 
     test('isMessagingPeerEligible enforces 4-role isolation and company boundaries',
@@ -264,6 +268,7 @@ void main() {
       expect(isMessagingPeerEligible(_acmeClient, _acmeManager), isTrue);
       expect(isMessagingPeerEligible(_acmeClient, _betaClient), isFalse);
       expect(isMessagingPeerEligible(_acmeClient, _tech), isFalse);
+      expect(WebModuleFrame.shouldShowBackButton(Routes.messages), isFalse);
     });
   });
 
@@ -396,6 +401,7 @@ void main() {
         ),
         throwsA(isA<RepositoryException>()),
       );
+      expect(WebModuleFrame.shouldShowBackButton(Routes.messages), isFalse);
     });
   });
 
@@ -509,6 +515,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Unit 2 compressor check needed'), findsWidgets);
+      expect(WebModuleFrame.shouldShowBackButton(Routes.messages), isFalse);
     });
 
     testWidgets('mobile master-detail opens thread and returns to conversation list',
@@ -541,6 +548,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('messages-mobile-back-button')));
       await tester.pumpAndSettle();
       expect(find.text('RECENT CHATS'), findsOneWidget);
+      expect(WebModuleFrame.shouldShowBackButton(Routes.messages), isFalse);
     });
   });
 }
