@@ -212,7 +212,7 @@ void main() {
 
     final highlightedTitles = [
       'Users',
-      'Companies',
+      'AMCs',
       'Tasks',
       'POC',
       'Company Managers',
@@ -232,7 +232,7 @@ void main() {
       );
     }
 
-    final summarySurface = _metricSurface(find.text('Companies').first);
+    final summarySurface = _metricSurface(find.text('AMCs').first);
     final summaryDecoration = tester
         .widget<AnimatedContainer>(summarySurface)
         .decoration! as BoxDecoration;
@@ -272,7 +272,7 @@ void main() {
 
     expect(
       find.ancestor(
-        of: find.text('Companies').first,
+        of: find.text('AMCs').first,
         matching: find.byType(AnimatedContainer),
       ),
       findsOneWidget,
@@ -290,7 +290,7 @@ void main() {
     );
     expect(find.byType(LineChart), findsNothing);
 
-    final title = find.text('Companies').first;
+    final title = find.text('AMCs').first;
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     final position = tester.getCenter(title);
     await mouse.addPointer(location: position);
@@ -313,7 +313,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     final pressedScale = tester.widget<AnimatedScale>(
       find.ancestor(
-        of: find.text('Companies').first,
+        of: find.text('AMCs').first,
         matching: find.byType(AnimatedScale),
       ),
     );
@@ -322,7 +322,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     final releasedScale = tester.widget<AnimatedScale>(
       find.ancestor(
-        of: find.text('Companies').first,
+        of: find.text('AMCs').first,
         matching: find.byType(AnimatedScale),
       ),
     );
@@ -487,9 +487,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Every company, including regular, inactive, and expired.
+      // Every AMC/company, including regular, inactive, and expired.
       final companiesCard =
-          find.ancestor(of: find.text('Companies').first, matching: find.byType(InkWell)).first;
+          find.ancestor(of: find.text('AMCs').first, matching: find.byType(InkWell)).first;
       expect(find.descendant(of: companiesCard, matching: find.text('5')), findsOneWidget);
 
       // 12 tasks total (2+1+3+4+2) from live taskCountsProvider.

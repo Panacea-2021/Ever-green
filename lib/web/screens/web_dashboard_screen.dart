@@ -210,9 +210,9 @@ class _WebOrganizationSections extends ConsumerWidget {
               onTap: onOpenUsers,
             ),
             _WebDashboardMetricCard(
-              title: 'Companies',
+              title: 'AMCs',
               value: companyCount ?? 0,
-              subtitle: 'All companies',
+              subtitle: 'All AMCs',
               icon: Icons.apartment_outlined,
               color: WebDashboardScreen._green,
               highlight: true,

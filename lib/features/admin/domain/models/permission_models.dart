@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 /// Permission module categories matching backend enum
 enum PermissionModule {
   dashboard,
@@ -20,7 +22,7 @@ extension PermissionModuleX on PermissionModule {
       case PermissionModule.users:
         return 'Users';
       case PermissionModule.companies:
-        return 'Companies';
+        return kIsWeb ? 'AMCs' : 'Companies';
       case PermissionModule.equipment:
         return 'Equipment';
       case PermissionModule.tasks:

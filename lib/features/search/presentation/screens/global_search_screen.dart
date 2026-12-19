@@ -447,7 +447,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
           decoration: InputDecoration(
             hintText:
-                'Search companies, equipment, tasks, floor, reports, ticket ID…',
+                'Search ${kIsWeb ? 'AMCs' : 'companies'}, equipment, tasks, floor, reports, ticket ID…',
             hintStyle: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 14,
@@ -790,7 +790,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                       SizedBox(
                         width: w,
                         child: _WebTabTile(
-                          label: tab.label,
+                          label: tab == SearchTab.companies ? 'AMCs' : tab.label,
                           icon: _webTabIcon(tab),
                           accent: _webTabAccent(tab),
                           active: tab == selected,
@@ -877,15 +877,15 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       // Show skeleton loading grid instead of spinner
       return _buildWebSkeletonGrid();
     }
+    final noun = tab == SearchTab.companies ? 'AMCs' : tab.label.toLowerCase();
     if (r.failed) {
       return _centerMsg(
         Icons.cloud_off_outlined,
-        "Couldn't load ${tab.label.toLowerCase()}",
+        "Couldn't load $noun",
         'Check your connection and try again.',
         onRetry: r.retry,
       );
     }
-    final noun = tab.label.toLowerCase();
     if (r.hits.isEmpty) {
       return _query.isEmpty
           ? _centerMsg(Icons.inbox_outlined, 'No $noun yet', 'Nothing to show here.')
