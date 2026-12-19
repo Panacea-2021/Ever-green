@@ -471,7 +471,15 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final gst = _gstController.text.trim().toUpperCase();
     final email = _companyEmailController.text.trim();
     final address = _addressController.text.trim();
-    if (name.isEmpty) return 'Please enter company name';
+    final companyNameError = Validators.companyName(name);
+    if (companyNameError != null) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..['companyName'] = companyNameError;
+      });
+      return companyNameError;
+    }
     if (branch.isEmpty) return 'Please enter branch name';
     if (email.isNotEmpty && Validators.email(email) != null) {
       return 'Please enter a valid company email';
@@ -789,6 +797,39 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     return null;
   }
 
+  void _onCompanyNameChanged(String value) {
+    final v = value.trim();
+    final err = v.isEmpty
+        ? null
+        : Validators.companyName(
+            v,
+            emptyMessage: _isWeb
+                ? 'Please fill Company Name'
+                : 'Please enter company name',
+          );
+    setState(() {
+      if (err != null) {
+        _webErrors['companyName'] = err;
+      } else {
+        _webErrors.remove('companyName');
+      }
+    });
+  }
+
+  void _onManagerNameChanged(String value) {
+    final v = value.trim();
+    final err = v.isNotEmpty && RegExp(r'\d').hasMatch(v)
+        ? 'Name must contain only characters, not numbers'
+        : null;
+    setState(() {
+      if (err != null) {
+        _webErrors['managerName'] = err;
+      } else {
+        _webErrors.remove('managerName');
+      }
+    });
+  }
+
   void _onManagerMobileChanged(String value) {
     final v = value.trim();
     final err = Validators.mobileInput(v) ??
@@ -862,6 +903,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
     if (mgrName.isEmpty) {
       errors['managerName'] = 'Please fill Name';
+    } else if (RegExp(r'\d').hasMatch(mgrName)) {
+      errors['managerName'] = 'Name must contain only characters, not numbers';
     }
     if (mgrMobile.isEmpty) {
       errors['managerMobile'] = 'Please fill Mobile Number';
@@ -964,7 +1007,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final gst = _gstController.text.trim().toUpperCase();
     final address = _addressController.text.trim();
 
-    if (name.isEmpty) errors['companyName'] = 'Please fill Company Name';
+    final companyNameError = Validators.companyName(
+      name,
+      emptyMessage: 'Please fill Company Name',
+    );
+    if (companyNameError != null) errors['companyName'] = companyNameError;
     if (branch.isEmpty) errors['branchName'] = 'Please fill Branch Name';
     if (gst.isEmpty) {
       errors['gst'] = 'Please fill GST Number';
@@ -1696,6 +1743,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter company name',
               icon: Icons.business_outlined,
               hasError: _webErrors.containsKey('companyName'),
+              onChanged: _onCompanyNameChanged,
             ),
           ),
         ),
@@ -1835,6 +1883,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter name',
               icon: Icons.person_outline,
               hasError: _webErrors.containsKey('managerName'),
+              onChanged: _onManagerNameChanged,
             ),
           ),
         ),
@@ -2724,11 +2773,16 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 22),
 
-            WebForm.labeledField(
-              'Company Name *',
-              _pillField(
-                controller: _companyController,
-                hint: 'Enter company name',
+            _withMobileError(
+              'companyName',
+              WebForm.labeledField(
+                'Company Name *',
+                _pillField(
+                  controller: _companyController,
+                  hint: 'Enter company name',
+                  hasError: _webErrors.containsKey('companyName'),
+                  onChanged: _onCompanyNameChanged,
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -2877,9 +2931,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 22),
 
-            WebForm.labeledField(
-              'Name',
-              _pillField(controller: _nameController, hint: 'Enter name'),
+            _withMobileError(
+              'managerName',
+              WebForm.labeledField(
+                'Name',
+                _pillField(
+                  controller: _nameController,
+                  hint: 'Enter name',
+                  hasError: _webErrors.containsKey('managerName'),
+                  onChanged: _onManagerNameChanged,
+                ),
+              ),
             ),
             const SizedBox(height: 16),
             _withMobileError(

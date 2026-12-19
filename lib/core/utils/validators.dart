@@ -55,6 +55,19 @@ class Validators {
     return null;
   }
 
+  /// Validates company names (required, and must not contain digits/integers).
+  static String? companyName(
+    String? value, {
+    String emptyMessage = 'Please enter company name',
+  }) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) return emptyMessage;
+    if (RegExp(r'\d').hasMatch(trimmed)) {
+      return 'Company name must not contain numbers';
+    }
+    return null;
+  }
+
   static String? email(String? value) {
     final trimmed = value?.trim() ?? '';
     if (trimmed.isEmpty) {

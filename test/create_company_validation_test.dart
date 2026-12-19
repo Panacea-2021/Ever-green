@@ -1038,4 +1038,70 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  for (final role in const [UserRole.superAdmin, UserRole.manager]) {
+    for (final isWeb in const [true, false]) {
+      testWidgets(
+          '$role ${isWeb ? 'web' : 'mobile'} CreateAmcScreen rejects integers in Company Name',
+          (tester) async {
+        final repo = _RecordingAmcRepository();
+        tester.view.physicalSize =
+            isWeb ? const Size(1280, 1200) : const Size(480, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserRoleProvider.overrideWithValue(role),
+              currentUserProvider.overrideWithValue(
+                User(
+                  id: '1',
+                  name: 'User',
+                  email: 'user@test.com',
+                  role: role,
+                ),
+              ),
+              companiesProvider.overrideWith((ref) async => const []),
+              usersListProvider.overrideWith((ref) async => const []),
+              amcRepositoryProvider.overrideWithValue(repo),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: CreateAmcScreen(isWebOverride: isWeb),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        Finder byHint(String hint) => find.byWidgetPredicate(
+              (w) => w is TextField && w.decoration?.hintText == hint,
+            );
+
+        await tester.enterText(byHint('Enter company name'), '12345');
+        await tester.pump();
+        expect(find.text('Company name must not contain numbers'), findsOneWidget);
+
+        await tester.enterText(byHint('Enter company name'), 'Acme 99');
+        await _selectBranch(tester, 'Hyderabad');
+        await tester.enterText(byHint('Enter GST number'), '29ABCDE1234F1Z5');
+        await tester.ensureVisible(byHint('Enter company address'));
+        await tester.enterText(byHint('Enter company address'), 'Road 1');
+
+        final createBtn = find.text('Create');
+        await tester.ensureVisible(createBtn);
+        await tester.tap(createBtn);
+        await tester.pumpAndSettle();
+
+        expect(repo.createCalls, 0);
+        expect(
+          find.text('Company name must not contain numbers'),
+          findsWidgets,
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      });
+    }
+  }
 }
