@@ -5,7 +5,7 @@ import '../../auth/domain/models/user_model.dart';
 
 /// The result groups shown as tabs on the global search screen.
 enum SearchTab {
-  companies('Companies'),
+  companies('AMCs'),
   equipments('Equipments'),
   tasks('Tasks'),
   reports('Reports'),

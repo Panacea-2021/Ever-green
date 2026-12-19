@@ -149,9 +149,9 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
             child: AmcEmptyState(
               message: companies.isEmpty
                   ? canManage
-                      ? 'No companies yet'
-                      : 'No companies are linked to your account. Ask your administrator to link your user to the company.'
-                  : 'No companies found',
+                      ? 'No AMCs yet'
+                      : 'No AMCs are linked to your account. Ask your administrator to link your user to the company.'
+                  : 'No AMCs found',
             ),
           );
         }

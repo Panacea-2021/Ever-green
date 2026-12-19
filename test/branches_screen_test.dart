@@ -42,13 +42,17 @@ class _DummyApiClient implements ApiClient {
 }
 
 class _StubApiClient implements ApiClient {
-  _StubApiClient({required this.onPost, this.onGet});
+  _StubApiClient({required this.onPost, this.onGet, this.onPut});
 
   final Future<Either<Failure, Response<dynamic>>> Function(
     String path,
     dynamic data,
   ) onPost;
   final Future<Either<Failure, Response<dynamic>>> Function(String path)? onGet;
+  final Future<Either<Failure, Response<dynamic>>> Function(
+    String path,
+    dynamic data,
+  )? onPut;
 
   @override
   Future<Either<Failure, T>> post<T>(
@@ -70,9 +74,24 @@ class _StubApiClient implements ApiClient {
     T Function(dynamic data)? parser,
   }) async {
     if (onGet == null) {
-      return Left(Failure.server(message: 'Not found', statusCode: 404));
+      return Left(Failure.server(message: 'Route not found', statusCode: 404));
     }
     final res = await onGet!(path);
+    return res.map((r) => (parser != null ? parser(r.data) : r.data) as T);
+  }
+
+  @override
+  Future<Either<Failure, T>> put<T>(
+    String path, {
+    dynamic data,
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+    T Function(dynamic data)? parser,
+  }) async {
+    if (onPut == null) {
+      return Left(Failure.server(message: 'Route not found', statusCode: 404));
+    }
+    final res = await onPut!(path, data);
     return res.map((r) => (parser != null ? parser(r.data) : r.data) as T);
   }
 
@@ -246,6 +265,53 @@ void main() {
 
       final all = await repo.getBranches(includeInactive: true);
       expect(all.map((b) => b.name).toList(), ['Archived', 'Kochi']);
+    });
+
+    test('updateBranch tries PUT user/updateBranch/:id when POST returns 404 and does not latch fallback on business errors',
+        () async {
+      final putPaths = <String>[];
+      var postGetCalls = 0;
+      final repo = BranchRepository(
+        api: _StubApiClient(
+          onPost: (path, _) async {
+            if (path == 'user/getBranches') {
+              postGetCalls++;
+              return Right(
+                Response(
+                  requestOptions: RequestOptions(path: path),
+                  statusCode: 200,
+                  data: {
+                    'data': [
+                      {'id': 5, 'name': 'OldName', 'is_active': true},
+                    ],
+                  },
+                ),
+              );
+            }
+            return Left(Failure.server(message: 'Cannot POST', statusCode: 404));
+          },
+          onPut: (path, data) async {
+            putPaths.add(path);
+            return Right(
+              Response(
+                requestOptions: RequestOptions(path: path),
+                statusCode: 200,
+                data: {
+                  'data': {'id': 5, 'name': 'NewName', 'is_active': true},
+                },
+              ),
+            );
+          },
+        ),
+        store: _MemoryKeyValueStore(),
+        seedBranchNames: () => const [],
+      );
+
+      final updated = await repo.updateBranch(5, name: 'NewName');
+      expect(updated.name, 'NewName');
+      expect(putPaths, ['user/updateBranch/5']);
+      await repo.getBranches(includeInactive: true);
+      expect(postGetCalls, 2);
     });
   });
 

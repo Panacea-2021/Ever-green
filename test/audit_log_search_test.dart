@@ -54,13 +54,23 @@ void main() {
         ),
         AuditLogEntry(
           id: '2',
-          actorName: 'Bob POC',
-          actorRole: 'POC',
+          actorName: 'Alice Manager',
+          actorRole: 'Company Manager',
           action: AuditAction.updated,
           entity: AuditEntity.user,
-          entityName: 'Bob Profile',
+          entityName: 'Alice Profile',
           details: 'Updated phone',
           timestamp: DateTime(2026, 10, 2, 11, 0),
+        ),
+        AuditLogEntry(
+          id: '3',
+          actorName: 'Bob POC',
+          actorRole: 'POC',
+          action: AuditAction.created,
+          entity: AuditEntity.task,
+          entityName: 'Other User Ticket',
+          details: 'Created by Bob',
+          timestamp: DateTime(2026, 10, 3, 9, 0),
         ),
       ]);
 
@@ -83,9 +93,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Initial unfiltered load shows both entries.
+      // Initial unfiltered load shows only Alice's entries (never Bob POC's).
       expect(find.text('Chiller Repair'), findsOneWidget);
-      expect(find.text('Bob Profile'), findsOneWidget);
+      expect(find.text('Alice Profile'), findsOneWidget);
+      expect(find.text('Other User Ticket'), findsNothing);
 
       // Type into search field and tap the search button immediately.
       final field = find.byKey(const ValueKey('audit-mobile-search-field'));
@@ -97,23 +108,24 @@ void main() {
 
       expect(repo.recordedSearches.last, 'Chiller');
       expect(find.text('Chiller Repair'), findsOneWidget);
-      expect(find.text('Bob Profile'), findsNothing);
+      expect(find.text('Alice Profile'), findsNothing);
 
-      // Clear search restores both entries.
+      // Clear search restores both owned entries.
       await tester.tap(find.byKey(const ValueKey('audit-mobile-search-clear')));
       await tester.pumpAndSettle();
 
       expect(repo.recordedSearches.last, '');
       expect(find.text('Chiller Repair'), findsOneWidget);
-      expect(find.text('Bob Profile'), findsOneWidget);
+      expect(find.text('Alice Profile'), findsOneWidget);
+      expect(find.text('Other User Ticket'), findsNothing);
 
       // Typing + debounce (350ms) also triggers search.
-      await tester.enterText(field, 'Bob');
+      await tester.enterText(field, 'Profile');
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
 
-      expect(repo.recordedSearches.last, 'Bob');
-      expect(find.text('Bob Profile'), findsOneWidget);
+      expect(repo.recordedSearches.last, 'Profile');
+      expect(find.text('Alice Profile'), findsOneWidget);
       expect(find.text('Chiller Repair'), findsNothing);
     },
   );

@@ -210,9 +210,9 @@ class _WebOrganizationSections extends ConsumerWidget {
               onTap: onOpenUsers,
             ),
             _WebDashboardMetricCard(
-              title: 'Companies',
+              title: 'AMCs',
               value: companyCount ?? 0,
-              subtitle: 'All companies',
+              subtitle: 'All AMCs',
               icon: Icons.apartment_outlined,
               color: WebDashboardScreen._green,
               highlight: true,
@@ -701,7 +701,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
         ),
       _DashboardReportMetric.tasks => (
           l10n?.openLabel ?? 'Open',
-          l10n?.closedLabel ?? 'Closed'
+          l10n?.closedLabel ?? 'Confirmed'
         ),
       _DashboardReportMetric.equipment => (
           l10n?.equipmentLabel ?? 'Equipment',
@@ -763,7 +763,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
                 coloredBorder: false,
               ),
               _WebDashboardMetricCard(
-                title: l10n?.closedTasks ?? 'Closed Tasks',
+                title: l10n?.closedTasks ?? 'Confirmed Tasks',
                 value: closedCount,
                 icon: Icons.task_alt,
                 color: const Color(0xFF5B899E),

@@ -11,8 +11,8 @@ import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../../core/router/routes.dart';
-import '../../../../core/utils/camera_capture.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../tasks/domain/models/task_item.dart' show TaskStatus;
 import '../../../tasks/presentation/screens/task_board_screen.dart'
     show TaskBoardScope;
@@ -156,18 +156,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _pickAndPreviewPhoto(ImageSource source, User user) async {
     try {
-      final picker = widget.imagePickerOverride;
-      final picked = picker != null
-          ? await picker(source)
-          : (kIsWeb && source == ImageSource.camera)
-              ? await captureWebPhoto(context)
-              : await ImagePicker().pickImage(
-                  source: source,
-                  maxWidth: 1024,
-                  imageQuality: 80,
-                );
+      final picked = await pickValidatedUploadImage(
+        source,
+        context: context,
+        imagePickerOverride: widget.imagePickerOverride,
+      );
       if (picked == null || !mounted) return;
-      await validateUploadImageSize(picked);
       final Uint8List? previewBytes = (kIsWeb || _managerMobilePhoto(user))
           ? await picked.readAsBytes()
           : null;

@@ -57,19 +57,29 @@ Future<void> _pumpAdd(
 }
 
 Future<void> _openYearPicker(WidgetTester tester) async {
-  await tester.ensureVisible(find.text('Manufacturer Year'));
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pump();
+  await tester.drag(
+    find.byType(SingleChildScrollView).first,
+    const Offset(0, -600),
+  );
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Manufacturer Year'));
+  await tester.ensureVisible(find.text('Select manufacturer year'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Select manufacturer year'));
   await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('placeholders say Equipment Name, Location, and Floor',
+  testWidgets('labels and placeholders show Equipment Name, Location, and Floor',
       (tester) async {
     await _pumpAdd(tester);
-    expect(find.text('Equipment Name'), findsOneWidget);
+    expect(find.textContaining('Equipment Name'), findsOneWidget);
     expect(find.text('Location'), findsOneWidget);
     expect(find.text('Floor'), findsOneWidget);
+    expect(find.text('Enter equipment name'), findsOneWidget);
+    expect(find.text('Enter location'), findsOneWidget);
+    expect(find.text('Enter floor'), findsOneWidget);
     expect(find.text('Fridge'), findsNothing);
     expect(find.text('Hyderabad'), findsNothing);
   });
@@ -80,8 +90,8 @@ void main() {
       companyId: 'new',
       companies: const [Company(id: 1, name: 'Evergreen Foods')],
     );
-    await tester.ensureVisible(find.text('Company'));
-    await tester.tap(find.text('Company').first);
+    await tester.ensureVisible(find.text('Select company'));
+    await tester.tap(find.text('Select company').first);
     await tester.pumpAndSettle();
 
     expect(find.text('Select Company'), findsOneWidget);
@@ -159,7 +169,7 @@ void main() {
     );
 
     expect(find.text('1st Floor'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Floor'), '3rd Floor');
+    await tester.enterText(find.widgetWithText(TextField, '1st Floor'), '3rd Floor');
     await tester.pump();
 
     await tester.ensureVisible(find.text('Save'));
@@ -404,5 +414,76 @@ void main() {
         expect(api.updatedFields?['tm_frequency'], expectedKey);
       });
     }
+  }
+
+  for (final isWeb in [false, true]) {
+    final surface = isWeb ? 'web' : 'mobile';
+    testWidgets(
+        'AddEquipmentScreen ($surface) keeps all field labels visible after typing data',
+        (tester) async {
+      tester.view.physicalSize =
+          isWeb ? const Size(1280, 1400) : const Size(800, 2000);
+      tester.view.devicePixelRatio = isWeb ? 1 : 2.5;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+            serviceTypesProvider.overrideWith((ref) async => const []),
+            companiesProvider.overrideWith(
+              (ref) async => const [Company(id: 1, name: 'Evergreen Co')],
+            ),
+          ],
+          child: MaterialApp(
+            home: AddEquipmentScreen(
+              companyId: 'new',
+              isWebOverride: isWeb,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> enter(String hint, String value) async {
+        final field = find.widgetWithText(TextField, hint);
+        await tester.ensureVisible(field);
+        await tester.enterText(field, value);
+        await tester.pump();
+      }
+
+      await enter('Enter equipment name', 'Split Chiller 1');
+      await enter('Enter make', 'Daikin');
+      await enter('Enter model number', 'DX-200');
+      await enter('Enter serial number', 'SN-9001');
+      await enter('Enter location', 'Main Kitchen');
+      await enter('Enter floor', '2nd Floor');
+      await enter('Enter description', 'Main cold room cooling unit');
+
+      for (final label in [
+        'Company *',
+        'Equipment Name *',
+        'Make',
+        'Model Number',
+        'Location',
+        'Floor',
+        'Manufacturer Year',
+        'PM Frequency',
+        'Description',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: '$surface missing $label');
+      }
+      expect(
+        find.text(isWeb ? 'Serial Number *' : 'Serial Number'),
+        findsOneWidget,
+      );
+      expect(find.text('Split Chiller 1'), findsOneWidget);
+      expect(find.text('Daikin'), findsOneWidget);
+      expect(find.text('DX-200'), findsOneWidget);
+      expect(find.text('SN-9001'), findsOneWidget);
+      expect(find.text('Main Kitchen'), findsOneWidget);
+      expect(find.text('2nd Floor'), findsOneWidget);
+      expect(find.text('Main cold room cooling unit'), findsOneWidget);
+    });
   }
 }

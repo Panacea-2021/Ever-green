@@ -104,7 +104,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get openTasks => 'Open Tasks';
 
   @override
-  String get closedTasks => 'Closed Tasks';
+  String get closedTasks => 'Confirmed Tasks';
 
   @override
   String get open => 'Open';
@@ -397,7 +397,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get openLabel => 'Open';
 
   @override
-  String get closedLabel => 'Closed';
+  String get closedLabel => 'Confirmed';
 
   @override
   String get equipmentLabel => 'Equipment';

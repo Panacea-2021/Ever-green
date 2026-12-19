@@ -6,6 +6,7 @@ import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
 import '../../branches/data/branch_provider.dart';
 import '../../notifications/data/notifications_provider.dart';
+import '../../profile/data/my_companies_provider.dart';
 import '../../tasks/data/task_provider.dart';
 import '../../tasks/domain/models/task_item.dart' as ti;
 import '../../users/data/user_provider.dart';
@@ -237,11 +238,20 @@ final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) async {
               b.name,
           ]
         : const <String>[];
+    var clientCompanies = const <Company>[];
+    if (role == UserRole.client &&
+        (user?.companies.isEmpty ?? true) &&
+        ref.exists(myCompaniesProvider)) {
+      try {
+        clientCompanies = await ref.watch(myCompaniesProvider.future);
+      } catch (_) {}
+    }
     final scoped = scopeTasksForUserBoard(
       serviceTasks.map(ti.TaskItem.fromService),
       user: user,
       role: role,
       knownBranches: knownBranches,
+      clientCompanies: clientCompanies,
     );
     return TaskCounts(countByServiceStatus(scoped));
   } catch (_) {

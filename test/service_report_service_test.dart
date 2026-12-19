@@ -236,5 +236,151 @@ void main() {
       expect(pdfText, contains('2. Tech Engineer'));
       expect(pdfText, isNot(contains('Temp User')));
     });
+
+    test(
+        'renders full chronological timeline with local times converted from naive UTC and keeps hold/resumed/reassigned steps',
+        () async {
+      String fmtExpected(DateTime d) {
+        const months = [
+          'Jan',
+          'Feb',
+          'Mar',
+          'Apr',
+          'May',
+          'Jun',
+          'Jul',
+          'Aug',
+          'Sep',
+          'Oct',
+          'Nov',
+          'Dec',
+        ];
+        final l = d.toLocal();
+        final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
+        final ampm = l.hour < 12 ? 'AM' : 'PM';
+        return '${l.day.toString().padLeft(2, '0')} ${months[l.month - 1]} ${l.year}, '
+            '${h.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')} $ampm';
+      }
+
+      final task = _sampleTask();
+      final events = [
+        TaskEvent.fromJson({
+          'id': 1,
+          'event': 'raised',
+          'actor_name': 'Priya',
+          'actor_role': 'client',
+          'created_at': '2026-10-01 04:30:00',
+        }),
+        TaskEvent.fromJson({
+          'id': 2,
+          'event': 'assigned',
+          'actor_name': 'Ajay',
+          'actor_role': 'eg_super_admin',
+          'target_name': 'Ravi',
+          'created_at': '2026-10-01T04:40:00',
+        }),
+        TaskEvent.fromJson({
+          'id': 3,
+          'event': 'accepted',
+          'actor_name': 'Ravi',
+          'actor_role': 'technician',
+          'created_at': '2026-10-01T04:45:00Z',
+        }),
+        TaskEvent.fromJson({
+          'id': 4,
+          'event': 'started',
+          'actor_name': 'Ravi',
+          'actor_role': 'technician',
+          'created_at': '2026-10-01T05:00:00Z',
+        }),
+        TaskEvent.fromJson({
+          'id': 5,
+          'event': 'hold',
+          'actor_name': 'Ravi',
+          'actor_role': 'technician',
+          'note': 'Spare Required',
+          'created_at': '2026-10-01T05:30:00Z',
+        }),
+        TaskEvent.fromJson({
+          'id': 6,
+          'event': 'resumed',
+          'actor_name': 'Ravi',
+          'actor_role': 'technician',
+          'created_at': '2026-10-01T06:15:00Z',
+        }),
+        TaskEvent.fromJson({
+          'id': 7,
+          'event': 'completed',
+          'actor_name': 'Ravi',
+          'actor_role': 'technician',
+          'created_at': '2026-10-01T07:00:00Z',
+        }),
+      ];
+
+      final bytes = await ServiceReportService.build(task, events: events);
+      final pdfText = _extractPdfText(bytes);
+      expect(pdfText, contains('Put on hold'));
+      expect(pdfText, contains('Work resumed'));
+      expect(
+        pdfText,
+        contains(fmtExpected(DateTime.utc(2026, 10, 1, 4, 30))),
+      );
+      expect(
+        pdfText,
+        contains(fmtExpected(DateTime.utc(2026, 10, 1, 4, 40))),
+      );
+      expect(
+        pdfText,
+        contains(fmtExpected(DateTime.utc(2026, 10, 1, 5, 30))),
+      );
+      expect(
+        pdfText,
+        contains(fmtExpected(DateTime.utc(2026, 10, 1, 6, 15))),
+      );
+    });
+
+    test(
+        'fallback timestamp steps separate Assigned and Accepted, include holds, and do not stamp Escalated with updatedAt',
+        () async {
+      final serviceTask = backend.ServiceTask.fromJson({
+        'id': 420,
+        'status': 'closed',
+        'technician': {'id': 7, 'name': 'Tech Engineer', 'phone': '8000000000'},
+        'accepted_by': {'id': 7, 'name': 'Tech Engineer', 'phone': '8000000000'},
+        'updated_at': '2026-10-05T18:45:00Z',
+        'task': {
+          'id': 42,
+          'ticket_no': 'TKT-42',
+          'name': 'Compressor issue',
+          'priority': 'high',
+          'escalated': true,
+          'escalation_reason': 'SLA breached',
+          'created_at': '2026-10-01T10:00:00Z',
+          'assigned_at': '2026-10-01T10:05:00Z',
+          'accepted_at': '2026-10-01T10:15:00Z',
+          'started_at': '2026-10-01T10:30:00Z',
+          'resolved_at': '2026-10-01T12:00:00Z',
+          'closed_at': '2026-10-01T12:30:00Z',
+          'hold_reason': [
+            {
+              'id': 1,
+              'hold_reason': 'spare_parts',
+              'reason': 'Waiting for valve',
+              'created_at': '2026-10-01T11:00:00Z',
+              'is_active': false,
+            },
+          ],
+        },
+      });
+      final task = TaskItem.fromService(serviceTask);
+      final bytes = await ServiceReportService.build(task);
+      final pdfText = _extractPdfText(bytes);
+      expect(pdfText, contains('Assigned'));
+      expect(pdfText, contains('Accepted'));
+      expect(pdfText, contains('Put on hold'));
+      expect(pdfText, contains('Escalated'));
+      // Updated timestamp from 5 Oct must not be printed as Escalated time.
+      expect(pdfText, isNot(contains('05 Oct 2026')));
+    });
   });
 }

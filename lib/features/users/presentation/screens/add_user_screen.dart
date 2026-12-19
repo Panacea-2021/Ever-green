@@ -13,11 +13,11 @@ import '../../../../core/data/evergreen_repository.dart' as repo;
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
 import '../../../auth/domain/models/user_model.dart';
@@ -27,10 +27,17 @@ import '../../../../features/users/data/user_provider.dart';
 import '../../data/users_repository.dart';
 
 class AddUserScreen extends ConsumerStatefulWidget {
-  const AddUserScreen({super.key, @visibleForTesting this.isWebOverride});
+  const AddUserScreen({
+    super.key,
+    @visibleForTesting this.isWebOverride,
+    @visibleForTesting this.imagePickerOverride,
+  });
 
   /// Test-only override to exercise the Web layout and Web-only rules on VM.
   final bool? isWebOverride;
+
+  /// Optional test hook overriding camera/gallery selection.
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
 
   @override
   ConsumerState<AddUserScreen> createState() => _AddUserScreenState();
@@ -56,6 +63,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   String? _mobileDuplicateError;
   XFile? _pickedAvatar;
   bool _uploadingAvatar = false;
+  String? _avatarError;
 
   String? _duplicateMobileError(
     String phone, {
@@ -1923,33 +1931,54 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     );
     if (choice == null) return;
     if (choice == 'remove') {
-      setState(() => _pickedAvatar = null);
+      setState(() {
+        _pickedAvatar = null;
+        _avatarError = null;
+      });
       return;
     }
     final source =
         choice == 'camera' ? ImageSource.camera : ImageSource.gallery;
-    setState(() => _uploadingAvatar = true);
+    setState(() {
+      _uploadingAvatar = true;
+      _avatarError = null;
+    });
     try {
-      final XFile? file;
-      if (kIsWeb && source == ImageSource.camera) {
-        file = await captureWebPhoto(context);
-      } else {
-        file = await ImagePicker().pickImage(
-          source: source,
-          maxWidth: 800,
-          imageQuality: 80,
-        );
-      }
+      final file = await pickValidatedUploadImage(
+        source,
+        context: context,
+        imagePickerOverride: widget.imagePickerOverride,
+      );
       if (!mounted) return;
-      if (file != null) setState(() => _pickedAvatar = file);
+      if (file != null) {
+        setState(() {
+          _pickedAvatar = file;
+          _avatarError = null;
+        });
+      }
+    } on repo.RepositoryException catch (e) {
+      if (!mounted) return;
+      setState(() => _avatarError = e.message);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: Colors.red.shade400,
+          ),
+        );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not open ${source.name}: $e'),
-          backgroundColor: Colors.red.shade400,
-        ),
-      );
+      final msg = 'Could not open ${source.name}: $e';
+      setState(() => _avatarError = msg);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Colors.red.shade400,
+          ),
+        );
     } finally {
       if (mounted) setState(() => _uploadingAvatar = false);
     }
@@ -2044,6 +2073,19 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
             color: Colors.grey.shade600,
           ),
         ),
+        if (_avatarError != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            _avatarError!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFFD32F2F),
+            ),
+          ),
+        ],
       ],
     );
   }

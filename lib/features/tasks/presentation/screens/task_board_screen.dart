@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/models/backend_models.dart' show Company;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
@@ -15,6 +16,7 @@ import '../../../../shared/widgets/custom_menu_icon.dart';
 import '../../../../web/theme/web_tokens.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../branches/data/branch_provider.dart';
+import '../../../profile/data/my_companies_provider.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
 import '../widgets/task_action_handler.dart';
@@ -219,11 +221,13 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         scoped = scoped.where((t) => !t.isDeleted);
       }
     } else {
+      final clientCompanies = _clientCompaniesFor(role, user);
       scoped = scopeTasksForUserBoard(
         all,
         user: user,
         role: role,
         knownBranches: knownBranches,
+        clientCompanies: clientCompanies,
       );
     }
 
@@ -264,6 +268,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     const canSeeDeleted = true;
     final showDeleted =
         canSeeDeleted && (kIsWeb ? _deletedTab : _mobileFilter == _MobileTaskFilter.deleted);
+    final deletedClientCompanies = _clientCompaniesFor(role, user);
     final deletedCount = canSeeDeleted
         ? ref
             .watch(deletedTasksProvider)
@@ -274,7 +279,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                 t.matchesQuery(_query) &&
                 _matchesDateRange(t) &&
                 _deletedRecordVisible(t, role) &&
-                _pocDeletedVisible(t, role, user?.backendId))
+                _pocDeletedVisible(t, role, user, deletedClientCompanies))
             .length
         : null;
     final loaded = async.hasValue;
@@ -1203,13 +1208,43 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
   static const String _deletedLabel = 'Deleted';
 
-  /// Mobile POC Deleted chip: only tickets this POC created, and only when
-  /// they are actually soft-deleted. Other roles are unchanged.
-  bool _pocDeletedVisible(TaskItem task, UserRole role, int? userId) {
+  List<Company> _clientCompaniesFor(UserRole role, User? user) {
+    if (role != UserRole.client ||
+        (user?.companies.isNotEmpty ?? false) ||
+        !ref.exists(myCompaniesProvider)) {
+      return const [];
+    }
+    return ref.watch(myCompaniesProvider).valueOrNull ?? const <Company>[];
+  }
+
+  /// Mobile POC Deleted chip: non-active soft-deleted tasks belonging to this
+  /// POC or their linked companies. Other roles are unchanged.
+  bool _pocDeletedVisible(
+    TaskItem task,
+    UserRole role,
+    User? user,
+    Iterable<Company> clientCompanies,
+  ) {
     if (kIsWeb || role != UserRole.client) return true;
-    return task.clientId != null &&
-        task.clientId == userId &&
-        task.isDeleted;
+    if (!task.isDeleted) return false;
+    final companyIds = <int>{
+      for (final c in user?.companies ?? const <UserCompany>[])
+        if (c.id > 0) c.id,
+      for (final c in clientCompanies)
+        if (c.id > 0) c.id,
+    };
+    final companyNames = <String>{
+      for (final c in user?.companies ?? const <UserCompany>[])
+        if (c.name.trim().isNotEmpty) c.name.trim().toLowerCase(),
+      for (final c in clientCompanies)
+        if (c.name.trim().isNotEmpty) c.name.trim().toLowerCase(),
+    };
+    return taskMatchesClientScope(
+      task,
+      userId: user?.backendId ?? 0,
+      companyIds: companyIds,
+      companyNames: companyNames,
+    );
   }
 
   /// Deleted rows for Cold Room, Company Manager, and Technician must
@@ -1229,6 +1264,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     final role = ref.watch(currentUserRoleProvider);
     final async = ref.watch(deletedTasksProvider);
     final user = ref.watch(currentUserProvider);
+    final clientCompanies = _clientCompaniesFor(role, user);
     final tasks = (async.valueOrNull ?? const [])
         .map(TaskItem.fromService)
         .where((t) {
@@ -1241,7 +1277,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
           return t.matchesQuery(_query) &&
               _matchesDateRange(t) &&
               _deletedRecordVisible(t, role) &&
-              _pocDeletedVisible(t, role, user?.backendId);
+              _pocDeletedVisible(t, role, user, clientCompanies);
         })
         .toList()
       ..sort((a, b) {

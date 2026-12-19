@@ -9,19 +9,26 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart' show Company;
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../users/data/user_provider.dart';
 import '../../../users/data/users_repository.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
-  const EditProfileScreen({super.key, this.imagePickerOverride});
+  const EditProfileScreen({
+    super.key,
+    this.imagePickerOverride,
+    this.isWebOverride,
+  });
 
   /// Optional test hook overriding camera/gallery selection.
   final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
+
+  /// Optional test hook overriding [kIsWeb].
+  final bool? isWebOverride;
 
   @override
   ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -40,6 +47,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   bool _isLoading = false;
   DateTime? _dateOfBirth;
+
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
 
   /// Photo picked in this session; uploaded when the profile is saved.
   XFile? _pickedPhoto;
@@ -147,32 +156,19 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         : ImageSource.gallery;
     final XFile? file;
     try {
-      final picker = widget.imagePickerOverride;
-      // Browsers can't open a camera through ImagePicker (it only shows a file
-      // chooser), so on web use a live webcam capture dialog instead.
-      file = picker != null
-          ? await picker(source)
-          : (kIsWeb && source == ImageSource.camera)
-              ? await captureWebPhoto(context)
-              : await ImagePicker().pickImage(
-                  source: source,
-                  maxWidth: 800,
-                  imageQuality: 80,
-                );
+      file = await pickValidatedUploadImage(
+        source,
+        context: context,
+        imagePickerOverride: widget.imagePickerOverride,
+      );
+    } on RepositoryException catch (e) {
+      if (mounted) _snack(e.message, error: true);
+      return;
     } catch (e) {
       if (mounted) _snack('Could not open ${source.name}: $e', error: true);
       return;
     }
     if (file == null || !mounted) return;
-    try {
-      await validateUploadImageSize(file);
-    } on RepositoryException catch (e) {
-      if (mounted) _snack(e.message, error: true);
-      return;
-    } catch (e) {
-      if (mounted) _snack('Could not pick image: $e', error: true);
-      return;
-    }
     if (!mounted) return;
     setState(() => _pickedPhoto = file);
   }
@@ -367,7 +363,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               child: SingleChildScrollView(
                 child: Column(
                   children: [
-                    _buildHeader(context),
+                    if (!_isWeb)
+                      _buildHeader(context)
+                    else
+                      const SizedBox(height: 24),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Container(

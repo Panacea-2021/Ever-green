@@ -288,7 +288,7 @@ abstract class AppLocalizations {
   /// No description provided for @closedTasks.
   ///
   /// In en, this message translates to:
-  /// **'Closed Tasks'**
+  /// **'Confirmed Tasks'**
   String get closedTasks;
 
   /// No description provided for @open.
@@ -870,7 +870,7 @@ abstract class AppLocalizations {
   /// No description provided for @closedLabel.
   ///
   /// In en, this message translates to:
-  /// **'Closed'**
+  /// **'Confirmed'**
   String get closedLabel;
 
   /// No description provided for @equipmentLabel.

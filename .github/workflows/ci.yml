@@ -14,14 +14,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Free disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift || true
+          if [ -d /usr/local/lib/android/sdk/ndk ]; then
+            sudo find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 ! -name '28.*' -exec rm -rf {} + || true
+          fi
+          sudo apt-get clean || true
+          df -h
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
-          cache-dependency-path: |
-            android/**/*.gradle*
-            android/gradle/wrapper/gradle-wrapper.properties
 
       - uses: subosito/flutter-action@v2
         with:

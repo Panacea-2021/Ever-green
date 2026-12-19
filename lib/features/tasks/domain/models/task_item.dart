@@ -1,5 +1,6 @@
 import '../../../../core/data/evergreen_repository.dart' show mediaUrl;
 import '../../../../core/models/backend_models.dart' as backend;
+import '../../../../core/utils/date_parse.dart';
 
 /// The backend's five-state status (`open`, `hold`, `in_progress`,
 /// `completed`, `closed`). [TaskStatus] is the design's four-state view.
@@ -511,7 +512,8 @@ class TaskItem {
   int? get managerId => source?.manager?.id;
   int? get clientId => source?.client?.id;
   String get clientPhone => source?.client?.phone ?? '';
-  int? get companyId => source?.company?.id ?? source?.equipment?.companyId;
+  int? get companyId =>
+      source?.company?.id ?? source?.equipment?.companyId ?? source?.companyId;
   int? get equipmentId => source?.equipment?.id;
   backend.CallType? get callType => source?.callType;
   backend.HoldReason? get activeHold => source?.activeHold;
@@ -917,8 +919,7 @@ class TaskItem {
       };
 
   factory TaskItem.fromJson(Map<String, dynamic> json) {
-    DateTime? date(String key) =>
-        json[key] == null ? null : DateTime.tryParse(json[key] as String);
+    DateTime? date(String key) => parseBackendDateTime(json[key]);
     final created =
         date('createdAt') ?? DateTime.fromMillisecondsSinceEpoch(0);
     return TaskItem(

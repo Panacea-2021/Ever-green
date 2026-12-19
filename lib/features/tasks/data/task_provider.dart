@@ -71,6 +71,23 @@ final taskByIdProvider =
   }
 });
 
+bool taskMatchesClientScope(
+  TaskItem t, {
+  required int userId,
+  Set<int> companyIds = const {},
+  Set<String> companyNames = const {},
+}) {
+  if (t.clientId != null && t.clientId == userId) return true;
+  if (companyIds.isEmpty && companyNames.isEmpty) return false;
+  final cid = t.companyId;
+  if (cid != null && cid > 0) return companyIds.contains(cid);
+  final rawName = t.companyName.trim().toLowerCase();
+  if (rawName.isEmpty) return false;
+  if (companyNames.contains(rawName)) return true;
+  final baseName = rawName.split(' - ').first.trim();
+  return baseName.isNotEmpty && companyNames.contains(baseName);
+}
+
 /// Scopes [all] tasks to match the exact task list shown on the signed-in
 /// role's primary Tasks / My Tasks / My Service Tasks board.
 List<TaskItem> scopeTasksForRoleBoard(
@@ -82,7 +99,18 @@ List<TaskItem> scopeTasksForRoleBoard(
   String? technicianLocation,
   Iterable<String> technicianCompanyBranches = const [],
   Iterable<String> knownBranches = const [],
+  Iterable<int> clientCompanyIds = const [],
+  Iterable<String> clientCompanyNames = const [],
 }) {
+  final companyIdSet = <int>{
+    for (final id in clientCompanyIds)
+      if (id > 0) id,
+  };
+  final companyNameSet = <String>{
+    for (final name in clientCompanyNames)
+      if (name.trim().isNotEmpty) name.trim().toLowerCase(),
+  };
+
   if (isWeb) {
     if (role.isTechnicianLevel) {
       return all
@@ -99,7 +127,14 @@ List<TaskItem> scopeTasksForRoleBoard(
     }
     if (role == UserRole.client) {
       return all
-          .where((t) => t.clientId != null && t.clientId == userId)
+          .where(
+            (t) => taskMatchesClientScope(
+              t,
+              userId: userId,
+              companyIds: companyIdSet,
+              companyNames: companyNameSet,
+            ),
+          )
           .toList();
     }
     return all.toList();
@@ -123,7 +158,14 @@ List<TaskItem> scopeTasksForRoleBoard(
     });
   } else if (role == UserRole.client) {
     scoped = all.where(
-      (t) => t.clientId != null && t.clientId == userId && !t.isDeleted,
+      (t) =>
+          !t.isDeleted &&
+          taskMatchesClientScope(
+            t,
+            userId: userId,
+            companyIds: companyIdSet,
+            companyNames: companyNameSet,
+          ),
     );
   } else if (role == UserRole.coldRoomTechnician ||
       role == UserRole.technician) {
@@ -147,13 +189,14 @@ List<TaskItem> scopeTasksForRoleBoard(
 }
 
 /// Convenience wrapper for [scopeTasksForRoleBoard] that forwards the signed-in
-/// technician's branch/location fields when available.
+/// technician's branch/location and POC company metadata when available.
 List<TaskItem> scopeTasksForUserBoard(
   Iterable<TaskItem> all, {
   required User? user,
   required UserRole role,
   bool isWeb = kIsWeb,
   Iterable<String> knownBranches = const [],
+  Iterable<Company> clientCompanies = const [],
 }) =>
     scopeTasksForRoleBoard(
       all,
@@ -165,6 +208,18 @@ List<TaskItem> scopeTasksForUserBoard(
       technicianCompanyBranches:
           user?.companies.map((c) => c.branchName) ?? const [],
       knownBranches: knownBranches,
+      clientCompanyIds: [
+        for (final c in user?.companies ?? const <UserCompany>[])
+          if (c.id > 0) c.id,
+        for (final c in clientCompanies)
+          if (c.id > 0) c.id,
+      ],
+      clientCompanyNames: [
+        for (final c in user?.companies ?? const <UserCompany>[])
+          if (c.name.trim().isNotEmpty) c.name.trim(),
+        for (final c in clientCompanies)
+          if (c.name.trim().isNotEmpty) c.name.trim(),
+      ],
     );
 
 /// Counts [tasks] across every backend [ServiceStatus] bucket so Dashboard and
@@ -420,6 +475,47 @@ class TaskActions {
         if (issueType.callType != null) 'call_type': issueType.callType!.key,
       };
 
+  static IssueType? _matchIssueType(
+    List<IssueType> issueTypes,
+    String typedIssue,
+  ) {
+    final normalized = typedIssue.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final it in issueTypes) {
+      if (it.name.trim().toLowerCase() == normalized ||
+          (it.callType != null &&
+              (it.callType!.label.toLowerCase() == normalized ||
+                  it.callType!.key == normalized))) {
+        return it;
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic> _issueTypePayload({
+    IssueType? issueType,
+    String? issueTypeName,
+  }) {
+    final typedIssue = issueTypeName?.trim() ?? '';
+    final resolved = issueType ??
+        (typedIssue.isNotEmpty
+            ? _matchIssueType(
+                _ref.read(issueTypesProvider).valueOrNull ?? const <IssueType>[],
+                typedIssue,
+              )
+            : null);
+    final callType =
+        resolved?.callType ?? CallType.fromKey(typedIssue);
+    return {
+      if (resolved != null) 'issue_type_link': resolved.id,
+      if (callType != null) 'call_type': callType.key,
+      if (typedIssue.isNotEmpty)
+        'issue_type_name': typedIssue
+      else if (resolved != null && resolved.name.trim().isNotEmpty)
+        'issue_type_name': resolved.name.trim(),
+    };
+  }
+
   /// Creates a ticket; the backend generates the ticket number and refuses
   /// equipment that already has an active ticket.
   ///
@@ -460,9 +556,7 @@ class TaskActions {
         'equipment_link': equipmentId,
         'name': name,
         'description': description,
-        if (issueType != null) ...issueTypeBody(issueType),
-        if (issueType == null && typedIssue.isNotEmpty)
-          'issue_type_name': typedIssue,
+        ..._issueTypePayload(issueType: issueType, issueTypeName: typedIssue),
         'client_link': clientId,
         if (location != null && location.trim().isNotEmpty)
           'location': location.trim(),
@@ -502,9 +596,12 @@ class TaskActions {
       'name': name,
       'description': description,
       if (issueType != null) ...issueTypeBody(issueType),
-      // Free-text issue type for individual tasks (backend find-or-creates).
-      if (issueType == null && typedIssue.isNotEmpty)
-        'issue_type_name': typedIssue,
+      if (typedIssue.isNotEmpty)
+        'issue_type_name': typedIssue
+      else if (issueType != null && issueType.name.trim().isNotEmpty)
+        'issue_type_name': issueType.name.trim(),
+      if (issueType == null && CallType.fromKey(typedIssue) != null)
+        'call_type': CallType.fromKey(typedIssue)!.key,
       if (priority != null) 'priority': priority.key,
       if (trimmedCompany.isNotEmpty) 'company_name': trimmedCompany,
       if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
@@ -607,9 +704,7 @@ class TaskActions {
       'task_link': t.taskId,
       if (name != null) 'name': name,
       if (description != null) 'description': description,
-      if (issueType != null) ...issueTypeBody(issueType),
-      if (issueType == null && typedIssue.isNotEmpty)
-        'issue_type_name': typedIssue,
+      ..._issueTypePayload(issueType: issueType, issueTypeName: typedIssue),
       if (location != null) 'location': location.trim(),
       if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
       if (equipmentId != null) 'equipment_link': equipmentId,

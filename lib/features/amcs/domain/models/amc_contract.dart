@@ -105,10 +105,19 @@ extension CompanyAmcX on Company {
   DateTime? get amcEndDay => _day(raw['end_date']) ?? _local(endDate);
 
   String? get logo {
-    final v = raw['logo'];
-    if (v == null) return null;
-    final s = '$v'.trim();
-    return s.isEmpty ? null : s;
+    for (final v in [
+      raw['logo'],
+      raw['logo_url'],
+      raw['image_url'],
+      raw['imageUrl'],
+      raw['avatar_url'],
+      raw['photo'],
+      raw['image'],
+      imageUrl,
+    ]) {
+      if (v != null && '$v'.trim().isNotEmpty) return '$v'.trim();
+    }
+    return null;
   }
 
   static DateTime? _day(dynamic v) {

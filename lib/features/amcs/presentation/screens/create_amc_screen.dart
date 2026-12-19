@@ -12,7 +12,6 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
@@ -472,7 +471,15 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final gst = _gstController.text.trim().toUpperCase();
     final email = _companyEmailController.text.trim();
     final address = _addressController.text.trim();
-    if (name.isEmpty) return 'Please enter company name';
+    final companyNameError = Validators.companyName(name);
+    if (companyNameError != null) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..['companyName'] = companyNameError;
+      });
+      return companyNameError;
+    }
     if (branch.isEmpty) return 'Please enter branch name';
     if (email.isNotEmpty && Validators.email(email) != null) {
       return 'Please enter a valid company email';
@@ -480,6 +487,15 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     if (gst.isEmpty) return 'Please enter GST number';
     if (!_gstPattern.hasMatch(gst)) {
       return 'Please enter a valid GST number';
+    }
+    final dupGst = _duplicateGstError();
+    if (dupGst != null) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..['gst'] = dupGst;
+      });
+      return dupGst;
     }
     if (address.isEmpty) return 'Please enter company address';
 
@@ -532,9 +548,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     return null;
   }
 
-  /// Checks whether Company Email or Company Manager Email collides with an
-  /// existing company or user in the loaded caches so the user knows which
-  /// email field is conflicting before submitting.
+  /// Checks whether Company Email and Company Manager Email match each other,
+  /// or whether either email collides with an existing company or user in the
+  /// loaded caches so the user knows which email field is conflicting before submitting.
   Map<String, String> _duplicateEmailErrors() {
     final errors = <String, String>{};
     final companyEmail = _companyEmailController.text.trim();
@@ -544,7 +560,24 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
     final currentCompanyId = _company?.id;
     final currentPocId = _company?.poc?.id;
+    final currentCompanyEmail = (_company?.email ?? '').trim().toLowerCase();
     final currentPocEmail = (_company?.pocEmail ?? '').trim().toLowerCase();
+
+    if (normalizedCompanyEmail.isNotEmpty &&
+        normalizedMgrEmail.isNotEmpty &&
+        normalizedCompanyEmail == normalizedMgrEmail &&
+        Validators.email(companyEmail) == null) {
+      final isUnchangedLegacySame = widget.isEdit &&
+          currentCompanyEmail == normalizedCompanyEmail &&
+          currentPocEmail == normalizedMgrEmail;
+      if (!isUnchangedLegacySame) {
+        final msg =
+            'Company Email and Company Manager Email are both the same ($companyEmail). Please enter different emails.';
+        errors['companyEmail'] = msg;
+        errors['managerEmail'] = msg;
+        return errors;
+      }
+    }
 
     final companies = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
     final users = ref.read(usersListProvider).valueOrNull ?? const [];
@@ -620,6 +653,39 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       excludeCompanyId: currentCompanyId,
       excludePhone: widget.isEdit ? currentPocPhone : null,
     );
+  }
+
+  String? _duplicateGstError() {
+    final gst = _gstController.text.trim().toUpperCase();
+    if (gst.isEmpty || !_gstPattern.hasMatch(gst)) return null;
+    final currentCompanyId = _company?.id;
+    final companies =
+        ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+    final duplicate = companies.any(
+      (c) =>
+          c.id != currentCompanyId &&
+          (c.gstNumber ?? '').trim().toUpperCase() == gst,
+    );
+    if (!duplicate) return null;
+    return 'GST Number ($gst) already exists. Please enter a different GST Number.';
+  }
+
+  ({Map<String, String> fieldErrors, String displayMessage})?
+      _mapBackendGstError(String raw) {
+    final lower = raw.toLowerCase();
+    final mentionsGst = lower.contains('gst');
+    final mentionsConflict = lower.contains('already') ||
+        lower.contains('exists') ||
+        lower.contains('duplicate') ||
+        lower.contains('unique') ||
+        lower.contains('in use');
+    if (!mentionsGst || !mentionsConflict) return null;
+
+    final gst = _gstController.text.trim().toUpperCase();
+    final fieldMsg = gst.isNotEmpty
+        ? 'GST Number ($gst) is already registered. Please enter a different GST Number.'
+        : raw;
+    return (fieldErrors: {'gst': fieldMsg}, displayMessage: raw);
   }
 
   ({Map<String, String> fieldErrors, String displayMessage})?
@@ -731,6 +797,39 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     return null;
   }
 
+  void _onCompanyNameChanged(String value) {
+    final v = value.trim();
+    final err = v.isEmpty
+        ? null
+        : Validators.companyName(
+            v,
+            emptyMessage: _isWeb
+                ? 'Please fill Company Name'
+                : 'Please enter company name',
+          );
+    setState(() {
+      if (err != null) {
+        _webErrors['companyName'] = err;
+      } else {
+        _webErrors.remove('companyName');
+      }
+    });
+  }
+
+  void _onManagerNameChanged(String value) {
+    final v = value.trim();
+    final err = v.isNotEmpty && RegExp(r'\d').hasMatch(v)
+        ? 'Name must contain only characters, not numbers'
+        : null;
+    setState(() {
+      if (err != null) {
+        _webErrors['managerName'] = err;
+      } else {
+        _webErrors.remove('managerName');
+      }
+    });
+  }
+
   void _onManagerMobileChanged(String value) {
     final v = value.trim();
     final err = Validators.mobileInput(v) ??
@@ -740,6 +839,22 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         _webErrors['managerMobile'] = err;
       } else {
         _webErrors.remove('managerMobile');
+      }
+    });
+  }
+
+  void _onEmailsChanged(String _) {
+    final dupEmails = _duplicateEmailErrors();
+    setState(() {
+      if (dupEmails.containsKey('companyEmail')) {
+        _webErrors['companyEmail'] = dupEmails['companyEmail']!;
+      } else {
+        _webErrors.remove('companyEmail');
+      }
+      if (dupEmails.containsKey('managerEmail')) {
+        _webErrors['managerEmail'] = dupEmails['managerEmail']!;
+      } else {
+        _webErrors.remove('managerEmail');
       }
     });
   }
@@ -788,6 +903,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
     if (mgrName.isEmpty) {
       errors['managerName'] = 'Please fill Name';
+    } else if (RegExp(r'\d').hasMatch(mgrName)) {
+      errors['managerName'] = 'Name must contain only characters, not numbers';
     }
     if (mgrMobile.isEmpty) {
       errors['managerMobile'] = 'Please fill Mobile Number';
@@ -817,11 +934,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     _mobileController.clear();
     _emailController.clear();
     _passwordController.clear();
+    final dupEmails = _duplicateEmailErrors();
     setState(() {
       _webErrors.remove('managerName');
       _webErrors.remove('managerMobile');
       _webErrors.remove('managerEmail');
       _webErrors.remove('managerPassword');
+      if (dupEmails.containsKey('companyEmail')) {
+        _webErrors['companyEmail'] = dupEmails['companyEmail']!;
+      } else {
+        _webErrors.remove('companyEmail');
+      }
     });
   }
 
@@ -884,12 +1007,18 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final gst = _gstController.text.trim().toUpperCase();
     final address = _addressController.text.trim();
 
-    if (name.isEmpty) errors['companyName'] = 'Please fill Company Name';
+    final companyNameError = Validators.companyName(
+      name,
+      emptyMessage: 'Please fill Company Name',
+    );
+    if (companyNameError != null) errors['companyName'] = companyNameError;
     if (branch.isEmpty) errors['branchName'] = 'Please fill Branch Name';
     if (gst.isEmpty) {
       errors['gst'] = 'Please fill GST Number';
     } else if (!_gstPattern.hasMatch(gst)) {
       errors['gst'] = 'Please enter a valid GST Number';
+    } else if (_duplicateGstError() case final dupGst?) {
+      errors['gst'] = dupGst;
     }
     if (address.isEmpty) errors['address'] = 'Please fill Company Address';
     if (companyEmail.isNotEmpty && Validators.email(companyEmail) != null) {
@@ -1138,7 +1267,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       if (mounted) {
         final mappedEmail = _mapBackendEmailError('$e');
         final mappedMobile = _mapBackendMobileError('$e');
-        final mapped = mappedEmail ?? mappedMobile;
+        final mappedGst = _mapBackendGstError('$e');
+        final mapped = mappedEmail ?? mappedMobile ?? mappedGst;
         setState(() {
           _saving = false;
           if (mapped != null) {
@@ -1154,23 +1284,21 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final picker = widget.imagePickerOverride;
-      final file = picker != null
-          ? await picker(source)
-          : (kIsWeb && source == ImageSource.camera)
-              ? await captureWebPhoto(context)
-              : await ImagePicker().pickImage(
-                  source: source,
-                  maxWidth: 1600,
-                  imageQuality: 85,
-                );
+      final file = await pickValidatedUploadImage(
+        source,
+        context: context,
+        imagePickerOverride: widget.imagePickerOverride,
+      );
       if (file == null || !mounted) return;
-      await validateUploadImageSize(file);
       if (mounted) {
-        setState(() => _selectedImage = file);
+        setState(() {
+          _selectedImage = file;
+          _webErrors.remove('companyImage');
+        });
       }
     } on RepositoryException catch (e) {
       if (mounted) {
+        setState(() => _webErrors['companyImage'] = e.message);
         _showError(e.message);
       }
     } catch (e) {
@@ -1188,6 +1316,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     setState(() {
       _selectedImage = null;
       _existingLogo = null;
+      _webErrors.remove('companyImage');
     });
   }
 
@@ -1614,6 +1743,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter company name',
               icon: Icons.business_outlined,
               hasError: _webErrors.containsKey('companyName'),
+              onChanged: _onCompanyNameChanged,
             ),
           ),
         ),
@@ -1639,6 +1769,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               icon: Icons.mail_outline,
               keyboardType: TextInputType.emailAddress,
               hasError: _webErrors.containsKey('companyEmail'),
+              onChanged: _onEmailsChanged,
             ),
           ),
         ),
@@ -1752,6 +1883,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter name',
               icon: Icons.person_outline,
               hasError: _webErrors.containsKey('managerName'),
+              onChanged: _onManagerNameChanged,
             ),
           ),
         ),
@@ -1786,6 +1918,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               icon: Icons.alternate_email,
               keyboardType: TextInputType.emailAddress,
               hasError: _webErrors.containsKey('managerEmail'),
+              onChanged: _onEmailsChanged,
             ),
           ),
         ),
@@ -2640,11 +2773,16 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 22),
 
-            WebForm.labeledField(
-              'Company Name *',
-              _pillField(
-                controller: _companyController,
-                hint: 'Enter company name',
+            _withMobileError(
+              'companyName',
+              WebForm.labeledField(
+                'Company Name *',
+                _pillField(
+                  controller: _companyController,
+                  hint: 'Enter company name',
+                  hasError: _webErrors.containsKey('companyName'),
+                  onChanged: _onCompanyNameChanged,
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -2655,13 +2793,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ),
             ),
             const SizedBox(height: 16),
-            WebForm.labeledField(
-              'Company Email',
-              _pillField(
-                controller: _companyEmailController,
-                hint: 'Enter company email',
-                keyboardType: TextInputType.emailAddress,
-                hasError: _webErrors.containsKey('companyEmail'),
+            _withMobileError(
+              'companyEmail',
+              WebForm.labeledField(
+                'Company Email',
+                _pillField(
+                  controller: _companyEmailController,
+                  hint: 'Enter company email',
+                  keyboardType: TextInputType.emailAddress,
+                  hasError: _webErrors.containsKey('companyEmail'),
+                  onChanged: _onEmailsChanged,
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -2789,9 +2931,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
             const SizedBox(height: 22),
 
-            WebForm.labeledField(
-              'Name',
-              _pillField(controller: _nameController, hint: 'Enter name'),
+            _withMobileError(
+              'managerName',
+              WebForm.labeledField(
+                'Name',
+                _pillField(
+                  controller: _nameController,
+                  hint: 'Enter name',
+                  hasError: _webErrors.containsKey('managerName'),
+                  onChanged: _onManagerNameChanged,
+                ),
+              ),
             ),
             const SizedBox(height: 16),
             _withMobileError(
@@ -2812,13 +2962,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ),
             ),
             const SizedBox(height: 16),
-            WebForm.labeledField(
-              'Email',
-              _pillField(
-                controller: _emailController,
-                hint: 'Enter email',
-                keyboardType: TextInputType.emailAddress,
-                hasError: _webErrors.containsKey('managerEmail'),
+            _withMobileError(
+              'managerEmail',
+              WebForm.labeledField(
+                'Email',
+                _pillField(
+                  controller: _emailController,
+                  hint: 'Enter email',
+                  keyboardType: TextInputType.emailAddress,
+                  hasError: _webErrors.containsKey('managerEmail'),
+                  onChanged: _onEmailsChanged,
+                ),
               ),
             ),
             const SizedBox(height: 16),

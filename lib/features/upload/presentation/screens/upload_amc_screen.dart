@@ -3,15 +3,32 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/models/backend_models.dart';
 import '../../../../web/widgets/web_upload_content.dart';
 import '../../../amcs/data/amc_provider.dart';
+import '../../../auth/domain/models/user_model.dart';
 import '../../../branches/data/branch_provider.dart';
+import '../../../users/data/user_provider.dart';
 import '../../data/xlsx_template.dart';
 
+typedef PickedXlsxFile = ({String name, String? path, Uint8List? bytes});
+
 class UploadAmcScreen extends ConsumerStatefulWidget {
-  const UploadAmcScreen({super.key});
+  const UploadAmcScreen({
+    super.key,
+    this.pickFileOverride,
+    this.readPathBytesOverride,
+  });
+
+  /// Optional test hook to supply an `.xlsx` file without platform channels.
+  final Future<PickedXlsxFile?> Function()? pickFileOverride;
+
+  /// Optional test hook to read file bytes from a mobile file path cleanly
+  /// under `FakeAsync`.
+  final Future<Uint8List?> Function(String path)? readPathBytesOverride;
 
   @override
   ConsumerState<UploadAmcScreen> createState() => _UploadAmcScreenState();
@@ -373,6 +390,17 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
 
   Future<void> _pickFile() async {
     try {
+      if (widget.pickFileOverride != null) {
+        final picked = await widget.pickFileOverride!();
+        if (picked == null || !mounted) return;
+        setState(() {
+          uploadedFileName = picked.name;
+          _filePath = picked.path;
+          _fileBytes = picked.bytes;
+          _result = null;
+        });
+        return;
+      }
       final picked = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['xlsx'],
@@ -451,7 +479,19 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
       isUploading = true;
       _result = null;
     });
+    Uint8List? checkBytes = _fileBytes;
+    Set<String> existingEmails = const {};
+    Set<String> existingMobiles = const {};
+    Set<String> existingGsts = const {};
     try {
+      if (checkBytes == null && _filePath != null) {
+        try {
+          checkBytes = widget.readPathBytesOverride != null
+              ? await widget.readPathBytesOverride!(_filePath!)
+              : Uint8List.fromList(await XFile(_filePath!).readAsBytes());
+        } catch (_) {}
+      }
+
       List<String>? activeBranchNames;
       try {
         final active = await ref.read(activeBranchesProvider.future);
@@ -461,7 +501,31 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
         ];
       } catch (_) {}
 
-      final checkBytes = _fileBytes;
+      List<Company> companies =
+          ref.read(companiesProvider).valueOrNull ?? const [];
+      List<User> users = ref.read(usersListProvider).valueOrNull ?? const [];
+      try {
+        companies = await ref.refresh(companiesProvider.future);
+      } catch (_) {
+        if (companies.isEmpty) {
+          try {
+            companies = await ref.read(companiesProvider.future);
+          } catch (_) {}
+        }
+      }
+      try {
+        users = await ref.refresh(usersListProvider.future);
+      } catch (_) {
+        if (users.isEmpty) {
+          try {
+            users = await ref.read(usersListProvider.future);
+          } catch (_) {}
+        }
+      }
+      existingEmails = _collectExistingEmails(companies: companies, users: users);
+      existingMobiles = existingMobileNumbers(users: users, companies: companies);
+      existingGsts = _collectExistingGsts(companies: companies);
+
       if (checkBytes != null &&
           activeBranchNames != null &&
           activeBranchNames.isNotEmpty) {
@@ -484,19 +548,74 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
         }
       }
 
-      final uploadBytes = checkBytes != null && activeBranchNames != null
+      if (checkBytes != null) {
+        final rows = extractCompanyUploadRows(checkBytes);
+        final duplicatesByRow = findDuplicateCompanyFieldsByRow(
+          rows,
+          existingEmails: existingEmails,
+          existingMobiles: existingMobiles,
+          existingGsts: existingGsts,
+        );
+        if (duplicatesByRow.isNotEmpty) {
+          final issues = findDuplicateCompanyIssuesInWorkbook(
+            checkBytes,
+            existingEmails: existingEmails,
+            existingMobiles: existingMobiles,
+            existingGsts: existingGsts,
+          );
+          if (!mounted) return;
+          final conflictSummary = issues.first;
+          setState(() {
+            isUploading = false;
+            _result = CompanyUploadResult(
+              message: conflictSummary,
+              added: 0,
+              skipped: duplicatesByRow.length,
+              errors: issues,
+            );
+          });
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(conflictSummary),
+              backgroundColor: const Color(0xFFD32F2F),
+            ),
+          );
+          return;
+        }
+      }
+
+      final uploadBytes = checkBytes != null
           ? normalizeCompanyUploadWorkbook(
               checkBytes,
               activeBranches: activeBranchNames,
             )
           : _fileBytes;
 
-      final result = await ref.read(amcRepositoryProvider).uploadCompanyData(
+      final rawResult = await ref.read(amcRepositoryProvider).uploadCompanyData(
             path: _filePath,
             bytes: uploadBytes,
             fileName: name,
           );
-      if (result.added > 0) ref.invalidate(companiesProvider);
+      final enriched = enrichCompanyUploadOutcome(
+        message: rawResult.message,
+        added: rawResult.added,
+        skipped: rawResult.skipped,
+        errors: rawResult.errors,
+        xlsxBytes: checkBytes,
+        existingEmails: existingEmails,
+        existingMobiles: existingMobiles,
+        existingGsts: existingGsts,
+      );
+      final result = CompanyUploadResult(
+        message: enriched.message,
+        added: enriched.added,
+        skipped: enriched.skipped,
+        errors: enriched.errors,
+      );
+      if (result.added > 0) {
+        ref.invalidate(companiesProvider);
+        ref.invalidate(usersListProvider);
+      }
       if (!mounted) return;
       if (result.errors.isEmpty && result.skipped == 0) {
         messenger.showSnackBar(
@@ -512,19 +631,92 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
         isUploading = false;
         _result = result;
       });
+      final hasOnlyDuplicates = result.errors.isNotEmpty &&
+          result.errors.every((e) => e.startsWith('Duplicate'));
+      final snackColor = (result.skipped > 0 && hasOnlyDuplicates) ||
+              (result.skipped > 0 && result.errors.isEmpty)
+          ? const Color(0xFFE08600)
+          : (result.errors.isNotEmpty ? const Color(0xFFD32F2F) : _green);
       messenger.showSnackBar(
-        SnackBar(content: Text(result.message), backgroundColor: _green),
+        SnackBar(
+          content: Text(result.message),
+          backgroundColor: snackColor,
+        ),
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => isUploading = false);
+      final rawErr = '$e';
+      final enrichedMsg = enrichCompanyUploadErrorMessage(
+        rawErr,
+        xlsxBytes: checkBytes,
+        existingEmails: existingEmails,
+        existingMobiles: existingMobiles,
+        existingGsts: existingGsts,
+      );
+      final workbookDupes = checkBytes == null
+          ? const <String>[]
+          : findDuplicateCompanyIssuesInWorkbook(
+              checkBytes,
+              existingEmails: existingEmails,
+              existingMobiles: existingMobiles,
+              existingGsts: existingGsts,
+            );
+      setState(() {
+        isUploading = false;
+        if (workbookDupes.isNotEmpty || enrichedMsg != rawErr) {
+          _result = CompanyUploadResult(
+            message: enrichedMsg,
+            added: 0,
+            skipped: workbookDupes.length,
+            errors: workbookDupes.isNotEmpty ? workbookDupes : [enrichedMsg],
+          );
+        }
+      });
       messenger.showSnackBar(
         SnackBar(
-          content: Text('$e'),
+          content: Text(enrichedMsg),
           backgroundColor: const Color(0xFFD32F2F),
         ),
       );
     }
+  }
+
+  static Set<String> _collectExistingEmails({
+    required List<Company> companies,
+    required List<User> users,
+  }) {
+    final result = <String>{};
+    void addEmail(dynamic v) {
+      if (v == null) return;
+      final trimmed = '$v'.trim().toLowerCase();
+      if (trimmed.isNotEmpty) result.add(trimmed);
+    }
+
+    for (final u in users) {
+      addEmail(u.email);
+    }
+    for (final c in companies) {
+      addEmail(c.email);
+      addEmail(c.pocEmail);
+      addEmail(c.raw['company_email']);
+      addEmail(c.raw['admin_email']);
+      addEmail(c.raw['manager_email']);
+      for (final client in c.clients) {
+        addEmail(client['email']);
+      }
+    }
+    return result;
+  }
+
+  static Set<String> _collectExistingGsts({required List<Company> companies}) {
+    final result = <String>{};
+    for (final c in companies) {
+      final gst = (c.gstNumber ?? c.raw['gst_number']?.toString() ?? '')
+          .trim()
+          .toUpperCase();
+      if (gst.isNotEmpty) result.add(gst);
+    }
+    return result;
   }
 
   Widget _buildResult(CompanyUploadResult r) {
@@ -555,7 +747,7 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
         );
 
     final rowErrors = r.errors.length -
-        r.errors.where((e) => e.startsWith('Duplicate skipped')).length;
+        r.errors.where((e) => e.startsWith('Duplicate')).length;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),

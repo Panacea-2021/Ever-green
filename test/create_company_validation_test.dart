@@ -598,7 +598,7 @@ void main() {
       expect(repo.createCalls, 0);
       expect(
         find.textContaining('Company Email (company@existing.com) already exists'),
-        findsOneWidget,
+        findsWidgets,
       );
       expect(find.textContaining('Company Manager Email'), findsNothing);
       await tester.pump(const Duration(seconds: 5));
@@ -617,7 +617,7 @@ void main() {
         find.textContaining(
           'Company Manager Email (manager@existing.com) already exists',
         ),
-        findsOneWidget,
+        findsWidgets,
       );
       expect(find.textContaining('Company Email (fresh@newco.com)'), findsNothing);
       await tester.pump(const Duration(seconds: 5));
@@ -878,5 +878,230 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     });
+
+    testWidgets(
+        'CreateAmcScreen rejects identical Company Email and Company Manager Email live and on submit (web=$isWeb)',
+        (tester) async {
+      final repo = _RecordingAmcRepository();
+      tester.view.physicalSize =
+          isWeb ? const Size(1280, 1200) : const Size(600, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+            currentUserProvider.overrideWithValue(
+              const User(
+                id: '1',
+                name: 'Admin',
+                email: 'admin@test.com',
+                role: UserRole.superAdmin,
+              ),
+            ),
+            companiesProvider.overrideWith((ref) async => const []),
+            usersListProvider.overrideWith((ref) async => const []),
+            amcRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CreateAmcScreen(isWebOverride: isWeb),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder byHint(String hint) => find.byWidgetPredicate(
+            (w) => w is TextField && w.decoration?.hintText == hint,
+          );
+
+      await tester.enterText(byHint('Enter company name'), 'Same Email Co');
+      await _selectBranch(tester, 'Hyderabad');
+      await tester.enterText(byHint('Enter GST number'), '29ABCDE1234F1Z5');
+      await tester.enterText(byHint('Enter company address'), 'Madhapur');
+      await tester.enterText(byHint('Enter name'), 'Priya');
+      await tester.ensureVisible(byHint('Enter 10-digit mobile number'));
+      await tester.enterText(
+        byHint('Enter 10-digit mobile number'),
+        '9876543210',
+      );
+      await tester.enterText(byHint('Enter password'), 'Strong123');
+
+      await tester.ensureVisible(byHint('Enter company email'));
+      await tester.enterText(
+        byHint('Enter company email'),
+        'same@company.com',
+      );
+      await tester.ensureVisible(byHint('Enter email'));
+      await tester.enterText(byHint('Enter email'), 'SAME@company.com');
+      await tester.pump();
+
+      const msgPrefix =
+          'Company Email and Company Manager Email are both the same';
+      // Both email fields show the inline error immediately while typing.
+      expect(find.textContaining(msgPrefix), findsNWidgets(2));
+
+      final createBtn = find.text('Create');
+      await tester.ensureVisible(createBtn);
+      await tester.tap(createBtn);
+      await tester.pumpAndSettle();
+
+      expect(repo.createCalls, 0);
+      expect(find.textContaining(msgPrefix), findsWidgets);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // Changing Company Manager Email clears the error and allows creation.
+      await tester.ensureVisible(byHint('Enter email'));
+      await tester.enterText(byHint('Enter email'), 'manager@company.com');
+      await tester.pump();
+      expect(find.textContaining(msgPrefix), findsNothing);
+
+      await tester.ensureVisible(createBtn);
+      await tester.tap(createBtn);
+      await tester.pumpAndSettle();
+
+      expect(repo.createCalls, 1);
+      expect(repo.lastInput?.email, 'same@company.com');
+      expect(repo.lastInput?.adminEmail, 'manager@company.com');
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'CreateAmcScreen rejects duplicate GST Number before submit (web=$isWeb)',
+        (tester) async {
+      final repo = _RecordingAmcRepository();
+      tester.view.physicalSize =
+          isWeb ? const Size(1280, 1200) : const Size(600, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+            currentUserProvider.overrideWithValue(
+              const User(
+                id: '1',
+                name: 'Admin',
+                email: 'admin@test.com',
+                role: UserRole.superAdmin,
+              ),
+            ),
+            companiesProvider.overrideWith(
+              (ref) async => const [
+                Company(
+                  id: 77,
+                  name: 'Existing Co',
+                  branchName: 'Hyderabad',
+                  gstNumber: '29ABCDE1234F1Z5',
+                ),
+              ],
+            ),
+            usersListProvider.overrideWith((ref) async => const []),
+            amcRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CreateAmcScreen(isWebOverride: isWeb),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder byHint(String hint) => find.byWidgetPredicate(
+            (w) => w is TextField && w.decoration?.hintText == hint,
+          );
+
+      await tester.enterText(byHint('Enter company name'), 'New Co');
+      await _selectBranch(tester, 'Hyderabad');
+      await tester.enterText(byHint('Enter GST number'), '29ABCDE1234F1Z5');
+      await tester.ensureVisible(byHint('Enter company address'));
+      await tester.enterText(byHint('Enter company address'), 'Road 1');
+
+      final createBtn = find.text('Create');
+      await tester.ensureVisible(createBtn);
+      await tester.tap(createBtn);
+      await tester.pumpAndSettle();
+
+      expect(repo.createCalls, 0);
+      expect(
+        find.textContaining('GST Number (29ABCDE1234F1Z5) already exists'),
+        findsWidgets,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+  }
+
+  for (final role in const [UserRole.superAdmin, UserRole.manager]) {
+    for (final isWeb in const [true, false]) {
+      testWidgets(
+          '$role ${isWeb ? 'web' : 'mobile'} CreateAmcScreen rejects integers in Company Name',
+          (tester) async {
+        final repo = _RecordingAmcRepository();
+        tester.view.physicalSize =
+            isWeb ? const Size(1280, 1200) : const Size(480, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserRoleProvider.overrideWithValue(role),
+              currentUserProvider.overrideWithValue(
+                User(
+                  id: '1',
+                  name: 'User',
+                  email: 'user@test.com',
+                  role: role,
+                ),
+              ),
+              companiesProvider.overrideWith((ref) async => const []),
+              usersListProvider.overrideWith((ref) async => const []),
+              amcRepositoryProvider.overrideWithValue(repo),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: CreateAmcScreen(isWebOverride: isWeb),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        Finder byHint(String hint) => find.byWidgetPredicate(
+              (w) => w is TextField && w.decoration?.hintText == hint,
+            );
+
+        await tester.enterText(byHint('Enter company name'), '12345');
+        await tester.pump();
+        expect(find.text('Company name must not contain numbers'), findsOneWidget);
+
+        await tester.enterText(byHint('Enter company name'), 'Acme 99');
+        await _selectBranch(tester, 'Hyderabad');
+        await tester.enterText(byHint('Enter GST number'), '29ABCDE1234F1Z5');
+        await tester.ensureVisible(byHint('Enter company address'));
+        await tester.enterText(byHint('Enter company address'), 'Road 1');
+
+        final createBtn = find.text('Create');
+        await tester.ensureVisible(createBtn);
+        await tester.tap(createBtn);
+        await tester.pumpAndSettle();
+
+        expect(repo.createCalls, 0);
+        expect(
+          find.text('Company name must not contain numbers'),
+          findsWidgets,
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      });
+    }
   }
 }

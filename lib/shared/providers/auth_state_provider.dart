@@ -10,6 +10,8 @@ import '../../core/push/push_service.dart';
 import '../../core/storage/token_storage.dart';
 import '../../features/admin/data/admin_provider.dart';
 import '../../features/auth/domain/models/user_model.dart';
+import '../../features/audit/data/audit_log_provider.dart';
+import '../../features/branches/data/branch_provider.dart';
 import '../../features/auth/data/repositories/auth_repository_impl.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../features/enquiries/data/enquiries_repository.dart';
@@ -180,6 +182,9 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
     container.invalidate(notificationsControllerProvider);
     container.invalidate(unreadNotificationsCountProvider);
     container.invalidate(messagingControllerProvider);
+    container.invalidate(auditLogProvider);
+    container.invalidate(branchesProvider);
+    container.invalidate(activeBranchesProvider);
     container.invalidate(myPermissionsProvider); // Clear permission cache
   }
 

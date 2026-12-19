@@ -245,7 +245,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Business Summary'), findsOneWidget);
-    expect(find.text('Companies'), findsOneWidget);
+    expect(find.text('AMCs'), findsOneWidget);
     expect(find.text('Tasks'), findsOneWidget);
   });
 

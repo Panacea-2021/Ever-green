@@ -253,6 +253,7 @@ class TaskActionHandler {
     final localScreenshots = <({String name, Uint8List bytes})>[];
     if (t.taskId > 0) {
       try {
+        ref.invalidate(taskTimelineProvider(t.taskId));
         events = await ref.read(taskTimelineProvider(t.taskId).future);
       } catch (_) {}
     }

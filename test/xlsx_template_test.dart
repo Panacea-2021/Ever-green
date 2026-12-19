@@ -19,7 +19,9 @@ void main() {
     expect(bytes.sublist(0, 4), [0x50, 0x4B, 0x03, 0x04]);
     final text = String.fromCharCodes(bytes);
     expect(text, contains('xl/worksheets/sheet1.xml'));
-    expect(text, contains('>EG Serial Number</t>'));
+    expect(text, contains('>Serial Number</t>'));
+    expect(text, isNot(contains('>EG Serial Number</t>')));
+    expect(text, isNot(contains('>Service Type</t>')));
     expect(text, isNot(contains('<row r="2">')));
   });
 
@@ -303,21 +305,23 @@ void main() {
     expect(sheetXml, isNot(contains('>Hyderabad</t>')));
   });
 
-  test('equipment sample frequencies are tm_frequency keys', () {
+  test('equipment sample frequencies use PM Frequency header and valid keys', () {
     const allowed = {
       'daily', 'weekly', 'biweekly', 'monthly', 'bi_monthly', //
       'tri_monthly', 'quarterly', 'semi_annual', 'annual',
     };
-    final i = equipmentTemplateHeaders.indexOf('TM Frequency');
+    expect(equipmentTemplateHeaders, isNot(contains('TM Frequency')));
+    final i = equipmentTemplateHeaders.indexOf('PM Frequency');
+    expect(i, isNonNegative);
     for (final row in equipmentSampleRows) {
       expect(allowed, contains(row[i]));
     }
   });
 
-  test('equipment sample has a Service Type column', () {
-    final i = equipmentTemplateHeaders.indexOf('Service Type');
-    expect(i, isNonNegative);
-    expect(equipmentSampleRows.map((r) => r[i]), ['HVAC', '']);
+  test('equipment sample excludes Service Type and EG Serial Number columns',
+      () {
+    expect(equipmentTemplateHeaders, isNot(contains('Service Type')));
+    expect(equipmentTemplateHeaders, isNot(contains('EG Serial Number')));
   });
 
   test(
@@ -337,39 +341,273 @@ void main() {
   });
 
   test(
-      'normalizeEquipmentUploadWorkbook maps Floor and Image URLs and strips Specifications column',
+      'normalizeEquipmentUploadWorkbook maps PM Frequency, Floor and Image URLs, strips Specifications/Service Type/EG Serial Number, and resolves hyperlinks + companion image',
+      () {
+    const relsXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://cdn.example.com/linked-eq.png" TargetMode="External"/>'
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://cdn.example.com/empty-cell-eq.png" TargetMode="External"/>'
+        '</Relationships>';
+    const sheetXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<dimension ref="A1:I4"/>'
+        '<sheetData>'
+        '<row r="1">'
+        '<c r="A1" t="inlineStr"><is><t>Name</t></is></c>'
+        '<c r="B1" t="inlineStr"><is><t>Specifications</t></is></c>'
+        '<c r="C1" t="inlineStr"><is><t>EG Serial Number</t></is></c>'
+        '<c r="D1" t="inlineStr"><is><t>Service Type</t></is></c>'
+        '<c r="E1" t="inlineStr"><is><t>Location</t></is></c>'
+        '<c r="F1" t="inlineStr"><is><t>Floor</t></is></c>'
+        '<c r="G1" t="inlineStr"><is><t>PM Frequency</t></is></c>'
+        '<c r="H1" t="inlineStr"><is><t>Image URLs</t></is></c>'
+        '</row>'
+        '<row r="2">'
+        '<c r="A2" t="inlineStr"><is><t>Split AC</t></is></c>'
+        '<c r="B2" t="inlineStr"><is><t>Legacy Spec</t></is></c>'
+        '<c r="C2" t="inlineStr"><is><t>EG-OLD-1</t></is></c>'
+        '<c r="D2" t="inlineStr"><is><t>HVAC</t></is></c>'
+        '<c r="E2" t="inlineStr"><is><t>Lobby</t></is></c>'
+        '<c r="F2" t="inlineStr"><is><t>First Floor</t></is></c>'
+        '<c r="G2" t="inlineStr"><is><t>3 Months</t></is></c>'
+        '<c r="H2" t="inlineStr"><is><t>https://cdn.example.com/ac.png</t></is></c>'
+        '</row>'
+        '<row r="3">'
+        '<c r="A3" t="inlineStr"><is><t>Chiller</t></is></c>'
+        '<c r="B3" t="inlineStr"><is><t>Old Spec</t></is></c>'
+        '<c r="C3" t="inlineStr"><is><t>EG-OLD-2</t></is></c>'
+        '<c r="D3" t="inlineStr"><is><t>Cooling</t></is></c>'
+        '<c r="E3" t="inlineStr"><is><t>Terrace</t></is></c>'
+        '<c r="F3" t="inlineStr"><is><t>Top Floor</t></is></c>'
+        '<c r="G3" t="inlineStr"><is><t>6 Months</t></is></c>'
+        '<c r="H3" t="inlineStr"><is><t>View Image</t></is></c>'
+        '</row>'
+        '<row r="4">'
+        '<c r="A4" t="inlineStr"><is><t>AHU</t></is></c>'
+        '<c r="E4" t="inlineStr"><is><t>Basement</t></is></c>'
+        '<c r="F4" t="inlineStr"><is><t>B1</t></is></c>'
+        '<c r="G4" t="inlineStr"><is><t>Yearly</t></is></c>'
+        '<c r="H4"/>'
+        '</row>'
+        '</sheetData>'
+        '<hyperlinks>'
+        '<hyperlink ref="H3" r:id="rId1"/>'
+        '<hyperlink ref="H4" r:id="rId2"/>'
+        '</hyperlinks>'
+        '</worksheet>';
+    final base = buildXlsxTemplate(['A']);
+    final baseArchive = ZipDecoder().decodeBytes(base);
+    final customArchive = Archive();
+    for (final f in baseArchive) {
+      if (!f.isFile || f.name == 'xl/worksheets/sheet1.xml') continue;
+      final data = f.readBytes() ?? const <int>[];
+      customArchive.addFile(ArchiveFile(f.name, data.length, data));
+    }
+    final sheetBytes = utf8.encode(sheetXml);
+    final relsBytes = utf8.encode(relsXml);
+    customArchive.addFile(
+      ArchiveFile('xl/worksheets/sheet1.xml', sheetBytes.length, sheetBytes),
+    );
+    customArchive.addFile(
+      ArchiveFile(
+        'xl/worksheets/_rels/sheet1.xml.rels',
+        relsBytes.length,
+        relsBytes,
+      ),
+    );
+    final built = Uint8List.fromList(ZipEncoder().encode(customArchive));
+    final normalized = normalizeEquipmentUploadWorkbook(built);
+    final archive = ZipDecoder().decodeBytes(normalized);
+    final outSheetXml = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(outSheetXml, contains('>Name</t>'));
+    expect(outSheetXml, contains('>Location</t>'));
+    expect(outSheetXml, contains('>floor</t>'));
+    expect(outSheetXml, contains('>First Floor</t>'));
+    expect(outSheetXml, contains('>tm_frequency</t>'));
+    expect(outSheetXml, contains('>quarterly</t>'));
+    expect(outSheetXml, contains('>semi_annual</t>'));
+    expect(outSheetXml, contains('>annual</t>'));
+    expect(outSheetXml, contains('>image_url</t>'));
+    expect(outSheetXml, contains('>image</t>'));
+    expect(outSheetXml, contains('>https://cdn.example.com/ac.png</t>'));
+    expect(outSheetXml, contains('>https://cdn.example.com/linked-eq.png</t>'));
+    expect(outSheetXml, contains('>https://cdn.example.com/empty-cell-eq.png</t>'));
+    expect(outSheetXml, isNot(contains('Specifications')));
+    expect(outSheetXml, isNot(contains('Legacy Spec')));
+    expect(outSheetXml, isNot(contains('Service Type')));
+    expect(outSheetXml, isNot(contains('HVAC')));
+    expect(outSheetXml, isNot(contains('EG Serial Number')));
+    expect(outSheetXml, isNot(contains('EG-OLD-1')));
+    expect(outSheetXml, isNot(contains('EG-OLD-2')));
+  });
+
+  test(
+      'normalizeCompanyUploadWorkbook mirrors Image URL to companion logo, resolves hyperlinks/formulas, and is idempotent',
+      () {
+    const relsXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://cdn.example.com/linked.png" TargetMode="External"/>'
+        '</Relationships>';
+    const sheetXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<dimension ref="A1:D3"/>'
+        '<sheetData>'
+        '<row r="1">'
+        '<c r="A1" t="inlineStr"><is><t>Company Name</t></is></c>'
+        '<c r="B1" t="inlineStr"><is><t>Branch Name</t></is></c>'
+        '<c r="C1" t="inlineStr"><is><t>Image URL</t></is></c>'
+        '<c r="D1" t="inlineStr"><is><t>Mobile Number</t></is></c>'
+        '</row>'
+        '<row r="2">'
+        '<c r="A2" t="inlineStr"><is><t>Acme</t></is></c>'
+        '<c r="B2" t="inlineStr"><is><t>Hyderabad</t></is></c>'
+        '<c r="C2" t="str"><f>HYPERLINK("https://cdn.example.com/formula.png", "View Logo")</f><v>View Logo</v></c>'
+        '<c r="D2" t="inlineStr"><is><t>9876543210</t></is></c>'
+        '</row>'
+        '<row r="3">'
+        '<c r="A3" t="inlineStr"><is><t>Beta</t></is></c>'
+        '<c r="B3" t="inlineStr"><is><t>Chennai</t></is></c>'
+        '<c r="C3" t="inlineStr"><is><t>Click Logo</t></is></c>'
+        '<c r="D3" t="inlineStr"><is><t>9123456789</t></is></c>'
+        '</row>'
+        '</sheetData>'
+        '<hyperlinks><hyperlink ref="C3" r:id="rId1"/></hyperlinks>'
+        '</worksheet>';
+    final src = Archive()
+      ..addFile(ArchiveFile.string('xl/worksheets/sheet1.xml', sheetXml))
+      ..addFile(
+        ArchiveFile.string('xl/worksheets/_rels/sheet1.xml.rels', relsXml),
+      );
+    final inputBytes = Uint8List.fromList(ZipEncoder().encode(src));
+
+    final firstPass = normalizeCompanyUploadWorkbook(inputBytes);
+    final secondPass = normalizeCompanyUploadWorkbook(firstPass);
+
+    final outArchive = ZipDecoder().decodeBytes(secondPass);
+    final outXml = utf8.decode(
+      outArchive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(outXml, contains('ref="A1:E3"'));
+    expect(outXml, contains('<c r="C1" t="inlineStr"><is><t xml:space="preserve">image_url</t></is></c>'));
+    expect(outXml, contains('<c r="E1" t="inlineStr"><is><t xml:space="preserve">logo</t></is></c>'));
+    expect(outXml, contains('<c r="C2" t="inlineStr"><is><t xml:space="preserve">https://cdn.example.com/formula.png</t></is></c>'));
+    expect(outXml, contains('<c r="E2" t="inlineStr"><is><t xml:space="preserve">https://cdn.example.com/formula.png</t></is></c>'));
+    expect(outXml, contains('<c r="C3" t="inlineStr"><is><t xml:space="preserve">https://cdn.example.com/linked.png</t></is></c>'));
+    expect(outXml, contains('<c r="E3" t="inlineStr"><is><t xml:space="preserve">https://cdn.example.com/linked.png</t></is></c>'));
+    expect(outXml, isNot(contains('<f>')));
+    expect(outXml, isNot(contains('>F1<')));
+  });
+
+  test(
+      'findDuplicateCompanyIssuesInWorkbook & enrichCompanyUploadOutcome identify Company Email, Manager Email, and Mobile Number duplicates',
       () {
     final built = buildXlsxTemplate(
-      [
-        'Name',
-        'Specifications',
-        'Location',
-        'Floor',
-        'Image URLs',
-      ],
+      companyTemplateHeaders,
       rows: [
         [
-          'Split AC',
-          'Legacy Spec',
-          'Lobby',
-          'First Floor',
-          'https://cdn.example.com/ac.png',
+          'Acme Cooling',
+          'Hyderabad',
+          'dup-company@acme.com',
+          '36ABCDE1234F1Z5',
+          'Road 1',
+          'https://cdn.example.com/acme.png',
+          'AMC',
+          'C-AMC',
+          '2026-01-01',
+          '2027-01-01',
+          'Ravi',
+          '9876543210',
+          'fresh-mgr@acme.com',
+          'Pass@123',
+        ],
+        [
+          'Beta Cold',
+          'Bangalore',
+          'beta@co.com',
+          '36ABCDE1234F1Z6',
+          'Road 2',
+          '',
+          'Regular',
+          '',
+          '',
+          '',
+          'Anita',
+          '9123456789',
+          'dup-mgr@co.com',
+          'Pass@123',
+        ],
+        [
+          'Gamma Chill',
+          'Chennai',
+          'same@gamma.com',
+          '36ABCDE1234F1Z7',
+          'Road 3',
+          '',
+          'Regular',
+          '',
+          '',
+          '',
+          'Sita',
+          '9876543210',
+          'same@gamma.com',
+          'Pass@123',
         ],
       ],
     );
-    final normalized = normalizeEquipmentUploadWorkbook(built);
-    final archive = ZipDecoder().decodeBytes(normalized);
-    final sheetXml = utf8.decode(
-      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+
+    final issues = findDuplicateCompanyIssuesInWorkbook(
+      built,
+      existingEmails: {'dup-company@acme.com', 'dup-mgr@co.com'},
+      existingMobiles: {'9123456789'},
+      existingGsts: {'36ABCDE1234F1Z5'},
     );
-    expect(sheetXml, contains('>Name</t>'));
-    expect(sheetXml, contains('>Location</t>'));
-    expect(sheetXml, contains('>floor</t>'));
-    expect(sheetXml, contains('>First Floor</t>'));
-    expect(sheetXml, contains('>image_url</t>'));
-    expect(sheetXml, contains('>https://cdn.example.com/ac.png</t>'));
-    expect(sheetXml, isNot(contains('Specifications')));
-    expect(sheetXml, isNot(contains('Legacy Spec')));
+    expect(issues.length, 3);
+    expect(
+      issues[0],
+      allOf(
+        contains('Row 2 (Acme Cooling)'),
+        contains('Duplicate Company Email (dup-company@acme.com)'),
+        contains('Duplicate GST Number (36ABCDE1234F1Z5)'),
+      ),
+    );
+    expect(
+      issues[1],
+      allOf(
+        contains('Row 3 (Beta Cold)'),
+        contains('Duplicate Company Manager Email (dup-mgr@co.com)'),
+        contains('Duplicate Mobile Number (9123456789)'),
+      ),
+    );
+    expect(
+      issues[2],
+      allOf(
+        contains('Row 4 (Gamma Chill)'),
+        contains('Company Email and Company Manager Email are both the same (same@gamma.com)'),
+        contains('Duplicate Mobile Number (9876543210)'),
+      ),
+    );
+
+    final enriched = enrichCompanyUploadOutcome(
+      message: 'Upload complete',
+      added: 0,
+      skipped: 2,
+      errors: ['Duplicate skipped: Row 2 (Acme Cooling)', 'Duplicate skipped: Beta Cold'],
+      xlsxBytes: built,
+      existingEmails: {'dup-company@acme.com', 'dup-mgr@co.com'},
+      existingMobiles: {'9123456789'},
+    );
+    expect(enriched.errors.first, contains('Duplicate Company Email (dup-company@acme.com)'));
+    expect(
+      enriched.errors[1],
+      allOf(
+        contains('Duplicate Company Manager Email (dup-mgr@co.com)'),
+        contains('Duplicate Mobile Number (9123456789)'),
+      ),
+    );
   });
 
   // XLSX_TEMPLATE_OUT=<dir> writes the samples for checking with ExcelJS.

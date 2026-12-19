@@ -276,8 +276,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
       return TaskCounts(byStatus);
     }
-    // POC counts come from getAllTasksCount (only the tickets this POC
-    // created). Do not wait for the full task list.
+    // POC counts come from taskCountsProvider (all active/completed/confirmed
+    // tasks of the POC's companies plus any tickets raised by the POC).
     if (!kIsWeb && role == UserRole.client) {
       return ref.watch(taskCountsProvider).valueOrNull;
     }
@@ -655,7 +655,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _summaryDivider(),
       _summaryCell(
         Icons.apartment_outlined,
-        'Companies',
+        'AMCs',
         companyCount,
         _Palette.amber,
         onTap: _open(Routes.amcs),
@@ -1335,7 +1335,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: _kpiCard(
                   icon: Icons.task_alt,
                   tint: const Color(0xFF5B899E),
-                  label: 'Closed Tasks',
+                  label: 'Confirmed Tasks',
                   value: '$closedTasks',
                   trend: closedTrend,
                   series: _series(TrendMetric.closedTasks),
@@ -1606,7 +1606,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case _ReportMetric.users:
         return ('Service Engineers', 'Company Managers');
       case _ReportMetric.tasks:
-        return ('Open', 'Closed');
+        return ('Open', 'Confirmed');
       case _ReportMetric.equipment:
         return ('Equipment', 'AMCs');
     }

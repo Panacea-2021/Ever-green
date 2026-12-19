@@ -223,9 +223,10 @@ class EvergreenRepository {
 /// Turns a stored image/file value (Cloudinary URL or `uploads/...` path)
 /// into a loadable URL.
 String mediaUrl(String? value) {
-  if (value == null || value.isEmpty) return '';
-  if (value.startsWith('http://') || value.startsWith('https://')) return value;
-  final path = value.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+  final v = value?.trim();
+  if (v == null || v.isEmpty) return '';
+  if (v.startsWith('http://') || v.startsWith('https://')) return v;
+  final path = v.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
   return '${EnvironmentConfig.backendUrl}$path';
 }
 
@@ -257,7 +258,10 @@ const String maxTaskImagesMessage = 'Maximum 3 images allowed';
 
 /// Ensures [file] does not exceed [maxUploadImageBytes].
 Future<void> validateUploadImageSize(XFile file) async {
-  var size = await file.length();
+  var size = 0;
+  try {
+    size = await file.length();
+  } catch (_) {}
   if (size <= 0) {
     try {
       size = (await file.readAsBytes()).length;
@@ -274,7 +278,9 @@ Future<void> validateUploadPlatformFileSize(PlatformFile file) async {
   if (size <= 0 && file.path != null && file.path!.isNotEmpty) {
     try {
       final xfile = XFile(file.path!);
-      size = await xfile.length();
+      try {
+        size = await xfile.length();
+      } catch (_) {}
       if (size <= 0) {
         size = (await xfile.readAsBytes()).length;
       }

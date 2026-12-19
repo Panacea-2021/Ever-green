@@ -246,6 +246,7 @@ void main() {
         'description': 'Split AC in bedroom',
         'issue_type_link': 2,
         'call_type': 'breakdown',
+        'issue_type_name': 'Breakdown',
         'priority': 'high',
         'contact_name': 'Anil Kumar',
         'contact_phone': '+919876543210',

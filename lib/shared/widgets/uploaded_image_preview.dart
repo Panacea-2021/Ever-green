@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/data/evergreen_repository.dart' show validateUploadImageSize;
+import '../../core/utils/camera_capture.dart';
+
 /// Displays either a newly picked [file] or an existing [networkUrl] inside a
 /// framed thumbnail with a top-right red cross (`×`) remove button.
 class RemovableImageThumb extends StatelessWidget {
@@ -274,6 +277,28 @@ Future<void> showImageUploadDialog(
   } else if (source == ImageSource.camera) {
     onCamera();
   }
+}
+
+/// Picks a single image from [source] (using live webcam on web camera capture)
+/// without pre-compressing before [validateUploadImageSize], so files larger
+/// than 5 MB are always rejected consistently on web and mobile.
+Future<XFile?> pickValidatedUploadImage(
+  ImageSource source, {
+  BuildContext? context,
+  Future<XFile?> Function(ImageSource source)? imagePickerOverride,
+}) async {
+  final XFile? file;
+  if (imagePickerOverride != null) {
+    file = await imagePickerOverride(source);
+  } else if (kIsWeb && source == ImageSource.camera && context != null) {
+    file = await captureWebPhoto(context);
+  } else {
+    file = await ImagePicker().pickImage(source: source);
+  }
+  if (file != null) {
+    await validateUploadImageSize(file);
+  }
+  return file;
 }
 
 Widget _buildPickerActionTile({

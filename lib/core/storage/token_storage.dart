@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final tokenStorageProvider = Provider<TokenStorage>((ref) {
   final storage = TokenStorage();
@@ -21,20 +23,71 @@ class TokenStorage {
   static const _permissionsKey = 'user_permissions';
   static const _rolesKey = 'user_roles';
 
+  static const _fallbackPrefix = 'eg_sec_';
+
   final FlutterSecureStorage _storage;
+  final Map<String, String> _memoryFallback = <String, String>{};
   final _sessionExpired = StreamController<void>.broadcast();
   String? _cachedAccessToken;
   bool _hasCachedAccessToken = false;
   List<String>? _cachedPermissions;
   List<Map<String, dynamic>>? _cachedRoles;
 
-  TokenStorage()
-      : _storage = const FlutterSecureStorage(
-          aOptions: AndroidOptions(encryptedSharedPreferences: true),
-          iOptions: IOSOptions(
-            accessibility: KeychainAccessibility.first_unlock,
-          ),
-        );
+  TokenStorage({@visibleForTesting FlutterSecureStorage? storage})
+      : _storage = storage ??
+            const FlutterSecureStorage(
+              aOptions: AndroidOptions(encryptedSharedPreferences: true),
+              iOptions: IOSOptions(
+                accessibility: KeychainAccessibility.first_unlock,
+              ),
+            );
+
+  Future<String?> _safeRead(String key) async {
+    try {
+      final value = await _storage.read(key: key);
+      if (value != null && value.isNotEmpty) {
+        _memoryFallback[key] = value;
+        return value;
+      }
+    } catch (_) {
+      // Non-HTTPS origins, private windows, or browsers without WebCrypto
+      // cannot access FlutterSecureStorage on web.
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final fallback = prefs.getString('$_fallbackPrefix$key');
+      if (fallback != null && fallback.isNotEmpty) {
+        _memoryFallback[key] = fallback;
+        return fallback;
+      }
+    } catch (_) {}
+    return _memoryFallback[key];
+  }
+
+  Future<void> _safeWrite(String key, String value) async {
+    _memoryFallback[key] = value;
+    try {
+      await _storage.write(key: key, value: value);
+      return;
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('$_fallbackPrefix$key', value);
+    } catch (_) {
+      // Keep session in memory if browser blocks all persistent storage.
+    }
+  }
+
+  Future<void> _safeDelete(String key) async {
+    _memoryFallback.remove(key);
+    try {
+      await _storage.delete(key: key);
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('$_fallbackPrefix$key');
+    } catch (_) {}
+  }
 
   /// Fires when the backend rejects the stored token (HTTP 401).
   Stream<void> get sessionExpired => _sessionExpired.stream;
@@ -42,12 +95,12 @@ class TokenStorage {
   Future<void> saveAccessToken(String token) async {
     _cachedAccessToken = token;
     _hasCachedAccessToken = true;
-    await _storage.write(key: _accessTokenKey, value: token);
+    await _safeWrite(_accessTokenKey, token);
   }
 
   Future<String?> getAccessToken() async {
     if (_hasCachedAccessToken) return _cachedAccessToken;
-    final token = await _storage.read(key: _accessTokenKey);
+    final token = await _safeRead(_accessTokenKey);
     _cachedAccessToken = token;
     _hasCachedAccessToken = true;
     return token;
@@ -59,10 +112,10 @@ class TokenStorage {
   }
 
   Future<void> saveSessionUser(Map<String, dynamic> userJson) =>
-      _storage.write(key: _sessionUserKey, value: jsonEncode(userJson));
+      _safeWrite(_sessionUserKey, jsonEncode(userJson));
 
   Future<Map<String, dynamic>?> getSessionUser() async {
-    final raw = await _storage.read(key: _sessionUserKey);
+    final raw = await _safeRead(_sessionUserKey);
     if (raw == null || raw.isEmpty) return null;
     try {
       return jsonDecode(raw) as Map<String, dynamic>;
@@ -72,13 +125,18 @@ class TokenStorage {
   }
 
   Future<String> getDeviceId() async {
-    final existing = await _storage.read(key: _deviceIdKey);
+    final existing = await _safeRead(_deviceIdKey);
     if (existing != null && existing.isNotEmpty) return existing;
-    final random = Random.secure();
+    Random random;
+    try {
+      random = Random.secure();
+    } catch (_) {
+      random = Random();
+    }
     final id = List.generate(16, (_) => random.nextInt(256))
         .map((b) => b.toRadixString(16).padLeft(2, '0'))
         .join();
-    await _storage.write(key: _deviceIdKey, value: id);
+    await _safeWrite(_deviceIdKey, id);
     return id;
   }
 
@@ -89,10 +147,10 @@ class TokenStorage {
     _cachedPermissions = null;
     _cachedRoles = null;
     await Future.wait([
-      _storage.delete(key: _accessTokenKey),
-      _storage.delete(key: _sessionUserKey),
-      _storage.delete(key: _permissionsKey),
-      _storage.delete(key: _rolesKey),
+      _safeDelete(_accessTokenKey),
+      _safeDelete(_sessionUserKey),
+      _safeDelete(_permissionsKey),
+      _safeDelete(_rolesKey),
     ]);
   }
 
@@ -103,13 +161,13 @@ class TokenStorage {
   /// Save user permissions from login response
   Future<void> savePermissions(List<String> permissions) async {
     _cachedPermissions = List<String>.from(permissions);
-    await _storage.write(key: _permissionsKey, value: jsonEncode(permissions));
+    await _safeWrite(_permissionsKey, jsonEncode(permissions));
   }
 
   /// Get cached permissions
   Future<List<String>> getPermissions() async {
     if (_cachedPermissions != null) return _cachedPermissions!;
-    final raw = await _storage.read(key: _permissionsKey);
+    final raw = await _safeRead(_permissionsKey);
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List<dynamic>;
@@ -123,13 +181,13 @@ class TokenStorage {
   /// Save user roles from login response
   Future<void> saveRoles(List<dynamic> roles) async {
     _cachedRoles = roles.whereType<Map<String, dynamic>>().toList();
-    await _storage.write(key: _rolesKey, value: jsonEncode(roles));
+    await _safeWrite(_rolesKey, jsonEncode(roles));
   }
 
   /// Get cached roles
   Future<List<Map<String, dynamic>>> getRoles() async {
     if (_cachedRoles != null) return _cachedRoles!;
-    final raw = await _storage.read(key: _rolesKey);
+    final raw = await _safeRead(_rolesKey);
     if (raw == null || raw.isEmpty) return [];
     try {
       final list = jsonDecode(raw) as List<dynamic>;

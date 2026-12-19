@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -115,7 +116,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         if (widget.isDialog) {
           Navigator.of(context, rootNavigator: true).pop();
         } else {
-          context.go(Routes.home);
+          context.go(kIsWeb ? Routes.webDashboard : Routes.home);
         }
       } else if (!next.isLoading && next.errorMessage != null) {
         setState(() => _loginError = next.errorMessage);

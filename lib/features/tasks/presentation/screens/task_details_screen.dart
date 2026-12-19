@@ -4,8 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart'
-    show equipmentsProvider, mediaUrl, tasksProvider;
-import '../../../../core/models/backend_models.dart' show Equipment;
+    show
+        allIssueTypesProvider,
+        equipmentsProvider,
+        issueTypesProvider,
+        mediaUrl,
+        tasksProvider;
+import '../../../../core/models/backend_models.dart'
+    show CallType, Equipment, IssueType;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -73,6 +79,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
   static const Color _blueTitle = Color(0xFF5B899E);
   static const Color _lightGreenBg = Color(0xFFEBF0EA);
   static const String _defaultImage = 'assets/images/task_img_1.png';
+  bool _refreshedMissingIssueType = false;
 
   @override
   void initState() {
@@ -92,6 +99,8 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
   Future<void> _refresh([int? resolvedTaskId]) async {
     final id = resolvedTaskId ?? int.tryParse(widget.taskId);
     ref.invalidate(tasksProvider);
+    ref.invalidate(issueTypesProvider);
+    ref.invalidate(equipmentInfoProvider);
     if (id != null && id > 0) {
       ref.invalidate(taskTimelineProvider(id));
     }
@@ -208,17 +217,28 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
       if (direct.isNotEmpty) return direct;
       final raw = task?.source?.raw ?? const <String, dynamic>{};
       final rawTask = raw['task'] is Map ? raw['task'] as Map : raw;
-      for (final key in const [
-        'floor',
-        'floor_name',
-        'floorName',
-        'equipment_floor',
-        'equipmentFloor',
+      final rawTaskEq =
+          rawTask['equipment'] is Map ? rawTask['equipment'] as Map : null;
+      final rawOuterEq =
+          raw['equipment'] is Map ? raw['equipment'] as Map : null;
+      for (final container in [
+        if (rawTaskEq != null) rawTaskEq,
+        if (rawOuterEq != null) rawOuterEq,
+        rawTask,
+        raw,
       ]) {
-        final v = '${rawTask[key] ?? raw[key] ?? ''}'.trim();
-        if (v.isNotEmpty && v != 'null') return v;
+        for (final key in const [
+          'floor',
+          'floor_name',
+          'floorName',
+          'equipment_floor',
+          'equipmentFloor',
+        ]) {
+          final v = '${container[key] ?? ''}'.trim();
+          if (v.isNotEmpty && v != 'null') return v;
+        }
       }
-      final eqId = equipment?.id;
+      final eqId = equipment?.id ?? task?.equipmentId;
       if (eqId == null || eqId <= 0) return '';
       Equipment? matchIn(List<Equipment>? list) {
         if (list == null) return null;
@@ -233,18 +253,83 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
         final f = (cached?.floor ?? '').trim();
         if (f.isNotEmpty) return f;
       }
-      final cid = equipment?.company?.id ?? equipment?.companyId;
+      final cid = equipment?.company?.id ?? equipment?.companyId ?? task?.companyId;
       if (cid != null && ref.exists(equipmentsProvider(cid))) {
         final cached = matchIn(ref.watch(equipmentsProvider(cid)).valueOrNull);
         final f = (cached?.floor ?? '').trim();
         if (f.isNotEmpty) return f;
       }
-      final info = ref.watch(equipmentInfoProvider('$eqId')).valueOrNull;
-      return (info?.equipment.floor ?? '').trim();
+      final infoAsync = ref.watch(equipmentInfoProvider('$eqId'));
+      final infoFloor = (infoAsync.valueOrNull?.equipment.floor ?? '').trim();
+      if (infoFloor.isNotEmpty) return infoFloor;
+      // If equipmentInfoProvider is unavailable, errored, or returned no floor,
+      // also watch the company/global equipment list so Floor still shows for
+      // every login after raising or editing a task.
+      final listAsync = cid != null
+          ? ref.watch(equipmentsProvider(cid))
+          : ref.watch(equipmentsProvider(null));
+      return (matchIn(listAsync.valueOrNull)?.floor ?? '').trim();
     }
 
     final individual = task?.isIndividual ?? false;
     final floor = individual ? '' : resolveFloor();
+
+    String resolveIssueType() {
+      final direct = (task?.source?.issueTypeLabel ?? '').trim();
+      if (direct.isNotEmpty) return direct;
+      final raw = task?.source?.raw ?? const <String, dynamic>{};
+      final rawTask = raw['task'] is Map ? raw['task'] as Map : raw;
+      for (final container in [rawTask, raw]) {
+        final nested = container['issue_type'] ?? container['issueType'];
+        if (nested is Map) {
+          for (final k in const ['name', 'title', 'label', 'issue_type_name']) {
+            final v = '${nested[k] ?? ''}'.trim();
+            if (v.isNotEmpty && v != 'null') return v;
+          }
+        } else if (nested is String) {
+          final v = nested.trim();
+          if (v.isNotEmpty && v != 'null') return v;
+        }
+        for (final key in const [
+          'issue_type_name',
+          'issueTypeName',
+        ]) {
+          final v = '${container[key] ?? ''}'.trim();
+          if (v.isNotEmpty && v != 'null') return v;
+        }
+        final call = CallType.fromKey(
+          container['call_type'] ?? container['callType'],
+        );
+        if (call != null) return call.label;
+      }
+      final id = task?.source?.issueTypeId;
+      if (id != null && id > 0) {
+        final typesAsync = ref.watch(issueTypesProvider);
+        final types = typesAsync.valueOrNull ?? const <IssueType>[];
+        for (final it in types) {
+          if (it.id == id && it.name.trim().isNotEmpty) {
+            return it.name.trim();
+          }
+        }
+        final allTypes =
+            ref.watch(allIssueTypesProvider).valueOrNull ?? const <IssueType>[];
+        for (final it in allTypes) {
+          if (it.id == id && it.name.trim().isNotEmpty) {
+            return it.name.trim();
+          }
+        }
+        if (typesAsync.hasValue && !_refreshedMissingIssueType) {
+          _refreshedMissingIssueType = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            ref.invalidate(issueTypesProvider);
+          });
+        }
+      }
+      return '';
+    }
+
+    final issueTypeLabel = resolveIssueType();
     final serial = equipment == null
         ? ''
         : [equipment.egSerialNumber, equipment.serialNumber ?? '']
@@ -464,7 +549,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
         const SizedBox(height: kIsWeb ? 14 : 20),
         _buildTaskDetailsCard(
           task?.displayTicketNo ?? '',
-          task?.source?.issueTypeLabel ?? '',
+          issueTypeLabel,
           resolvedTech,
           created,
           individual ? null : sNo,

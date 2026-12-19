@@ -509,20 +509,20 @@ class _UploadEquipmentsScreenState
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['xlsx', 'xls'],
-        withData: kIsWeb,
+        withData: true,
       );
       final file = result?.files.singleOrNull;
       if (file == null) return;
-      if (kIsWeb && file.bytes == null) {
+      final hasPath = !kIsWeb && file.path != null && file.path!.isNotEmpty;
+      if (file.bytes == null && !hasPath) {
         _snack('Could not read the selected file. Please try again.',
             error: true,);
         return;
       }
-      if (!kIsWeb && file.path == null) return;
       setState(() {
         uploadedFileName = file.name;
         uploadedFilePath = kIsWeb ? null : file.path;
-        uploadedFileBytes = kIsWeb ? file.bytes : null;
+        uploadedFileBytes = file.bytes;
       });
       _snack('File selected: ${file.name}');
     } catch (e) {
@@ -603,7 +603,8 @@ class _UploadEquipmentsScreenState
     final fileName = uploadedFileName;
     final path = uploadedFilePath;
     final bytes = uploadedFileBytes;
-    if (fileName == null || (kIsWeb ? bytes == null : path == null)) {
+    if (fileName == null ||
+        (bytes == null && (kIsWeb || path == null || path.isEmpty))) {
       _snack('Please choose an Excel (.xlsx) file', error: true);
       return;
     }

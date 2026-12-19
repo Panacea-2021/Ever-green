@@ -19,6 +19,7 @@ import '../../../pickers/presentation/screens/location_picker_screen.dart';
 import '../../domain/models/amc_contract.dart';
 import '../../../pickers/presentation/screens/company_picker_screen.dart';
 import '../../../pickers/presentation/screens/equipment_picker_screen.dart';
+import '../../data/equipment_provider.dart' show equipmentInfoProvider;
 import '../../../tasks/data/task_provider.dart';
 import '../../../tasks/domain/models/task_item.dart';
 import '../../../tasks/presentation/widgets/task_workflow.dart';
@@ -103,6 +104,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   bool _prefilledEdit = false;
   bool _preselectedEquipment = false;
   bool _refreshedMissingEquipment = false;
+  bool _refreshedMissingIssueType = false;
   bool _autoSelectedCompany = false;
   Company? _selectedCompany;
 
@@ -169,11 +171,39 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     return null;
   }
 
+  String _extractIssueTypeFromTask(TaskItem t) {
+    final direct = (t.source?.issueTypeLabel ?? '').trim();
+    if (direct.isNotEmpty) return direct;
+    final raw = t.source?.raw ?? const <String, dynamic>{};
+    final rawTask = raw['task'] is Map ? raw['task'] as Map : raw;
+    for (final container in [rawTask, raw]) {
+      final nested = container['issue_type'] ?? container['issueType'];
+      if (nested is Map) {
+        for (final k in const ['name', 'title', 'label', 'issue_type_name']) {
+          final v = '${nested[k] ?? ''}'.trim();
+          if (v.isNotEmpty && v != 'null') return v;
+        }
+      } else if (nested is String) {
+        final v = nested.trim();
+        if (v.isNotEmpty && v != 'null') return v;
+      }
+      for (final key in const ['issue_type_name', 'issueTypeName']) {
+        final v = '${container[key] ?? ''}'.trim();
+        if (v.isNotEmpty && v != 'null') return v;
+      }
+      final call = CallType.fromKey(
+        container['call_type'] ?? container['callType'],
+      );
+      if (call != null) return call.label;
+    }
+    return '';
+  }
+
   void _prefillFrom(TaskItem t) {
     _prefilledEdit = true;
     _companyId = t.companyId ?? _companyId;
     _equipmentId = t.equipmentId;
-    final issueName = t.source?.issueTypeName?.trim() ?? '';
+    final issueName = _extractIssueTypeFromTask(t);
     if (issueName.isNotEmpty) {
       _issueTypeController.text = issueName;
     } else if (t.source?.issueTypeId != null) {
@@ -512,7 +542,25 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (subject.isEmpty) return _snack(l10n?.pleaseEnterSubject ?? 'Please enter a subject');
     // Free-text issue type for every role (incl. company manager / POC).
     // Backend find-or-creates via issue_type_name — do not call createIssueType
-    // (that endpoint is admin-only and caused the permission toast).
+    // (that endpoint is admin-only and caused the permission toast). Still
+    // attach an existing cached/all IssueType match when present so backends
+    // that inspect issue_type_link / call_type also bind it immediately.
+    IssueType? matchedIssueType;
+    final normalizedIssueType = issueTypeText.toLowerCase();
+    final candidateIssueTypes = <IssueType>[
+      ...issueTypes,
+      if (ref.exists(allIssueTypesProvider))
+        ...(ref.read(allIssueTypesProvider).valueOrNull ?? const <IssueType>[]),
+    ];
+    for (final it in candidateIssueTypes) {
+      if (it.name.trim().toLowerCase() == normalizedIssueType ||
+          (it.callType != null &&
+              (it.callType!.label.toLowerCase() == normalizedIssueType ||
+                  it.callType!.key == normalizedIssueType))) {
+        matchedIssueType = it;
+        break;
+      }
+    }
     final location = _locationController.text.trim();
 
     final actions = ref.read(taskActionsProvider);
@@ -555,6 +603,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           editing,
           name: subject,
           description: description,
+          issueType: matchedIssueType,
           issueTypeName: issueTypeText,
           equipmentId: editing.equipmentId ?? _equipmentId,
           location: location,
@@ -573,6 +622,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           equipmentId: _equipmentId!,
           name: subject,
           description: description,
+          issueType: matchedIssueType,
           issueTypeName: issueTypeText,
           clientId: user.backendId,
           location: location,
@@ -689,20 +739,23 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     }
 
     // Do not watch the company equipment list on every Create Task open —
-    // that network call made the module feel slow. Resolve a preselect only
-    // when needed; otherwise the picked unit is kept locally.
+    // that network call made the module feel slow. Resolve when preselecting,
+    // editing, or when the selected unit is missing Floor details.
     final needsEquipmentResolve = _companyId != null &&
-        !_preselectedEquipment &&
-        _pickedEquipment == null &&
-        (widget.preselectEquipmentId != null ||
-            (widget.preselectEquipment?.trim().isNotEmpty ?? false) ||
-            (_isEdit && _equipmentId != null));
+        ((!_preselectedEquipment &&
+                _pickedEquipment == null &&
+                (widget.preselectEquipmentId != null ||
+                    (widget.preselectEquipment?.trim().isNotEmpty ?? false) ||
+                    (_isEdit && _equipmentId != null))) ||
+            (_equipmentId != null &&
+                ((_pickedEquipment?.floor ?? '').trim().isEmpty)));
     final equipments = needsEquipmentResolve
         ? ref.watch(equipmentsProvider(_companyId))
         : null;
     final equipmentList = equipments?.valueOrNull ?? const <Equipment>[];
     if (needsEquipmentResolve && equipmentList.isNotEmpty) {
-      final byId = widget.preselectEquipmentId ?? (_isEdit ? _equipmentId : null);
+      final byId =
+          _equipmentId ?? widget.preselectEquipmentId ?? (_isEdit ? _equipmentId : null);
       final preName = widget.preselectEquipment?.trim().toLowerCase() ?? '';
       final specs = widget.preselectEquipmentSpecs ?? const <String, String>{};
       final preEg = (specs['egSerialNumber'] ?? '').trim().toLowerCase();
@@ -764,12 +817,24 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         }
       }
     }
+    if (_equipmentId != null &&
+        ((selectedEquipment?.floor ?? '').trim().isEmpty)) {
+      final info =
+          ref.watch(equipmentInfoProvider('$_equipmentId')).valueOrNull;
+      final infoEq = info?.equipment;
+      if (infoEq != null && (infoEq.floor ?? '').trim().isNotEmpty) {
+        selectedEquipment = infoEq;
+        _pickedEquipment = infoEq;
+      }
+    }
     if (_isEdit &&
         selectedEquipment == null &&
         editing?.source?.equipment != null) {
       selectedEquipment = editing!.source!.equipment;
+    } else if (selectedEquipment != null &&
+        (selectedEquipment.floor ?? '').trim().isNotEmpty) {
+      _pickedEquipment = selectedEquipment;
     }
-    if (selectedEquipment != null) _pickedEquipment = selectedEquipment;
     if (!_locationEdited) {
       final loc = (selectedEquipment?.location ?? '').isNotEmpty
           ? selectedEquipment!.location!
@@ -786,17 +851,37 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final pendingIssueTypeId = _pendingEditIssueTypeId;
     final pendingCallType = _pendingEditCallType;
     if ((pendingIssueTypeId != null || pendingCallType != null) &&
-        issueTypes.isNotEmpty) {
-      _pendingEditIssueTypeId = null;
-      _pendingEditCallType = null;
+        (issueTypesAsync.hasValue || issueTypesAsync.hasError)) {
+      final allTypes = pendingIssueTypeId != null && !issueTypes.any((it) => it.id == pendingIssueTypeId)
+          ? (ref.watch(allIssueTypesProvider).valueOrNull ?? const <IssueType>[])
+          : const <IssueType>[];
+      final combinedTypes = [...issueTypes, ...allTypes];
+      var resolvedFromList = false;
       if (_issueTypeController.text.trim().isEmpty) {
-        for (final it in issueTypes) {
+        for (final it in combinedTypes) {
           if ((pendingIssueTypeId != null && it.id == pendingIssueTypeId) ||
               (pendingIssueTypeId == null && it.callType == pendingCallType)) {
             _issueTypeController.text = it.name;
+            resolvedFromList = true;
             break;
           }
         }
+        if (!resolvedFromList && pendingCallType != null) {
+          _issueTypeController.text = pendingCallType.label;
+          resolvedFromList = true;
+        }
+      } else {
+        resolvedFromList = true;
+      }
+      if (resolvedFromList) {
+        _pendingEditIssueTypeId = null;
+        _pendingEditCallType = null;
+      } else if (pendingIssueTypeId != null && !_refreshedMissingIssueType) {
+        _refreshedMissingIssueType = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ref.invalidate(issueTypesProvider);
+        });
       }
     }
 
@@ -1923,17 +2008,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             ],
           ),
           const SizedBox(height: 8),
-          if ((e.location ?? '').trim().isNotEmpty ||
-              (e.floor ?? '').trim().isNotEmpty) ...[
-            Row(
-              children: [
-                Expanded(child: _buildSpecItem('Location', v(e.location))),
-                const SizedBox(width: 16),
-                Expanded(child: _buildSpecItem('Floor', v(e.floor))),
-              ],
-            ),
-            const SizedBox(height: 8),
-          ],
+          Row(
+            children: [
+              Expanded(child: _buildSpecItem('Location', v(e.location))),
+              const SizedBox(width: 16),
+              Expanded(child: _buildSpecItem('Floor', v(e.floor))),
+            ],
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(child: _buildSpecItem('S.No', v(e.serialNumber))),

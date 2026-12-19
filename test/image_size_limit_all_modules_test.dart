@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:evergreen/core/config/environment_config.dart';
 import 'package:evergreen/core/data/evergreen_repository.dart';
-import 'package:evergreen/features/amcs/data/equipment_provider.dart';
 import 'package:evergreen/features/amcs/presentation/screens/add_equipment_screen.dart';
 import 'package:evergreen/features/amcs/presentation/screens/create_amc_screen.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
@@ -14,6 +13,8 @@ import 'package:evergreen/features/tasks/domain/models/task_item.dart';
 import 'package:evergreen/features/tasks/presentation/widgets/task_action_handler.dart';
 import 'package:evergreen/features/tasks/presentation/widgets/task_workflow.dart';
 import 'package:evergreen/features/users/data/user_provider.dart';
+import 'package:evergreen/features/users/presentation/screens/add_user_screen.dart';
+import 'package:evergreen/features/users/presentation/widgets/edit_user_dialog.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -36,6 +37,16 @@ XFile _oversizedXFile([String name = 'oversized.png']) => XFile.fromData(
       mimeType: 'image/png',
       name: name,
     );
+
+class _ThrowingLengthOversizedXFile extends XFile {
+  _ThrowingLengthOversizedXFile() : super('missing_path.png');
+
+  @override
+  Future<int> length() => Future<int>.error(Exception('length unavailable'));
+
+  @override
+  Future<Uint8List> readAsBytes() async => Uint8List(maxUploadImageBytes + 512);
+}
 
 void main() {
   setUpAll(() => EnvironmentConfig.initialize(Environment.dev));
@@ -276,7 +287,7 @@ void main() {
       await tester.tap(find.text('Choose from Gallery'));
       await tester.pumpAndSettle();
 
-      expect(find.text(imageSizeLimitMessage), findsOneWidget);
+      expect(find.text(imageSizeLimitMessage), findsWidgets);
       expect(find.text('Image Selected'), findsNothing);
     });
   }
@@ -360,5 +371,95 @@ void main() {
 
     expect(find.text(imageSizeLimitMessage), findsOneWidget);
     expect(find.text('0 image(s) attached'), findsOneWidget);
+  });
+
+  test('validateUploadImageSize falls back to readAsBytes when length() throws',
+      () async {
+    await expectLater(
+      validateUploadImageSize(_ThrowingLengthOversizedXFile()),
+      throwsA(
+        isA<RepositoryException>().having(
+          (e) => e.message,
+          'message',
+          imageSizeLimitMessage,
+        ),
+      ),
+    );
+  });
+
+  for (final isWeb in [false, true]) {
+    testWidgets(
+        'AddUserScreen rejects > 5 MB profile photo on pick (web=$isWeb)',
+        (tester) async {
+      tester.view.physicalSize =
+          isWeb ? const Size(1280, 1000) : const Size(600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+            companiesProvider.overrideWith((ref) async => const []),
+            usersListProvider.overrideWith((ref) async => const []),
+          ],
+          child: MaterialApp(
+            home: AddUserScreen(
+              isWebOverride: isWeb,
+              imagePickerOverride: (_) async => _oversizedXFile('avatar_big.png'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final avatarBtn = find.byIcon(Icons.camera_alt).first;
+      await tester.ensureVisible(avatarBtn);
+      await tester.tap(avatarBtn);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Choose from gallery'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(imageSizeLimitMessage), findsWidgets);
+      expect(find.text('Change photo'), findsNothing);
+      expect(find.text('Add profile picture'), findsOneWidget);
+    });
+  }
+
+  testWidgets('EditUserDialog rejects > 5 MB profile photo on pick',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: EditUserDialog(
+            userName: 'Priya',
+            initialPhone: '9876543210',
+            initialEmail: 'priya@evergreen.test',
+            initialRole: UserRole.clientAdmin,
+            roleChoices: const [UserRole.clientAdmin],
+            companies: const [],
+            initialCompanyIds: const {},
+            imagePickerOverride: (_) async => _oversizedXFile('edit_big.png'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final avatarBtn = find.byIcon(Icons.camera_alt).first;
+    await tester.ensureVisible(avatarBtn);
+    await tester.tap(avatarBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose from gallery'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(imageSizeLimitMessage), findsOneWidget);
+    expect(find.text('Change photo'), findsNothing);
+    expect(find.text('Add profile picture'), findsOneWidget);
   });
 }

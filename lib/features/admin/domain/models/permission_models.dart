@@ -20,7 +20,7 @@ extension PermissionModuleX on PermissionModule {
       case PermissionModule.users:
         return 'Users';
       case PermissionModule.companies:
-        return 'Companies';
+        return 'AMCs';
       case PermissionModule.equipment:
         return 'Equipment';
       case PermissionModule.tasks:

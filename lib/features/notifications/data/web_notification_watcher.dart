@@ -251,7 +251,11 @@ class WebNotificationWatcher {
     if (user == null || !user.isActive || userId == null || userId.isEmpty) {
       return false;
     }
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('push_notifications_enabled_web_$userId') != false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool('push_notifications_enabled_web_$userId') != false;
+    } catch (_) {
+      return true;
+    }
   }
 }

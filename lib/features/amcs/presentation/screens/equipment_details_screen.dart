@@ -147,6 +147,7 @@ class _EquipmentDetailsScreenState
       var events = const <TaskEvent>[];
       if (item.taskId > 0) {
         try {
+          ref.invalidate(taskTimelineProvider(item.taskId));
           events = await ref.read(taskTimelineProvider(item.taskId).future);
         } catch (_) {}
       }
@@ -270,7 +271,7 @@ class _EquipmentDetailsScreenState
                 alignment: Alignment.centerLeft,
                 child: IconButton(
                   icon: const Icon(Icons.arrow_back, color: Colors.black),
-                  onPressed: () => context.pop(),
+                  onPressed: () => _handleBack(context),
                 ),
               ),
               Expanded(
@@ -468,7 +469,7 @@ class _EquipmentDetailsScreenState
             ),
           ),
 
-          // Top bar (action buttons only; title/back live in the web frame)
+          // Top bar (action buttons; mobile back button only when !kIsWeb)
           Positioned(
             top: 0,
             left: 0,
@@ -479,6 +480,24 @@ class _EquipmentDetailsScreenState
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Row(
                   children: [
+                    if (!kIsWeb)
+                      Material(
+                        key: const Key('equipmentDetailsMobileBackButton'),
+                        color: Colors.black.withValues(alpha: 0.32),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => _handleBack(context),
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Icon(
+                              Icons.arrow_back_ios_new_rounded,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
                     const Spacer(),
                     // Edit button (green filled circle)
                     if (canManage) ...[
@@ -518,6 +537,19 @@ class _EquipmentDetailsScreenState
         ],
       ),
     );
+  }
+
+  void _handleBack(BuildContext context) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      if (router.canPop()) {
+        router.pop();
+      } else {
+        router.go(Routes.home);
+      }
+      return;
+    }
+    Navigator.of(context).maybePop();
   }
 
   Widget _circleAction({

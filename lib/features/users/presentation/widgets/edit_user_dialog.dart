@@ -5,12 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../../../core/data/evergreen_repository.dart' show mediaUrl;
+import '../../../../core/data/evergreen_repository.dart'
+    show RepositoryException, mediaUrl;
 import '../../../../core/models/backend_models.dart' as backend;
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/user_provider.dart';
 
@@ -65,6 +66,7 @@ class EditUserDialog extends StatefulWidget {
     this.showPassword = false,
     this.existingManagersByCompany = const {},
     this.existingPhones = const {},
+    this.imagePickerOverride,
   });
 
   final String userName;
@@ -91,6 +93,9 @@ class EditUserDialog extends StatefulWidget {
 
   /// Normalized 10-digit mobile numbers already used by other users/companies.
   final Set<String> existingPhones;
+
+  /// Optional test hook overriding camera/gallery selection.
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
 
   @override
   State<EditUserDialog> createState() => _EditUserDialogState();
@@ -124,6 +129,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
   XFile? _pickedAvatar;
   bool _clearAvatar = false;
   bool _pickingAvatar = false;
+  String? _avatarError;
 
   /// Super Admin, EG Manager and every service engineer are not assigned to a
   /// company from this form. Company Manager and POC still are.
@@ -333,33 +339,36 @@ class _EditUserDialogState extends State<EditUserDialog> {
       setState(() {
         _pickedAvatar = null;
         _clearAvatar = true;
+        _avatarError = null;
       });
       return;
     }
     final source =
         choice == 'camera' ? ImageSource.camera : ImageSource.gallery;
-    setState(() => _pickingAvatar = true);
+    setState(() {
+      _pickingAvatar = true;
+      _avatarError = null;
+    });
     try {
-      final XFile? file;
-      if (kIsWeb && source == ImageSource.camera) {
-        if (!mounted) return;
-        file = await captureWebPhoto(context);
-      } else {
-        file = await ImagePicker().pickImage(
-          source: source,
-          maxWidth: 800,
-          imageQuality: 80,
-        );
-      }
+      final file = await pickValidatedUploadImage(
+        source,
+        context: context,
+        imagePickerOverride: widget.imagePickerOverride,
+      );
       if (!mounted) return;
       if (file != null) {
         setState(() {
           _pickedAvatar = file;
           _clearAvatar = false;
+          _avatarError = null;
         });
       }
+    } on RepositoryException catch (e) {
+      if (!mounted) return;
+      setState(() => _avatarError = e.message);
     } catch (_) {
-      // Keep the dialog open; the caller can try again.
+      if (!mounted) return;
+      setState(() => _avatarError = 'Could not pick image. Please try again.');
     } finally {
       if (mounted) setState(() => _pickingAvatar = false);
     }
@@ -458,6 +467,19 @@ class _EditUserDialogState extends State<EditUserDialog> {
               color: AppColors.textSecondaryLight,
             ),
           ),
+          if (_avatarError != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _avatarError!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFFD32F2F),
+              ),
+            ),
+          ],
         ],
       ),
     );

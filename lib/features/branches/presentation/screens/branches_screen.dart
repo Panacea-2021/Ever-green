@@ -58,6 +58,17 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen>
   bool get _isWeb => widget.isWebOverride ?? kIsWeb;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (Permissions.canManageBranches(ref.read(currentUserRoleProvider))) {
+        _invalidateBranches();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     _filterScrollController.dispose();

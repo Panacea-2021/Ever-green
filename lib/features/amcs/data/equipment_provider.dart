@@ -165,8 +165,18 @@ class EquipmentApi {
       final nested = Map<String, dynamic>.from(data['equipment'] as Map);
       data = {
         ...nested,
-        if (data['tasks'] != null && nested['tasks'] == null)
-          'tasks': data['tasks'],
+        for (final key in const [
+          'tasks',
+          'company',
+          'company_link',
+          'company_id',
+          'companyId',
+          'floor',
+          'floor_name',
+          'floorName',
+          'location',
+        ])
+          if (data[key] != null && nested[key] == null) key: data[key],
       };
     }
     final equipment = Equipment.fromJson(data);
