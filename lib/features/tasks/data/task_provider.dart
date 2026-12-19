@@ -127,16 +127,18 @@ List<TaskItem> scopeTasksForRoleBoard(
     );
   } else if (role == UserRole.coldRoomTechnician ||
       role == UserRole.technician) {
+    // Same rule as the API / web board: own tickets + open unassigned pool
+    // in this technician's branch.
     scoped = all.where(
       (t) =>
           !t.isDeleted &&
-          (t.ownerId == userId ||
-              t.matchesTechnicianBranch(
-                technicianBranch: technicianBranch,
-                technicianLocation: technicianLocation,
-                technicianCompanyBranches: technicianCompanyBranches,
-                knownBranches: knownBranches,
-              )),
+          t.visibleToTechnician(
+            userId,
+            technicianBranch: technicianBranch,
+            technicianLocation: technicianLocation,
+            technicianCompanyBranches: technicianCompanyBranches,
+            knownBranches: knownBranches,
+          ),
     );
   } else if (role == UserRole.clientAdmin) {
     scoped = all.where((t) => !t.isDeleted);
