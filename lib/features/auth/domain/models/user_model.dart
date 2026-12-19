@@ -138,11 +138,15 @@ class UserCompany {
     this.branchName = '',
   });
 
-  factory UserCompany.fromJson(Map<String, dynamic> json) => UserCompany(
-        id: (json['id'] as num).toInt(),
-        name: json['name']?.toString() ?? '',
-        branchName: json['branch_name']?.toString() ?? '',
-      );
+  factory UserCompany.fromJson(Map<String, dynamic> json) {
+    final rawId = json['id'] ?? json['company_id'] ?? json['company_link'];
+    final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId') ?? 0;
+    return UserCompany(
+      id: id,
+      name: (json['name'] ?? json['company_name'])?.toString() ?? '',
+      branchName: (json['branch_name'] ?? json['branchName'])?.toString() ?? '',
+    );
+  }
 
   Map<String, dynamic> toJson() =>
       {'id': id, 'name': name, 'branch_name': branchName};
@@ -235,21 +239,49 @@ class User {
     final companies = <UserCompany>[];
     if (links is List) {
       for (final link in links) {
-        final company = link is Map ? link['company'] : null;
-        if (company is Map<String, dynamic>) {
-          companies.add(UserCompany.fromJson(company));
+        if (link is! Map) continue;
+        final company = link['company'];
+        if (company is Map) {
+          final parsed = UserCompany.fromJson(
+            Map<String, dynamic>.from(company),
+          );
+          if (parsed.id > 0) companies.add(parsed);
+        } else {
+          final linkId = link['company_link'] ?? link['company_id'];
+          final id =
+              linkId is num ? linkId.toInt() : int.tryParse('$linkId') ?? 0;
+          if (id > 0) {
+            companies.add(UserCompany(id: id, name: ''));
+          }
         }
       }
     }
     // `getAllUser` flattens the links into `companies`.
     final flat = json['companies'];
     if (companies.isEmpty && flat is List) {
-      companies.addAll(
-        flat
-            .whereType<Map<String, dynamic>>()
-            .where((c) => c['id'] is num)
-            .map(UserCompany.fromJson),
+      for (final c in flat.whereType<Map>()) {
+        final parsed = UserCompany.fromJson(Map<String, dynamic>.from(c));
+        if (parsed.id > 0) companies.add(parsed);
+      }
+    }
+    if (companies.isEmpty && json['company'] is Map) {
+      final parsed = UserCompany.fromJson(
+        Map<String, dynamic>.from(json['company'] as Map),
       );
+      if (parsed.id > 0) companies.add(parsed);
+    }
+    if (companies.isEmpty) {
+      final directId = json['company_link'] ?? json['company_id'];
+      final id =
+          directId is num ? directId.toInt() : int.tryParse('$directId') ?? 0;
+      if (id > 0) {
+        companies.add(
+          UserCompany(
+            id: id,
+            name: json['company_name']?.toString() ?? '',
+          ),
+        );
+      }
     }
     final designation = json['designation']?.toString();
     final rawBranch =

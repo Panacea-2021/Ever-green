@@ -156,9 +156,18 @@ class EquipmentApi {
       }
       rethrow;
     }
-    final data = body is Map ? body['data'] : null;
-    if (data is! Map<String, dynamic>) {
+    final rawData = body is Map ? body['data'] : null;
+    if (rawData is! Map) {
       throw const RepositoryException('Equipment not found');
+    }
+    var data = Map<String, dynamic>.from(rawData);
+    if (data['id'] == null && data['equipment'] is Map) {
+      final nested = Map<String, dynamic>.from(data['equipment'] as Map);
+      data = {
+        ...nested,
+        if (data['tasks'] != null && nested['tasks'] == null)
+          'tasks': data['tasks'],
+      };
     }
     final equipment = Equipment.fromJson(data);
     if (user != null && !userCanViewEquipment(user, equipment)) {
@@ -171,13 +180,31 @@ class EquipmentApi {
   }
 
   /// Marks the equipment as verified by the caller (after a QR scan).
-  Future<void> verify(int equipmentId) async {
-    unwrap(
-      await api.post<dynamic>(
-        'user/verifyEquipment',
-        data: {'equipment_link': equipmentId},
-      ),
-    );
+  /// Refuses verification for client-side users when [equipment] does not
+  /// belong to one of their linked companies.
+  Future<void> verify(
+    int equipmentId, {
+    User? user,
+    Equipment? equipment,
+  }) async {
+    if (user != null &&
+        user.role.isClientSide &&
+        (equipment == null || !userCanViewEquipment(user, equipment))) {
+      throw const ForeignEquipmentException();
+    }
+    try {
+      unwrap(
+        await api.post<dynamic>(
+          'user/verifyEquipment',
+          data: {'equipment_link': equipmentId},
+        ),
+      );
+    } on FailureException catch (e) {
+      if (user != null && isForeignEquipmentFailure(e.failure, user.role)) {
+        throw const ForeignEquipmentException();
+      }
+      rethrow;
+    }
   }
 
   /// Verified equipment (with `company` and `verifier`), newest first.
@@ -343,7 +370,13 @@ class ForeignEquipmentException implements Exception {
 /// to. Every other role sees everything.
 bool userCanViewEquipment(User user, Equipment equipment) {
   if (!user.role.isClientSide) return true;
-  final companyId = equipment.companyId ?? equipment.company?.id;
+  final rawCompanyId = equipment.companyId;
+  final nestedCompanyId = equipment.company?.id;
+  final companyId = (rawCompanyId != null && rawCompanyId > 0)
+      ? rawCompanyId
+      : (nestedCompanyId != null && nestedCompanyId > 0
+          ? nestedCompanyId
+          : null);
   return companyId != null && user.companies.any((c) => c.id == companyId);
 }
 
@@ -351,9 +384,18 @@ bool userCanViewEquipment(User user, Equipment equipment) {
 /// rejection (a 403 envelope, or a bare HTTP 403) for a client-side [role].
 bool isForeignEquipmentFailure(Failure failure, UserRole role) {
   if (!role.isClientSide) return false;
-  if (failure.message.toLowerCase().contains('does not belong')) return true;
+  final lower = failure.message.toLowerCase();
+  if (lower.contains('does not belong') ||
+      lower.contains('not belong') ||
+      lower.contains('other company')) {
+    return true;
+  }
   if (failure is ServerFailure) return failure.statusCode == 403;
-  return failure is AuthenticationFailure && failure.message == 'Access denied';
+  return failure is AuthenticationFailure &&
+      (lower == 'access denied' ||
+          lower.contains('forbidden') ||
+          lower.contains('not authorized') ||
+          lower.contains('unauthorized'));
 }
 
 /// Every equipment row the current user can see (admins: all; others: their
