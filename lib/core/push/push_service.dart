@@ -39,22 +39,30 @@ String? pushMutedAtKeyForUser(User? user) {
 Future<void> markPushMutedNow(User? user) async {
   final key = pushMutedAtKeyForUser(user);
   if (key == null) return;
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.setInt(key, DateTime.now().millisecondsSinceEpoch);
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(key, DateTime.now().millisecondsSinceEpoch);
+  } catch (_) {}
 }
 
 Future<int?> readPushMutedAtMs(User? user) async {
   final key = pushMutedAtKeyForUser(user);
   if (key == null) return null;
-  final prefs = await SharedPreferences.getInstance();
-  return prefs.getInt(key);
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(key);
+  } catch (_) {
+    return null;
+  }
 }
 
 Future<void> clearPushMutedAt(User? user) async {
   final key = pushMutedAtKeyForUser(user);
   if (key == null) return;
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.remove(key);
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(key);
+  } catch (_) {}
 }
 
 /// Reactive state mirroring whether push notifications are currently enabled
@@ -161,8 +169,16 @@ class PushService {
           debugPrint('PushService: Web Firebase configuration is missing.');
           return;
         }
+        final supported = await FirebaseMessaging.instance
+            .isSupported()
+            .timeout(const Duration(seconds: 2), onTimeout: () => false);
+        if (!supported) {
+          debugPrint('PushService: Web messaging is not supported in this browser.');
+          return;
+        }
         if (Firebase.apps.isEmpty) {
-          await Firebase.initializeApp(options: firebaseOptions);
+          await Firebase.initializeApp(options: firebaseOptions)
+              .timeout(const Duration(seconds: 3));
         }
         FirebaseMessaging.onMessage.listen((message) {
           final payload = _extractForegroundPayload(message);
@@ -220,6 +236,11 @@ class PushService {
 
   static Future<String?> currentToken() async {
     if (!_ready) return null;
+    if (kIsWeb &&
+        (!browserNotificationsSupported ||
+            browserNotificationPermission() != 'granted')) {
+      return null;
+    }
     try {
       return kIsWeb
           ? await FirebaseMessaging.instance
@@ -229,7 +250,7 @@ class PushService {
                     : FirebaseConfig.webVapidKey,
                 serviceWorkerScriptPath: 'firebase-messaging-sw.js',
               )
-              .timeout(const Duration(seconds: 10))
+              .timeout(const Duration(seconds: 4))
           : await FirebaseMessaging.instance
               .getToken()
               .timeout(const Duration(seconds: 10));
@@ -348,8 +369,10 @@ class PushService {
   }
 
   static Future<void> _showForeground(RemoteMessage message) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('push_notifications_enabled') == false) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('push_notifications_enabled') == false) return;
+    } catch (_) {}
     final payload = _extractForegroundPayload(message);
     if (payload == null) return;
     final filter = foregroundFilter;

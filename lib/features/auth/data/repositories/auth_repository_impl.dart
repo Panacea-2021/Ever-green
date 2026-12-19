@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:fpdart/fpdart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -5,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/errors/error_handler.dart';
 import '../../../../core/errors/failures.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/push/notification_permission.dart';
 import '../../../../core/push/push_service.dart';
 import '../../../../core/storage/token_storage.dart';
 import '../../domain/models/user_model.dart';
@@ -31,10 +33,22 @@ class AuthRepositoryImpl implements AuthRepository {
   }) async {
     final phone = email.replaceAll(RegExp(r'[\s\-\(\)]'), '');
     final deviceIdFuture = _tokenStorage.getDeviceId();
-    final prefs = await SharedPreferences.getInstance();
-    final pushOn = prefs.getBool('push_notifications_enabled') != false;
+    var pushOn = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      pushOn = prefs.getBool('push_notifications_enabled') != false;
+    } catch (_) {}
     final deviceId = await deviceIdFuture;
-    final fcmId = pushOn ? await PushService.currentToken() : null;
+    String? fcmId;
+    if (pushOn &&
+        (!kIsWeb ||
+            (browserNotificationsSupported &&
+                browserNotificationPermission() == 'granted'))) {
+      try {
+        fcmId = await PushService.currentToken()
+            .timeout(const Duration(seconds: 2), onTimeout: () => null);
+      } catch (_) {}
+    }
 
     final result = await _apiClient.post<Map<String, dynamic>>(
       'auth/signIn',
