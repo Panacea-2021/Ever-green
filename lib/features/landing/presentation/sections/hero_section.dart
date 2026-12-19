@@ -16,6 +16,7 @@ class HeroSection extends StatelessWidget {
   final VoidCallback? onHome;
   final VoidCallback? onPrivacy;
   final VoidCallback? onSignIn;
+  final bool showHeader;
 
   const HeroSection({
     super.key,
@@ -29,6 +30,7 @@ class HeroSection extends StatelessWidget {
     this.onHome,
     this.onPrivacy,
     this.onSignIn,
+    this.showHeader = true,
   });
 
   @override
@@ -72,17 +74,20 @@ class HeroSection extends StatelessWidget {
           Positioned.fill(
             child: Column(
               children: [
-                LandingSiteHeader(
-                  onHome: onHome,
-                  onServices: onServices,
-                  onIndustries: onIndustries,
-                  onAbout: onAbout,
-                  onHowItWorks: onHowItWorks,
-                  onContact: onContactUs,
-                  onPrivacy: onPrivacy,
-                  onBookRepair: onBookRepair,
-                  onSignIn: onSignIn ?? onBookRepair,
-                ),
+                if (showHeader)
+                  LandingSiteHeader(
+                    onHome: onHome,
+                    onServices: onServices,
+                    onIndustries: onIndustries,
+                    onAbout: onAbout,
+                    onHowItWorks: onHowItWorks,
+                    onContact: onContactUs,
+                    onPrivacy: onPrivacy,
+                    onBookRepair: onBookRepair,
+                    onSignIn: onSignIn ?? onBookRepair,
+                  )
+                else
+                  SizedBox(height: isMobile ? 74 : 86),
                 Expanded(
                   child: _buildHeroContent(context, isMobile, isTablet),
                 ),

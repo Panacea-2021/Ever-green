@@ -1,5 +1,6 @@
 import 'package:evergreen/core/router/routes.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/landing/presentation/screens/landing_page.dart';
 import 'package:evergreen/features/landing/presentation/sections/landing_site_header.dart';
 import 'package:evergreen/features/landing/presentation/sections/services/services_bottom_sections.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
@@ -139,5 +140,52 @@ void main() {
         reason: 'width=$width should navigate to web dashboard when logo tapped',
       );
     }
+  });
+
+  testWidgets(
+      'LandingPage navigation bar stays sticky on scroll and logo scrolls back to top',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          // Ahem test font renders taller glyphs than Inter; scale down text
+          // so unrelated landing sections do not hit Ahem-only overflows.
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(0.65),
+            ),
+            child: child!,
+          ),
+          home: const LandingPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final headerFinder = find.byType(LandingSiteHeader);
+    expect(headerFinder, findsOneWidget);
+    final initialHeaderTop = tester.getTopLeft(headerFinder).dy;
+
+    final scrollerFinder = find.byType(SingleChildScrollView).first;
+    final controller =
+        tester.widget<SingleChildScrollView>(scrollerFinder).controller!;
+
+    await tester.drag(scrollerFinder, const Offset(0, -600));
+    await tester.pumpAndSettle();
+
+    expect(controller.offset, greaterThan(300));
+    expect(tester.getTopLeft(headerFinder).dy, initialHeaderTop);
+
+    // Tapping the Evergreen logo while scrolled down returns to top of homepage.
+    await tester.tap(
+      find.descendant(of: headerFinder, matching: find.text('Evergreen')),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.offset, closeTo(0, 1.0));
+    expect(tester.getTopLeft(headerFinder).dy, initialHeaderTop);
   });
 }
