@@ -12,7 +12,6 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
@@ -1193,23 +1192,21 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final picker = widget.imagePickerOverride;
-      final file = picker != null
-          ? await picker(source)
-          : (kIsWeb && source == ImageSource.camera)
-              ? await captureWebPhoto(context)
-              : await ImagePicker().pickImage(
-                  source: source,
-                  maxWidth: 1600,
-                  imageQuality: 85,
-                );
+      final file = await pickValidatedUploadImage(
+        source,
+        context: context,
+        imagePickerOverride: widget.imagePickerOverride,
+      );
       if (file == null || !mounted) return;
-      await validateUploadImageSize(file);
       if (mounted) {
-        setState(() => _selectedImage = file);
+        setState(() {
+          _selectedImage = file;
+          _webErrors.remove('companyImage');
+        });
       }
     } on RepositoryException catch (e) {
       if (mounted) {
+        setState(() => _webErrors['companyImage'] = e.message);
         _showError(e.message);
       }
     } catch (e) {
@@ -1227,6 +1224,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     setState(() {
       _selectedImage = null;
       _existingLogo = null;
+      _webErrors.remove('companyImage');
     });
   }
 

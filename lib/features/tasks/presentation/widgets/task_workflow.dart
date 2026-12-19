@@ -9,8 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
-import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../branches/data/branch_provider.dart';
 import '../../data/task_provider.dart';
@@ -962,18 +962,8 @@ class TaskDialogButtons extends StatelessWidget {
 Future<XFile?> pickImageFrom(
   ImageSource source, {
   BuildContext? context,
-}) async {
-  final XFile? file;
-  if (kIsWeb && source == ImageSource.camera && context != null) {
-    file = await captureWebPhoto(context);
-  } else {
-    file = await ImagePicker().pickImage(source: source, imageQuality: 70);
-  }
-  if (file != null) {
-    await validateUploadImageSize(file);
-  }
-  return file;
-}
+}) =>
+    pickValidatedUploadImage(source, context: context);
 
 /// Asks for camera or gallery and returns the picked image.
 Future<XFile?> pickTaskImage(BuildContext context) async {
