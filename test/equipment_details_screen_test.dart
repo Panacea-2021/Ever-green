@@ -108,4 +108,60 @@ void main() {
     );
     expect(find.textContaining('S.No', findRichText: true), findsNothing);
   });
+
+  testWidgets('mobile back button renders and pops navigation stack',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const EquipmentDetailsScreen(
+                          equipmentId: 'eq-mobile-back',
+                          equipmentName: 'Chiller 1',
+                          location: 'Roof',
+                          make: 'Carrier',
+                          model: '30XA',
+                          serialNumber: 'SN-100',
+                          companyId: 'comp-1',
+                          companyName: 'Acme Corp',
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Open Equipment'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open Equipment'));
+    await tester.pumpAndSettle();
+
+    final backButtonFinder =
+        find.byKey(const Key('equipmentDetailsMobileBackButton'));
+    expect(backButtonFinder, findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsOneWidget);
+
+    await tester.tap(backButtonFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Open Equipment'), findsOneWidget);
+    expect(backButtonFinder, findsNothing);
+  });
 }
