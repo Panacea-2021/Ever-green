@@ -12,6 +12,7 @@ import '../../l10n/app_localizations.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
+import '../../features/messaging/data/messaging_repository.dart';
 import '../../features/users/data/user_provider.dart';
 import '../providers/auth_state_provider.dart';
 
@@ -225,6 +226,23 @@ class AppDrawer extends ConsumerWidget {
                             context.push(Routes.announcements);
                           },
                         ),
+                        if (Permissions.canUseMessaging(role))
+                          _buildMenuItem(
+                            context,
+                            icon: Icons.chat_bubble_outline_rounded,
+                            title: 'Messages',
+                            badge: (ref.exists(messagingControllerProvider)
+                                        ? ref.watch(messagingUnreadCountProvider)
+                                        : 0) >
+                                    0
+                                ? '${ref.watch(messagingUnreadCountProvider)}'
+                                : null,
+                            isSelected: location == Routes.messages,
+                            onTap: () {
+                              Navigator.pop(context);
+                              context.push(Routes.messages);
+                            },
+                          ),
                         if (Permissions.canRaiseTasks(role))
                           _buildMenuItem(
                             context,

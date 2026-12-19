@@ -164,6 +164,7 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.createIndividualTask: 'Create Individual Task',
     Routes.notifications: 'Notifications',
     Routes.announcements: 'Announcements',
+    Routes.messages: 'Messages',
     Routes.myTasks: 'My Tasks',
     Routes.myServiceTasks: 'My Service Tasks',
     Routes.profile: 'Profile',

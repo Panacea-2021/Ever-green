@@ -52,6 +52,7 @@ class Permissions {
       Routes.enquiries,
       Routes.usersList,
       Routes.addUser,
+      Routes.messages,
     ],
     // Senior Technician: a field lead — their own tasks plus the ability to
     // assign/reassign to junior technicians. Ticket Queue stays admin-only.
@@ -78,11 +79,13 @@ class Permissions {
       Routes.usersList,
       Routes.addUser,
       Routes.addTask,
+      Routes.messages,
     ],
     UserRole.client: [
       // Company's List hidden for POC — they use My Service Tasks / Create Task.
       Routes.tasks,
       Routes.addTask,
+      Routes.messages,
     ],
   };
 
@@ -141,6 +144,14 @@ class Permissions {
 
   static bool canCreateAnnouncements(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
+
+  /// Direct text-only messaging between Super Admin, EG Manager,
+  /// Company Manager, and Client (POC). Technicians are excluded.
+  static bool canUseMessaging(UserRole role) =>
+      role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin ||
+      role == UserRole.client;
 
   /// Super Admin and Manager assign freely; a Senior Technician can assign or
   /// reassign work to junior technicians.

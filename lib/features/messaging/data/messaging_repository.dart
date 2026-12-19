@@ -1,0 +1,564 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/data/evergreen_repository.dart';
+import '../../../core/errors/failures.dart';
+import '../../../core/models/backend_models.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/storage/key_value_store.dart';
+import '../../../shared/providers/auth_state_provider.dart';
+import '../../auth/domain/models/user_model.dart';
+import '../domain/messaging_models.dart';
+
+final messagingRepositoryProvider = Provider<MessagingRepository>((ref) {
+  return MessagingRepository(
+    api: ref.watch(apiClientProvider),
+    evergreenRepo: ref.watch(evergreenRepositoryProvider),
+    store: ref.watch(keyValueStoreProvider),
+    readCachedTasks: () => ref.read(tasksProvider).valueOrNull ?? const [],
+  );
+});
+
+final messagingControllerProvider =
+    AsyncNotifierProvider<MessagingController, MessagingWorkspaceState>(
+  MessagingController.new,
+);
+
+/// Total unread text messages for the signed-in eligible user (`0` otherwise).
+final messagingUnreadCountProvider = Provider<int>((ref) {
+  final user = ref.watch(currentUserProvider);
+  if (user == null || !user.isActive || !isRoleAllowedInMessaging(user.role)) {
+    return 0;
+  }
+  return ref.watch(messagingControllerProvider).valueOrNull?.totalUnread ?? 0;
+});
+
+/// Handles text-only messaging between Super Admin, EG Manager, Company Manager,
+/// and Client (POC). Calls dedicated backend endpoints when deployed and falls
+/// back cleanly to local [KeyValueStore] persistence otherwise.
+class MessagingRepository {
+  MessagingRepository({
+    required this.api,
+    required this.evergreenRepo,
+    required this.store,
+    this.readCachedTasks,
+  });
+
+  final ApiClient api;
+  final EvergreenRepository evergreenRepo;
+  final KeyValueStore store;
+  final List<ServiceTask> Function()? readCachedTasks;
+
+  static const _messagesStorageKey = 'evergreen_text_messages_v1';
+  static const _directoryStorageKey = 'evergreen_messaging_directory_v1';
+
+  bool _useLocalFallback = false;
+
+  bool _isMissingEndpointError(Object error) {
+    if (error is FailureException) {
+      final f = error.failure;
+      if (f is ServerFailure &&
+          (f.statusCode == 404 || f.statusCode == 405 || f.statusCode == 501)) {
+        return true;
+      }
+      final lower = f.message.toLowerCase();
+      return lower.contains('not found') ||
+          lower.contains('cannot get') ||
+          lower.contains('cannot post');
+    }
+    return false;
+  }
+
+  Future<List<MessagingParticipant>> _readDirectoryCache() async {
+    final raw = await store.read(_directoryStorageKey);
+    if (raw == null || raw.trim().isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map)
+            MessagingParticipant.fromJson(Map<String, dynamic>.from(item)),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _mergeIntoDirectoryCache(
+    Iterable<MessagingParticipant> additions,
+  ) async {
+    final existing = await _readDirectoryCache();
+    final byId = <String, MessagingParticipant>{
+      for (final p in existing)
+        if (p.id.trim().isNotEmpty) p.id: p,
+    };
+    for (final p in additions) {
+      if (p.id.trim().isNotEmpty) {
+        byId[p.id] = p;
+      }
+    }
+    try {
+      await store.write(
+        _directoryStorageKey,
+        jsonEncode([for (final p in byId.values) p.toJson()]),
+      );
+    } catch (_) {}
+  }
+
+  Future<List<ChatMessage>> _readLocalMessages() async {
+    final raw = await store.read(_messagesStorageKey);
+    if (raw == null || raw.trim().isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map) ChatMessage.fromJson(Map<String, dynamic>.from(item)),
+      ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _writeLocalMessages(List<ChatMessage> messages) async {
+    try {
+      await store.write(
+        _messagesStorageKey,
+        jsonEncode([for (final m in messages) m.toJson()]),
+      );
+    } catch (_) {}
+  }
+
+  Future<List<MessagingParticipant>> fetchEligibleContacts(
+    User currentUser,
+  ) async {
+    if (!currentUser.isActive || !isRoleAllowedInMessaging(currentUser.role)) {
+      return const [];
+    }
+
+    // Record the signed-in eligible user in the shared contact cache so
+    // Client (POC) sessions on the same device can reply cleanly even without
+    // admin user-list privileges.
+    await _mergeIntoDirectoryCache([MessagingParticipant.fromUser(currentUser)]);
+
+    if (!_useLocalFallback) {
+      try {
+        final body = unwrap(await api.get<dynamic>('messages/contacts'));
+        final rows = dataList(body);
+        final contacts = rows
+            .map(User.fromBackend)
+            .where((u) => isMessagingPeerEligible(currentUser, u))
+            .map(MessagingParticipant.fromUser)
+            .toList()
+          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        await _mergeIntoDirectoryCache(contacts);
+        return contacts;
+      } catch (e) {
+        if (!_isMissingEndpointError(e)) rethrow;
+        _useLocalFallback = true;
+      }
+    }
+
+    final merged = <String, User>{};
+    // Admin / Company Manager can list eligible users via getAllUser.
+    if (currentUser.role == UserRole.superAdmin ||
+        currentUser.role == UserRole.manager ||
+        currentUser.role == UserRole.clientAdmin) {
+      try {
+        final users = await evergreenRepo.getUsers();
+        for (final u in users) {
+          if (u.isActive && isRoleAllowedInMessaging(u.role)) {
+            merged[u.id] = u;
+          }
+        }
+        await _mergeIntoDirectoryCache(
+          merged.values.map(MessagingParticipant.fromUser),
+        );
+      } catch (_) {}
+    }
+
+    // Fallback hints from cached tasks (EG Manager / client POC attached to tickets).
+    for (final task in readCachedTasks?.call() ?? const <ServiceTask>[]) {
+      final mgr = task.manager;
+      if (mgr != null && mgr.id > 0 && mgr.name.trim().isNotEmpty) {
+        merged.putIfAbsent(
+          '${mgr.id}',
+          () => User(
+            id: '${mgr.id}',
+            email: '',
+            name: mgr.name.trim(),
+            role: UserRole.manager,
+            phone: mgr.phone,
+          ),
+        );
+      }
+    }
+
+    // Merge directory cache (populated by prior sessions / recipients).
+    for (final p in await _readDirectoryCache()) {
+      merged.putIfAbsent(p.id, p.toUser);
+    }
+
+    final result = merged.values
+        .where((u) => isMessagingPeerEligible(currentUser, u))
+        .map(MessagingParticipant.fromUser)
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return result;
+  }
+
+  Future<List<MessagingConversation>> fetchConversations(
+    User currentUser, {
+    required List<MessagingParticipant> contacts,
+  }) async {
+    if (!currentUser.isActive || !isRoleAllowedInMessaging(currentUser.role)) {
+      return const [];
+    }
+
+    final contactsById = {
+      for (final p in contacts) p.id: p,
+    };
+
+    if (!_useLocalFallback) {
+      try {
+        final body = unwrap(await api.get<dynamic>('messages/conversations'));
+        final rows = dataList(body);
+        final list = <MessagingConversation>[];
+        for (final row in rows) {
+          final peerMap = row['participant'] is Map
+              ? Map<String, dynamic>.from(row['participant'] as Map)
+              : row['user'] is Map
+                  ? Map<String, dynamic>.from(row['user'] as Map)
+                  : null;
+          final peer = peerMap != null
+              ? MessagingParticipant.fromJson(peerMap)
+              : contactsById['${row['peer_id'] ?? row['participant_id'] ?? ''}'];
+          if (peer == null) continue;
+          if (!isMessagingPeerEligible(currentUser, peer.toUser())) continue;
+          final lastRaw = row['last_message'] ?? row['lastMessage'];
+          final lastMsg = lastRaw is Map
+              ? ChatMessage.fromJson(Map<String, dynamic>.from(lastRaw))
+              : null;
+          final unreadRaw = row['unread_count'] ?? row['unreadCount'] ?? 0;
+          final unread = unreadRaw is num
+              ? unreadRaw.toInt()
+              : int.tryParse('$unreadRaw') ?? 0;
+          list.add(
+            MessagingConversation(
+              id: '${row['id'] ?? directConversationIdFor(currentUser.id, peer.id)}',
+              participant: peer,
+              lastMessage: lastMsg,
+              unreadCount: unread,
+            ),
+          );
+        }
+        return list;
+      } catch (e) {
+        if (!_isMissingEndpointError(e)) rethrow;
+        _useLocalFallback = true;
+      }
+    }
+
+    final all = await _readLocalMessages();
+    final grouped = <String, List<ChatMessage>>{};
+    for (final m in all) {
+      if (m.senderId == currentUser.id && m.recipientId.isNotEmpty) {
+        grouped.putIfAbsent(m.recipientId, () => []).add(m);
+      } else if (m.recipientId == currentUser.id && m.senderId.isNotEmpty) {
+        grouped.putIfAbsent(m.senderId, () => []).add(m);
+      }
+    }
+
+    final conversations = <MessagingConversation>[];
+    for (final entry in grouped.entries) {
+      final peerId = entry.key;
+      final msgs = entry.value..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      final latest = msgs.last;
+      final peer = contactsById[peerId] ??
+          MessagingParticipant(
+            id: peerId,
+            name: latest.senderId == peerId
+                ? (latest.senderName.isNotEmpty ? latest.senderName : 'User #$peerId')
+                : 'User #$peerId',
+            role: latest.senderId == peerId ? latest.senderRole : UserRole.client,
+          );
+      if (!isMessagingPeerEligible(currentUser, peer.toUser())) continue;
+      final unread = msgs
+          .where((m) => m.recipientId == currentUser.id && !m.isRead)
+          .length;
+      conversations.add(
+        MessagingConversation(
+          id: directConversationIdFor(currentUser.id, peerId),
+          participant: peer,
+          lastMessage: latest,
+          unreadCount: unread,
+        ),
+      );
+    }
+    conversations.sort((a, b) {
+      final ta = a.lastMessage?.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final tb = b.lastMessage?.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return tb.compareTo(ta);
+    });
+    return conversations;
+  }
+
+  Future<List<ChatMessage>> fetchThread(
+    User currentUser,
+    MessagingParticipant peer,
+  ) async {
+    if (!isMessagingPeerEligible(currentUser, peer.toUser())) {
+      throw const RepositoryException(
+        'You do not have permission to message this user.',
+      );
+    }
+    if (!_useLocalFallback) {
+      try {
+        final body = unwrap(
+          await api.get<dynamic>(
+            'messages/thread/${peer.id}',
+          ),
+        );
+        return dataList(body).map(ChatMessage.fromJson).toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      } catch (e) {
+        if (!_isMissingEndpointError(e)) rethrow;
+        _useLocalFallback = true;
+      }
+    }
+
+    final all = await _readLocalMessages();
+    return all
+        .where(
+          (m) =>
+              (m.senderId == currentUser.id && m.recipientId == peer.id) ||
+              (m.senderId == peer.id && m.recipientId == currentUser.id),
+        )
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  }
+
+  Future<ChatMessage> sendTextMessage({
+    required User currentUser,
+    required MessagingParticipant recipient,
+    required String rawText,
+  }) async {
+    if (!isMessagingPeerEligible(currentUser, recipient.toUser())) {
+      throw const RepositoryException(
+        'You do not have permission to message this user.',
+      );
+    }
+    final validated = validateTextOnlyMessage(rawText);
+    if (validated.error != null || validated.text == null) {
+      throw RepositoryException(validated.error ?? 'Please enter a message');
+    }
+    final cleanText = validated.text!;
+    await _mergeIntoDirectoryCache([
+      MessagingParticipant.fromUser(currentUser),
+      recipient,
+    ]);
+
+    if (!_useLocalFallback) {
+      try {
+        final body = unwrap(
+          await api.post<dynamic>(
+            'messages/send',
+            data: {
+              'recipient_id': int.tryParse(recipient.id) ?? recipient.id,
+              'text': cleanText,
+              'message_type': 'text',
+            },
+          ),
+        );
+        final data = body is Map ? body['data'] : null;
+        if (data is Map) {
+          return ChatMessage.fromJson(Map<String, dynamic>.from(data));
+        }
+      } catch (e) {
+        if (!_isMissingEndpointError(e)) rethrow;
+        _useLocalFallback = true;
+      }
+    }
+
+    final now = DateTime.now();
+    final msg = ChatMessage(
+      id: '${now.microsecondsSinceEpoch}',
+      conversationId: directConversationIdFor(currentUser.id, recipient.id),
+      senderId: currentUser.id,
+      senderName: currentUser.name.trim().isEmpty
+          ? messagingRoleLabel(currentUser.role)
+          : currentUser.name.trim(),
+      senderRole: currentUser.role,
+      recipientId: recipient.id,
+      text: cleanText,
+      createdAt: now,
+      isRead: false,
+    );
+    final all = await _readLocalMessages();
+    await _writeLocalMessages([...all, msg]);
+    return msg;
+  }
+
+  Future<void> markConversationRead(
+    User currentUser,
+    MessagingParticipant peer,
+  ) async {
+    if (!_useLocalFallback) {
+      try {
+        await api.post<dynamic>(
+          'messages/read',
+          data: {'peer_id': int.tryParse(peer.id) ?? peer.id},
+        );
+        return;
+      } catch (e) {
+        if (!_isMissingEndpointError(e)) rethrow;
+        _useLocalFallback = true;
+      }
+    }
+
+    final all = await _readLocalMessages();
+    var changed = false;
+    final updated = [
+      for (final m in all)
+        if (m.senderId == peer.id && m.recipientId == currentUser.id && !m.isRead)
+          () {
+            changed = true;
+            return m.copyWith(isRead: true);
+          }()
+        else
+          m,
+    ];
+    if (changed) {
+      await _writeLocalMessages(updated);
+    }
+  }
+}
+
+class MessagingController extends AsyncNotifier<MessagingWorkspaceState> {
+  MessagingRepository get _repo => ref.read(messagingRepositoryProvider);
+
+  @override
+  Future<MessagingWorkspaceState> build() async {
+    final user = ref.watch(currentUserProvider);
+    if (user == null || !user.isActive || !isRoleAllowedInMessaging(user.role)) {
+      return const MessagingWorkspaceState();
+    }
+    return _loadWorkspace(user, selectedPeerId: null);
+  }
+
+  Future<MessagingWorkspaceState> _loadWorkspace(
+    User user, {
+    required String? selectedPeerId,
+  }) async {
+    final contacts = await _repo.fetchEligibleContacts(user);
+    final conversations = await _repo.fetchConversations(
+      user,
+      contacts: contacts,
+    );
+    var activeMessages = const <ChatMessage>[];
+    if (selectedPeerId != null && selectedPeerId.isNotEmpty) {
+      MessagingParticipant? peer;
+      for (final c in conversations) {
+        if (c.participant.id == selectedPeerId) {
+          peer = c.participant;
+          break;
+        }
+      }
+      peer ??= contacts.where((c) => c.id == selectedPeerId).firstOrNull;
+      if (peer != null) {
+        await _repo.markConversationRead(user, peer);
+        activeMessages = await _repo.fetchThread(user, peer);
+      }
+    }
+    final refreshedConversations = selectedPeerId != null
+        ? await _repo.fetchConversations(user, contacts: contacts)
+        : conversations;
+    return MessagingWorkspaceState(
+      contacts: contacts,
+      conversations: refreshedConversations,
+      selectedPeerId: selectedPeerId,
+      activeMessages: activeMessages,
+    );
+  }
+
+  Future<void> refresh({bool preserveSelection = true}) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null || !user.isActive || !isRoleAllowedInMessaging(user.role)) {
+      state = const AsyncData(MessagingWorkspaceState());
+      return;
+    }
+    final previous = state.valueOrNull;
+    final selectedPeer = preserveSelection ? previous?.selectedPeerId : null;
+    try {
+      final loaded = await _loadWorkspace(user, selectedPeerId: selectedPeer);
+      state = AsyncData(loaded);
+    } catch (e, st) {
+      if (previous == null) {
+        state = AsyncError(e, st);
+      }
+    }
+  }
+
+  Future<void> selectPeer(MessagingParticipant peer) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null || !isMessagingPeerEligible(user, peer.toUser())) {
+      return;
+    }
+    final current = state.valueOrNull ?? const MessagingWorkspaceState();
+    await _repo.markConversationRead(user, peer);
+    final messages = await _repo.fetchThread(user, peer);
+    final conversations = await _repo.fetchConversations(
+      user,
+      contacts: current.contacts,
+    );
+    state = AsyncData(
+      current.copyWith(
+        selectedPeerId: peer.id,
+        activeMessages: messages,
+        conversations: conversations,
+      ),
+    );
+  }
+
+  void clearSelection() {
+    final current = state.valueOrNull;
+    if (current == null) return;
+    state = AsyncData(
+      current.copyWith(clearSelectedPeer: true, activeMessages: const []),
+    );
+  }
+
+  Future<void> sendText(String rawText) async {
+    final user = ref.read(currentUserProvider);
+    final current = state.valueOrNull;
+    final peer = current?.selectedParticipant;
+    if (user == null || current == null || peer == null) {
+      throw const RepositoryException('Please select a recipient first');
+    }
+    state = AsyncData(current.copyWith(sending: true));
+    try {
+      await _repo.sendTextMessage(
+        currentUser: user,
+        recipient: peer,
+        rawText: rawText,
+      );
+      final messages = await _repo.fetchThread(user, peer);
+      final conversations = await _repo.fetchConversations(
+        user,
+        contacts: current.contacts,
+      );
+      state = AsyncData(
+        current.copyWith(
+          conversations: conversations,
+          activeMessages: messages,
+          sending: false,
+        ),
+      );
+    } catch (_) {
+      state = AsyncData(current.copyWith(sending: false));
+      rethrow;
+    }
+  }
+}
