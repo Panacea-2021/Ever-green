@@ -232,5 +232,49 @@ void main() {
         expect(fakeActions.acceptedTaskIds, [401]);
       },
     );
+
+    testWidgets(
+      'TaskDetailsScreen Actions card omits Add Image button while keeping Complete Work and Hold',
+      (tester) async {
+        tester.view.physicalSize = const Size(500, 1200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        final inProgressTask = makeTask(
+          id: 402,
+          title: 'In Progress Cooling Task',
+          status: ServiceStatus.inProgress,
+          technician: const TaskPerson(id: 7, name: 'Tech 7'),
+          acceptedAt: DateTime(2026, 12, 18),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserProvider.overrideWithValue(user(UserRole.technician, 7)),
+              currentUserRoleProvider.overrideWithValue(UserRole.technician),
+              taskItemsProvider.overrideWithValue(AsyncData([inProgressTask])),
+              usersListProvider.overrideWith((ref) async => const []),
+              taskTimelineProvider(402).overrideWith((ref) async => const []),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: TaskDetailsScreen(taskId: '402'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Actions'), findsOneWidget);
+        expect(find.byKey(const ValueKey('task-action-complete')), findsOneWidget);
+        expect(find.byKey(const ValueKey('task-action-hold')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('task-action-addScreenshot')),
+          findsNothing,
+        );
+        expect(find.text('Add Image'), findsNothing);
+      },
+    );
   });
 }

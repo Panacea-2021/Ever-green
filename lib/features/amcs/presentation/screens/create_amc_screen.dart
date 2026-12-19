@@ -16,6 +16,9 @@ import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../../features/branches/data/branch_provider.dart';
+import '../../../../features/branches/domain/branch.dart';
+import '../../../../features/branches/presentation/widgets/branch_picker.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_form_kit.dart';
@@ -23,6 +26,7 @@ import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
 import '../../../audit/data/audit_logger.dart';
 import '../../../audit/domain/models/audit_log_entry.dart';
+import '../../../users/data/user_provider.dart';
 import '../../data/amc_provider.dart';
 import '../../domain/models/amc_contract.dart';
 
@@ -36,10 +40,14 @@ class CreateAmcScreen extends ConsumerStatefulWidget {
   /// Test-only override to exercise the Web layout and validation on VM.
   final bool? isWebOverride;
 
+  /// Optional test hook overriding camera/gallery selection.
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
+
   const CreateAmcScreen({
     super.key,
     this.editCompany,
     @visibleForTesting this.isWebOverride,
+    @visibleForTesting this.imagePickerOverride,
   });
 
   bool get isEdit => editCompany != null;
@@ -54,11 +62,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
   static final RegExp _gstPattern =
       RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
-  static final RegExp _mobilePattern = RegExp(r'^\d{10}$');
+
+  static bool _isValidMobile(String value) =>
+      Validators.isValidMobileNumber(value);
 
   // Company Information
   final _companyController = TextEditingController();
-  final _branchNameController = TextEditingController();
   final _companyEmailController = TextEditingController();
   final _gstController = TextEditingController();
   final _addressController = TextEditingController();
@@ -74,9 +83,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       _isWeb ? CompanyServiceType.amc : null;
   AmcType? _amcType;
 
-  // Branch selection for web dropdown
+  // Dynamic branch selection (persisted as company.branchName)
   String? _selectedBranch;
-  static const List<String> _branchOptions = ['Hyderabad', 'Bangalore'];
+  String? _legacyBranchName;
   static const List<String> _serviceTypeOptions = [
     'AMC',
     'Non-AMC',
@@ -89,44 +98,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   /// Only AMC companies (including NC/C AMC) carry a contract date range.
   bool get _isAmc => _serviceType == CompanyServiceType.amc;
 
-  /// Field label: NC-AMC / C-AMC when set, otherwise AMC / Non-AMC / Regular.
-  String get _classificationLabel {
-    if (_serviceType == CompanyServiceType.amc) {
-      return _amcType?.label ?? CompanyServiceType.amc.label;
-    }
-    return _serviceType?.label ?? _serviceTypeHint;
-  }
-
   /// AMC sub-category shown in the AMC Category dropdown: 'NC AMC' / 'C AMC'
   /// when the company is an AMC and a category is chosen, else null (shows the
   /// placeholder).
   String? get _amcCategoryValue {
     if (_serviceType != CompanyServiceType.amc || _amcType == null) return null;
     return _amcType!.label.replaceAll('-', ' ');
-  }
-
-  void _setClassification(String value) {
-    setState(() {
-      _serviceTypeSelected = true;
-      switch (value) {
-        case 'NC-AMC':
-          _serviceType = CompanyServiceType.amc;
-          _amcType = AmcType.ncAmc;
-        case 'C-AMC':
-          _serviceType = CompanyServiceType.amc;
-          _amcType = AmcType.cAmc;
-        case 'Non-AMC':
-          _serviceType = CompanyServiceType.nonAmc;
-          _amcType = null;
-          _startDate = null;
-          _endDate = null;
-        case 'Regular':
-          _serviceType = CompanyServiceType.regular;
-          _amcType = null;
-          _startDate = null;
-          _endDate = null;
-      }
-    });
   }
 
   void _setServiceType(String? value) {
@@ -173,11 +150,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     required double fieldWidth,
     double offsetY = 56,
     bool categoryOnly = false,
-    bool amcEntry = true,
-    bool plainAmcEntry = false,
   }) {
     late OverlayEntry entry;
-    var amcExpanded = _isAmc;
     entry = OverlayEntry(
       builder: (overlayContext) {
         return StatefulBuilder(
@@ -187,7 +161,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               required VoidCallback onTap,
               bool indent = false,
               bool selected = false,
-              Widget? trailing,
             }) {
               return InkWell(
                 onTap: onTap,
@@ -207,7 +180,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           ),
                         ),
                       ),
-                      if (trailing != null) trailing,
                       if (selected)
                         const Icon(
                           Icons.check,
@@ -232,11 +204,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 });
                 return;
               }
-              if (plainAmcEntry && value == 'AMC') {
-                _setServiceType('AMC');
-                return;
-              }
-              _setClassification(value);
+              _setServiceType(value);
             }
 
             return Stack(
@@ -264,43 +232,12 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                           shrinkWrap: true,
                           padding: EdgeInsets.zero,
                           children: [
-                            if (!categoryOnly && plainAmcEntry)
+                            if (!categoryOnly) ...[
                               row(
                                 label: 'AMC',
                                 selected: _isAmc,
                                 onTap: () => pick('AMC'),
                               ),
-                            if (!categoryOnly && amcEntry) ...[
-                              row(
-                                label: 'AMC',
-                                selected: _isAmc && _amcType == null,
-                                trailing: Icon(
-                                  amcExpanded
-                                      ? Icons.expand_less
-                                      : Icons.expand_more,
-                                  size: 20,
-                                  color: Colors.black54,
-                                ),
-                                onTap: () => setOverlayState(
-                                  () => amcExpanded = !amcExpanded,
-                                ),
-                              ),
-                              if (amcExpanded) ...[
-                                row(
-                                  label: 'NC-AMC',
-                                  indent: true,
-                                  selected: _amcType == AmcType.ncAmc,
-                                  onTap: () => pick('NC-AMC'),
-                                ),
-                                row(
-                                  label: 'C-AMC',
-                                  indent: true,
-                                  selected: _amcType == AmcType.cAmc,
-                                  onTap: () => pick('C-AMC'),
-                                ),
-                              ],
-                            ],
-                            if (!categoryOnly) ...[
                               row(
                                 label: 'Non-AMC',
                                 selected:
@@ -426,11 +363,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final c = _company;
     if (c == null) return;
     _companyController.text = c.name;
-    _branchNameController.text = c.branchName;
-    // Set the selected branch for dropdown if it matches one of the options
-    if (_branchOptions.contains(c.branchName)) {
-      _selectedBranch = c.branchName;
-    }
+    final existingBranch = c.branchName.trim();
+    _selectedBranch = existingBranch.isEmpty ? null : existingBranch;
+    _legacyBranchName = existingBranch.isEmpty ? null : existingBranch;
     _companyEmailController.text = c.email;
     _gstController.text = c.gstNumber ?? '';
     _addressController.text = c.location ?? '';
@@ -453,7 +388,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   void dispose() {
     _pollTimer?.cancel();
     _companyController.dispose();
-    _branchNameController.dispose();
     _companyEmailController.dispose();
     _gstController.dispose();
     _addressController.dispose();
@@ -534,7 +468,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   /// user gets the message before a round trip.
   String? _validate() {
     final name = _companyController.text.trim();
-    final branch = _branchNameController.text.trim();
+    final branch = (_selectedBranch ?? '').trim();
     final gst = _gstController.text.trim().toUpperCase();
     final email = _companyEmailController.text.trim();
     final address = _addressController.text.trim();
@@ -568,14 +502,278 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       return 'End date must be after the start date';
     }
 
+    final dupEmails = _duplicateEmailErrors();
+    if (dupEmails.containsKey('companyEmail')) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..addAll(dupEmails);
+      });
+      return dupEmails['companyEmail'];
+    }
+
     final mgrErrors = _managerFieldErrors();
-    if (mgrErrors.isNotEmpty) return mgrErrors.values.first;
+    if (mgrErrors.isNotEmpty) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..addAll(mgrErrors);
+      });
+      return mgrErrors.values.first;
+    }
+    if (dupEmails.isNotEmpty) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..addAll(dupEmails);
+      });
+      return dupEmails.values.first;
+    }
     return null;
   }
 
+  /// Checks whether Company Email or Company Manager Email collides with an
+  /// existing company or user in the loaded caches so the user knows which
+  /// email field is conflicting before submitting.
+  Map<String, String> _duplicateEmailErrors() {
+    final errors = <String, String>{};
+    final companyEmail = _companyEmailController.text.trim();
+    final mgrEmail = _emailController.text.trim();
+    final normalizedCompanyEmail = companyEmail.toLowerCase();
+    final normalizedMgrEmail = mgrEmail.toLowerCase();
+
+    final currentCompanyId = _company?.id;
+    final currentPocId = _company?.poc?.id;
+    final currentPocEmail = (_company?.pocEmail ?? '').trim().toLowerCase();
+
+    final companies = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+    final users = ref.read(usersListProvider).valueOrNull ?? const [];
+
+    if (normalizedCompanyEmail.isNotEmpty &&
+        Validators.email(companyEmail) == null) {
+      final usedByCompany = companies.any(
+        (c) =>
+            c.id != currentCompanyId &&
+            (c.email.trim().toLowerCase() == normalizedCompanyEmail ||
+                (c.pocEmail ?? '').trim().toLowerCase() ==
+                    normalizedCompanyEmail),
+      );
+      final usedByUser = users.any(
+        (u) =>
+            u.email.trim().toLowerCase() == normalizedCompanyEmail &&
+            (currentPocId == null || u.backendId != currentPocId),
+      );
+      if (usedByCompany || usedByUser) {
+        errors['companyEmail'] =
+            'Company Email ($companyEmail) already exists. Please enter a different Company Email.';
+      }
+    }
+
+    if (normalizedMgrEmail.isNotEmpty && Validators.email(mgrEmail) == null) {
+      final isUnchangedOwnEmail =
+          widget.isEdit && currentPocEmail == normalizedMgrEmail;
+      if (!isUnchangedOwnEmail) {
+        final usedByCompany = companies.any(
+          (c) =>
+              c.id != currentCompanyId &&
+              ((c.pocEmail ?? '').trim().toLowerCase() == normalizedMgrEmail ||
+                  c.email.trim().toLowerCase() == normalizedMgrEmail),
+        );
+        final usedByUser = users.any(
+          (u) =>
+              u.email.trim().toLowerCase() == normalizedMgrEmail &&
+              (currentPocId == null || u.backendId != currentPocId),
+        );
+        if (usedByCompany || usedByUser) {
+          errors['managerEmail'] =
+              'Company Manager Email ($mgrEmail) already exists. Please enter a different Email.';
+        }
+      }
+    }
+    return errors;
+  }
+
+  String? _duplicateMobileError() {
+    final mgrMobile = _mobileController.text.trim();
+    if (mgrMobile.isEmpty || !_isValidMobile(mgrMobile)) return null;
+
+    final currentCompanyId = _company?.id;
+    final currentPocId = _company?.poc?.id;
+    final currentPocPhone = normalizeMobileDigits(
+      _company?.poc?.phone ?? _company?.managerPhone ?? '',
+    );
+    final normalizedTarget = normalizeMobileDigits(mgrMobile);
+    if (widget.isEdit &&
+        currentPocPhone.isNotEmpty &&
+        currentPocPhone == normalizedTarget) {
+      return null;
+    }
+
+    final companies =
+        ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+    final users = ref.read(usersListProvider).valueOrNull ?? const [];
+    return duplicateMobileConflictMessage(
+      phone: mgrMobile,
+      users: users,
+      companies: companies,
+      excludeUserId: currentPocId?.toString(),
+      excludeCompanyId: currentCompanyId,
+      excludePhone: widget.isEdit ? currentPocPhone : null,
+    );
+  }
+
+  ({Map<String, String> fieldErrors, String displayMessage})?
+      _mapBackendMobileError(String raw) {
+    final lower = raw.toLowerCase();
+    final mentionsMobile = lower.contains('mobile') ||
+        lower.contains('phone') ||
+        lower.contains('contact');
+    final mentionsConflict = lower.contains('already') ||
+        lower.contains('exists') ||
+        lower.contains('duplicate') ||
+        lower.contains('registered') ||
+        lower.contains('unique') ||
+        lower.contains('in use');
+    if (!mentionsMobile || !mentionsConflict) return null;
+
+    final mgrMobile = _mobileController.text.trim();
+    final msg = mgrMobile.isNotEmpty
+        ? 'Mobile number ($mgrMobile) already exists ($raw). Please use a different mobile number.'
+        : raw;
+    return (fieldErrors: {'managerMobile': msg}, displayMessage: msg);
+  }
+
+  ({Map<String, String> fieldErrors, String displayMessage})?
+      _mapBackendEmailError(String raw) {
+    final lower = raw.toLowerCase();
+    if (!lower.contains('email')) return null;
+
+    final companyEmail = _companyEmailController.text.trim();
+    final mgrEmail = _emailController.text.trim();
+    final normCompany = companyEmail.toLowerCase();
+    final normMgr = mgrEmail.toLowerCase();
+
+    final mentionsCompanyEmail =
+        lower.contains('company email') || lower.contains('company_email');
+    final mentionsManagerEmail = lower.contains('manager') ||
+        lower.contains('admin') ||
+        lower.contains('poc') ||
+        lower.contains('user');
+
+    if (mentionsCompanyEmail && !mentionsManagerEmail) {
+      final msg = companyEmail.isNotEmpty
+          ? 'Company Email ($companyEmail) is invalid or already exists ($raw).'
+          : 'Company Email error: $raw';
+      return (fieldErrors: {'companyEmail': msg}, displayMessage: msg);
+    }
+    if (mentionsManagerEmail && !mentionsCompanyEmail) {
+      final msg = mgrEmail.isNotEmpty
+          ? 'Company Manager Email ($mgrEmail) is invalid or already exists ($raw).'
+          : 'Company Manager Email error: $raw';
+      return (fieldErrors: {'managerEmail': msg}, displayMessage: msg);
+    }
+
+    if (normCompany.isNotEmpty &&
+        lower.contains(normCompany) &&
+        normCompany != normMgr) {
+      final msg =
+          'Company Email ($companyEmail) is invalid or already exists ($raw).';
+      return (fieldErrors: {'companyEmail': msg}, displayMessage: msg);
+    }
+    if (normMgr.isNotEmpty &&
+        lower.contains(normMgr) &&
+        normMgr != normCompany) {
+      final msg =
+          'Company Manager Email ($mgrEmail) is invalid or already exists ($raw).';
+      return (fieldErrors: {'managerEmail': msg}, displayMessage: msg);
+    }
+
+    final cacheMatches = _duplicateEmailErrors();
+    if (cacheMatches.isNotEmpty) {
+      return (
+        fieldErrors: cacheMatches,
+        displayMessage: cacheMatches.values.join(' '),
+      );
+    }
+
+    if (companyEmail.isNotEmpty && mgrEmail.isEmpty) {
+      final msg =
+          'Company Email ($companyEmail) is invalid or already exists ($raw).';
+      return (fieldErrors: {'companyEmail': msg}, displayMessage: msg);
+    }
+    if (mgrEmail.isNotEmpty && companyEmail.isEmpty) {
+      final msg =
+          'Company Manager Email ($mgrEmail) is invalid or already exists ($raw).';
+      return (fieldErrors: {'managerEmail': msg}, displayMessage: msg);
+    }
+    if (companyEmail.isNotEmpty && mgrEmail.isNotEmpty) {
+      if (normCompany == normMgr) {
+        return (
+          fieldErrors: {
+            'companyEmail':
+                'Company Email ($companyEmail) and Company Manager Email cannot use the same existing email ($raw).',
+            'managerEmail':
+                'Company Manager Email ($mgrEmail) and Company Email cannot use the same existing email ($raw).',
+          },
+          displayMessage:
+              'Company Email and Company Manager Email both use $companyEmail ($raw). Please check which email needs to be changed.',
+        );
+      }
+      return (
+        fieldErrors: {
+          'companyEmail': 'Check Company Email ($companyEmail): $raw',
+          'managerEmail': 'Check Company Manager Email ($mgrEmail): $raw',
+        },
+        displayMessage:
+            '$raw — please check Company Email ($companyEmail) and Company Manager Email ($mgrEmail).',
+      );
+    }
+    return null;
+  }
+
+  void _onManagerMobileChanged(String value) {
+    final v = value.trim();
+    final err = Validators.mobileInput(v) ??
+        (v.length == 10 ? _duplicateMobileError() : null);
+    setState(() {
+      if (err != null) {
+        _webErrors['managerMobile'] = err;
+      } else {
+        _webErrors.remove('managerMobile');
+      }
+    });
+  }
+
+  Widget _withMobileError(String key, Widget child) {
+    final err = _webErrors[key];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        child,
+        if (err != null) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Text(
+              err,
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 12,
+                color: Color(0xFFD32F2F),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   /// Validates Company Manager Details only when the user enters any manager
-  /// field (or edits a company with an existing linked manager). The
-  /// pre-filled auto-generated create password alone keeps the section optional.
+  /// field (or edits a password). The pre-filled auto-generated create password
+  /// alone keeps the section optional, and clearing all manager fields during
+  /// edit removes the requirement so the company can still be updated.
   Map<String, String> _managerFieldErrors() {
     final errors = <String, String>{};
     final mgrName = _nameController.text.trim();
@@ -585,7 +783,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final anyManagerInput = mgrName.isNotEmpty ||
         mgrMobile.isNotEmpty ||
         mgrEmail.isNotEmpty ||
-        _hasLinkedAdmin;
+        (widget.isEdit && mgrPassword.isNotEmpty);
     if (!anyManagerInput) return errors;
 
     if (mgrName.isEmpty) {
@@ -593,8 +791,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
     if (mgrMobile.isEmpty) {
       errors['managerMobile'] = 'Please fill Mobile Number';
-    } else if (!_mobilePattern.hasMatch(mgrMobile)) {
+    } else if (!_isValidMobile(mgrMobile)) {
       errors['managerMobile'] = 'Please enter a valid Mobile Number';
+    } else {
+      final dupMobile = _duplicateMobileError();
+      if (dupMobile != null) errors['managerMobile'] = dupMobile;
     }
     if (mgrEmail.isEmpty) {
       errors['managerEmail'] = 'Please enter Email';
@@ -611,6 +812,59 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     return errors;
   }
 
+  void _clearManagerDetails() {
+    _nameController.clear();
+    _mobileController.clear();
+    _emailController.clear();
+    _passwordController.clear();
+    setState(() {
+      _webErrors.remove('managerName');
+      _webErrors.remove('managerMobile');
+      _webErrors.remove('managerEmail');
+      _webErrors.remove('managerPassword');
+    });
+  }
+
+  Widget _buildClearManagerDetailsButton({Key? buttonKey}) {
+    if (!widget.isEdit) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _nameController,
+        _mobileController,
+        _emailController,
+        _passwordController,
+      ]),
+      builder: (context, _) {
+        final hasAny = _nameController.text.isNotEmpty ||
+            _mobileController.text.isNotEmpty ||
+            _emailController.text.isNotEmpty ||
+            _passwordController.text.isNotEmpty;
+        if (!hasAny) return const SizedBox.shrink();
+        return Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            key: buttonKey,
+            onPressed: _clearManagerDetails,
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 16,
+              color: Color(0xFFD32F2F),
+            ),
+            label: const Text(
+              'Remove Details',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFFD32F2F),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   /// A new client admin is being created (no POC linked yet), so their
   /// login details can be emailed.
   bool get _offersCredentialsEmail => _company?.poc == null;
@@ -625,7 +879,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     final errors = <String, String>{};
 
     final name = _companyController.text.trim();
-    final branch = _branchNameController.text.trim();
+    final branch = (_selectedBranch ?? '').trim();
     final companyEmail = _companyEmailController.text.trim();
     final gst = _gstController.text.trim().toUpperCase();
     final address = _addressController.text.trim();
@@ -665,6 +919,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
 
     errors.addAll(_managerFieldErrors());
+    for (final entry in _duplicateEmailErrors().entries) {
+      errors.putIfAbsent(entry.key, () => entry.value);
+    }
 
     setState(() {
       _webErrors
@@ -681,24 +938,29 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     return errors.isEmpty;
   }
 
-  Widget _withWebError(String key, Widget child) {
+  Widget _withWebError(
+    String key,
+    Widget child, {
+    bool showBoxBorder = false,
+  }) {
     final err = _webErrors[key];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        DecoratedBox(
-          decoration: err != null
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: const Color(0xFFD32F2F),
-                    width: 1.2,
-                  ),
-                )
-              : const BoxDecoration(),
-          child: child,
-        ),
+        if (showBoxBorder && err != null)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: const Color(0xFFD32F2F),
+                width: 1.2,
+              ),
+            ),
+            child: child,
+          )
+        else
+          child,
         if (err != null) ...[
           const SizedBox(height: 6),
           Padding(
@@ -736,7 +998,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     setState(() => _saving = true);
     final repo = ref.read(amcRepositoryProvider);
     final company = _companyController.text.trim();
-    final branch = _branchNameController.text.trim();
+    final branch = (_selectedBranch ?? '').trim();
     final original = _company;
 
     // On edit, only send client admin fields that changed so an unchanged
@@ -874,33 +1136,42 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _saving = false);
-        _showError('$e');
+        final mappedEmail = _mapBackendEmailError('$e');
+        final mappedMobile = _mapBackendMobileError('$e');
+        final mapped = mappedEmail ?? mappedMobile;
+        setState(() {
+          _saving = false;
+          if (mapped != null) {
+            _webErrors
+              ..clear()
+              ..addAll(mapped.fieldErrors);
+          }
+        });
+        _showError(mapped?.displayMessage ?? '$e');
       }
     }
   }
 
-  static const int _maxImageBytes = 5 * 1024 * 1024;
-
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final file = (kIsWeb && source == ImageSource.camera)
-          ? await captureWebPhoto(context)
-          : await ImagePicker().pickImage(
-              source: source,
-              maxWidth: 1600,
-              imageQuality: 85,
-            );
+      final picker = widget.imagePickerOverride;
+      final file = picker != null
+          ? await picker(source)
+          : (kIsWeb && source == ImageSource.camera)
+              ? await captureWebPhoto(context)
+              : await ImagePicker().pickImage(
+                  source: source,
+                  maxWidth: 1600,
+                  imageQuality: 85,
+                );
       if (file == null || !mounted) return;
-      final size = await file.length();
-      if (size > _maxImageBytes) {
-        if (mounted) {
-          _showError('Image size must be 5 MB or less.');
-        }
-        return;
-      }
+      await validateUploadImageSize(file);
       if (mounted) {
         setState(() => _selectedImage = file);
+      }
+    } on RepositoryException catch (e) {
+      if (mounted) {
+        _showError(e.message);
       }
     } catch (e) {
       if (mounted) {
@@ -1028,6 +1299,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       // Keep companiesProvider alive while Create is open so confirmation
       // polling always has an accurate baseline ID snapshot.
       ref.watch(companiesProvider);
+      ref.watch(usersListProvider);
     }
     if (_isWeb) return _webBuild();
     return GestureDetector(
@@ -1341,6 +1613,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               controller: _companyController,
               hint: 'Enter company name',
               icon: Icons.business_outlined,
+              hasError: _webErrors.containsKey('companyName'),
             ),
           ),
         ),
@@ -1348,10 +1621,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           'branchName',
           WebForm.labeledField(
             'Enter Branch Name *',
-            _webField(
-              controller: _branchNameController,
-              hint: 'Enter branch name',
-              icon: Icons.account_tree_outlined,
+            _buildWebBranchPicker(
+              hasError: _webErrors.containsKey('branchName'),
             ),
           ),
         ),
@@ -1367,6 +1638,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter company email',
               icon: Icons.mail_outline,
               keyboardType: TextInputType.emailAddress,
+              hasError: _webErrors.containsKey('companyEmail'),
             ),
           ),
         ),
@@ -1379,6 +1651,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter GST number',
               icon: Icons.receipt_long_outlined,
               capitalization: TextCapitalization.characters,
+              hasError: _webErrors.containsKey('gst'),
             ),
           ),
         ),
@@ -1393,57 +1666,76 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             hint: 'Enter company address',
             icon: Icons.location_on_outlined,
             keyboardType: TextInputType.streetAddress,
+            hasError: _webErrors.containsKey('address'),
           ),
         ),
       ),
       const SizedBox(height: 18),
       if (!widget.isEdit && !_isAmc)
-        _withWebError(
-          'serviceType',
-          WebForm.labeledField('Service Type', _webServiceTypeField()),
+        WebForm.labeledField(
+          'Service Type',
+          _withWebError(
+            'serviceType',
+            _webServiceTypeField(),
+            showBoxBorder: true,
+          ),
         )
       else
         _webPair(
-          _withWebError(
-            'serviceType',
-            WebForm.labeledField('Service Type', _webServiceTypeField()),
+          WebForm.labeledField(
+            'Service Type',
+            _withWebError(
+              'serviceType',
+              _webServiceTypeField(),
+              showBoxBorder: true,
+            ),
           ),
-          _withWebError(
-            'amcCategory',
-            WebForm.labeledField('AMC Category', _webAmcCategoryField()),
+          WebForm.labeledField(
+            'AMC Category',
+            _withWebError(
+              'amcCategory',
+              _webAmcCategoryField(),
+              showBoxBorder: true,
+            ),
           ),
         ),
       if (_isAmc) ...[
         const SizedBox(height: 18),
         _webPair(
-          _withWebError(
-            'startDate',
-            WebForm.labeledField(
-              'Start Date',
+          WebForm.labeledField(
+            'Start Date',
+            _withWebError(
+              'startDate',
               _webDate(
                 hint: 'Select start date',
                 value: _formatDate(_startDate),
                 onTap: () => _selectDate(context, true),
               ),
+              showBoxBorder: true,
             ),
           ),
-          _withWebError(
-            'endDate',
-            WebForm.labeledField(
-              'End Date',
+          WebForm.labeledField(
+            'End Date',
+            _withWebError(
+              'endDate',
               _webDate(
                 hint: 'Select end date',
                 value: _formatDate(_endDate),
                 onTap: () => _selectDate(context, false),
               ),
+              showBoxBorder: true,
             ),
           ),
         ),
       ],
       const SizedBox(height: 22),
-      _withWebError(
-        'companyImage',
-        WebForm.labeledField('Company Image', _webUploadArea()),
+      WebForm.labeledField(
+        'Company Image',
+        _withWebError(
+          'companyImage',
+          _webUploadArea(),
+          showBoxBorder: true,
+        ),
       ),
     ];
   }
@@ -1459,6 +1751,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               controller: _nameController,
               hint: 'Enter name',
               icon: Icons.person_outline,
+              hasError: _webErrors.containsKey('managerName'),
             ),
           ),
         ),
@@ -1471,6 +1764,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter 10-digit mobile number',
               icon: Icons.phone_outlined,
               keyboardType: TextInputType.phone,
+              hasError: _webErrors.containsKey('managerMobile'),
+              onChanged: _onManagerMobileChanged,
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(10),
@@ -1490,6 +1785,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               hint: 'Enter email',
               icon: Icons.alternate_email,
               keyboardType: TextInputType.emailAddress,
+              hasError: _webErrors.containsKey('managerEmail'),
             ),
           ),
         ),
@@ -1508,6 +1804,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                       : 'Enter password',
                   icon: Icons.lock_outline,
                   isPassword: true,
+                  hasError: _webErrors.containsKey('managerPassword'),
                 ),
               ),
             ),
@@ -1534,6 +1831,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             ),
           ],
         ),
+      ),
+      _buildClearManagerDetailsButton(
+        buttonKey: const Key('webClearManagerDetails'),
       ),
     ];
   }
@@ -1569,18 +1869,22 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     bool isPassword = false,
     TextCapitalization capitalization = TextCapitalization.none,
     List<TextInputFormatter>? inputFormatters,
+    bool hasError = false,
+    ValueChanged<String>? onChanged,
   }) {
     OutlineInputBorder border(Color color, [double width = 1]) =>
         OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: color, width: width),
         );
+    const errorRed = Color(0xFFD32F2F);
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
       textCapitalization: capitalization,
       obscureText: isPassword && !_isPasswordVisible,
       inputFormatters: inputFormatters,
+      onChanged: onChanged,
       cursorColor: AppColors.primary,
       textAlignVertical: TextAlignVertical.center,
       style: _webValueStyle,
@@ -1607,9 +1911,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                     setState(() => _isPasswordVisible = !_isPasswordVisible),
               )
             : null,
-        enabledBorder: border(_webFieldBorder),
-        border: border(_webFieldBorder),
-        focusedBorder: border(AppColors.primary, 1.5),
+        enabledBorder:
+            hasError ? border(errorRed, 1.4) : border(_webFieldBorder),
+        border: hasError ? border(errorRed, 1.4) : border(_webFieldBorder),
+        focusedBorder:
+            hasError ? border(errorRed, 1.6) : border(AppColors.primary, 1.5),
       ),
     );
   }
@@ -1638,8 +1944,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                   _openServiceTypeMenu(
                     link: link,
                     fieldWidth: box.size.width,
-                    amcEntry: false,
-                    plainAmcEntry: !widget.isEdit,
                   );
                 },
                 child: Align(
@@ -1649,10 +1953,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                       style: _webValueStyle,
                       children: [
                         TextSpan(
-                          text: (!widget.isEdit && _isAmc) ||
-                                  (_isAmc && _amcType == null)
+                          text: _isAmc
                               ? 'AMC'
-                              : _classificationLabel,
+                              : (_serviceType?.label ?? _serviceTypeHint),
                           style: !widget.isEdit &&
                                   !_serviceTypeSelected &&
                                   _isAmc &&
@@ -1680,6 +1983,128 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               color: Colors.black.withValues(alpha: 0.55),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  List<String> _selectableBranchOptions() {
+    final branchesAsync = ref.watch(branchesProvider);
+    final companies =
+        ref.watch(companiesProvider).valueOrNull ?? const <Company>[];
+    final legacy = widget.isEdit ? _legacyBranchName : null;
+    return mergeDatabaseBranches(
+      allBranches: branchesAsync.valueOrNull ?? const <Branch>[],
+      branchesLoaded: branchesAsync.hasValue,
+      companies: companies,
+      selectedBranch: legacy,
+    );
+  }
+
+  Future<void> _pickBranch() async {
+    final options = _selectableBranchOptions();
+    final picked = await showSearchableBranchPicker(
+      context,
+      ref,
+      branches: options,
+      selectedBranch: _selectedBranch,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedBranch = picked;
+      _webErrors.remove('branchName');
+    });
+  }
+
+  Widget _buildWebBranchPicker({bool hasError = false}) {
+    final options = _selectableBranchOptions();
+    final displayBranch = matchManagedBranchName(_selectedBranch, options) ??
+        (_selectedBranch?.trim().isNotEmpty == true ? _selectedBranch : null);
+    const errorRed = Color(0xFFD32F2F);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const Key('companyBranchDropdown'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: _pickBranch,
+        child: Container(
+          height: 52,
+          padding: const EdgeInsets.only(left: 13, right: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFAFCFA),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: hasError ? errorRed : _webFieldBorder,
+              width: hasError ? 1.4 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              _webIcon(Icons.account_tree_outlined),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  displayBranch ?? 'Select branch',
+                  style: displayBranch == null ? _webHintStyle : _webValueStyle,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: Colors.black.withValues(alpha: 0.55),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileBranchPicker({bool hasError = false}) {
+    final options = _selectableBranchOptions();
+    final displayBranch = matchManagedBranchName(_selectedBranch, options) ??
+        (_selectedBranch?.trim().isNotEmpty == true ? _selectedBranch : null);
+    return Material(
+      color: Colors.white,
+      elevation: 2,
+      shadowColor: Colors.black.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(32),
+      child: InkWell(
+        key: const Key('companyBranchDropdown'),
+        borderRadius: BorderRadius.circular(32),
+        onTap: _pickBranch,
+        child: Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(32),
+            border: hasError
+                ? Border.all(color: const Color(0xFFD32F2F), width: 1.4)
+                : null,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  displayBranch ?? 'Select branch',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: displayBranch == null
+                        ? Colors.black.withValues(alpha: 0.4)
+                        : Colors.black,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.arrow_drop_down,
+                color: Colors.black.withValues(alpha: 0.6),
+                size: 26,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1985,7 +2410,13 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     bool isPassword = false,
     TextCapitalization capitalization = TextCapitalization.none,
     List<TextInputFormatter>? inputFormatters,
+    bool hasError = false,
+    ValueChanged<String>? onChanged,
   }) {
+    final errorBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(32),
+      borderSide: const BorderSide(color: Color(0xFFD32F2F), width: 1.5),
+    );
     return Material(
       color: Colors.white,
       elevation: 2,
@@ -1997,6 +2428,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         textCapitalization: capitalization,
         obscureText: isPassword && !_isPasswordVisible,
         inputFormatters: inputFormatters,
+        onChanged: onChanged,
         cursorColor: AppColors.primary,
         textAlignVertical: TextAlignVertical.center,
         style: const TextStyle(
@@ -2031,14 +2463,19 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                       setState(() => _isPasswordVisible = !_isPasswordVisible),
                 )
               : null,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(32),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(32),
-            borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-          ),
+          enabledBorder: hasError
+              ? errorBorder
+              : OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(32),
+                  borderSide: BorderSide.none,
+                ),
+          focusedBorder: hasError
+              ? errorBorder
+              : OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(32),
+                  borderSide:
+                      const BorderSide(color: AppColors.primary, width: 1.5),
+                ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(32),
             borderSide: BorderSide.none,
@@ -2213,9 +2650,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             const SizedBox(height: 16),
             WebForm.labeledField(
               'Enter Branch Name *',
-              _pillField(
-                controller: _branchNameController,
-                hint: 'Enter branch name',
+              _buildMobileBranchPicker(
+                hasError: _webErrors.containsKey('branchName'),
               ),
             ),
             const SizedBox(height: 16),
@@ -2225,6 +2661,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 controller: _companyEmailController,
                 hint: 'Enter company email',
                 keyboardType: TextInputType.emailAddress,
+                hasError: _webErrors.containsKey('companyEmail'),
               ),
             ),
             const SizedBox(height: 16),
@@ -2357,16 +2794,21 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               _pillField(controller: _nameController, hint: 'Enter name'),
             ),
             const SizedBox(height: 16),
-            WebForm.labeledField(
-              'Mobile Number',
-              _pillField(
-                controller: _mobileController,
-                hint: 'Enter 10-digit mobile number',
-                keyboardType: TextInputType.phone,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(10),
-                ],
+            _withMobileError(
+              'managerMobile',
+              WebForm.labeledField(
+                'Mobile Number',
+                _pillField(
+                  controller: _mobileController,
+                  hint: 'Enter 10-digit mobile number',
+                  keyboardType: TextInputType.phone,
+                  hasError: _webErrors.containsKey('managerMobile'),
+                  onChanged: _onManagerMobileChanged,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(10),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -2376,6 +2818,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                 controller: _emailController,
                 hint: 'Enter email',
                 keyboardType: TextInputType.emailAddress,
+                hasError: _webErrors.containsKey('managerEmail'),
               ),
             ),
             const SizedBox(height: 16),
@@ -2410,6 +2853,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                   ),
                 ),
               ),
+            ),
+            _buildClearManagerDetailsButton(
+              buttonKey: const Key('clearManagerDetails'),
             ),
             if (_offersCredentialsEmail)
               Material(
@@ -2677,7 +3123,7 @@ class _TopNotificationState extends State<_TopNotification>
         ),
     };
     return Positioned(
-      top: 16,
+      top: MediaQuery.paddingOf(context).top + 16,
       right: 16,
       child: FadeTransition(
         opacity: _ctrl,

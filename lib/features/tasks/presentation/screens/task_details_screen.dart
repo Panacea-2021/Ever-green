@@ -4,11 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart'
-    show mediaUrl, tasksProvider;
+    show equipmentsProvider, mediaUrl, tasksProvider;
+import '../../../../core/models/backend_models.dart' show Equipment;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../amcs/data/equipment_provider.dart' show equipmentInfoProvider;
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../data/task_provider.dart';
 import '../../../users/data/user_provider.dart' show usersListProvider;
 import '../../domain/models/task_item.dart';
@@ -25,7 +28,7 @@ import '../../../../web/widgets/web_header_actions.dart';
 /// - Task Details card with footer
 /// - Role-based Actions card (the workflow moved off the board cards)
 /// - Edit controls for Super Admin / Manager
-class TaskDetailsScreen extends ConsumerWidget {
+class TaskDetailsScreen extends ConsumerStatefulWidget {
   final String taskId;
 
   final String? taskTitle;
@@ -60,11 +63,45 @@ class TaskDetailsScreen extends ConsumerWidget {
     this.lastUpdatedOn,
   });
 
+  @override
+  ConsumerState<TaskDetailsScreen> createState() => _TaskDetailsScreenState();
+}
+
+class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
   static const Color _green = Color(0xFF106220);
   static const Color _greenTitle = Color(0xFF11682E);
   static const Color _blueTitle = Color(0xFF5B899E);
   static const Color _lightGreenBg = Color(0xFFEBF0EA);
   static const String _defaultImage = 'assets/images/task_img_1.png';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Fetch latest task + timeline on every open/page reload instead of
+      // relying on a cached timeline from an earlier visit.
+      ref.invalidate(tasksProvider);
+      final parsedId = int.tryParse(widget.taskId);
+      if (parsedId != null && parsedId > 0) {
+        ref.invalidate(taskTimelineProvider(parsedId));
+      }
+    });
+  }
+
+  Future<void> _refresh([int? resolvedTaskId]) async {
+    final id = resolvedTaskId ?? int.tryParse(widget.taskId);
+    ref.invalidate(tasksProvider);
+    if (id != null && id > 0) {
+      ref.invalidate(taskTimelineProvider(id));
+    }
+    try {
+      await Future.wait<void>([
+        ref.read(tasksProvider.future),
+        if (id != null && id > 0) ref.read(taskTimelineProvider(id).future),
+      ]);
+    } catch (_) {}
+  }
 
   static String _fmt(DateTime? d) {
     if (d == null) return '';
@@ -74,7 +111,21 @@ class TaskDetailsScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final taskId = widget.taskId;
+    final taskTitle = widget.taskTitle;
+    final location = widget.location;
+    final status = widget.status;
+    final imageUrl = widget.imageUrl;
+    final companyName = widget.companyName;
+    final clientName = widget.clientName;
+    final mobile = widget.mobile;
+    final technician = widget.technician;
+    final technicianMobile = widget.technicianMobile;
+    final createdOn = widget.createdOn;
+    final serialNumber = widget.serialNumber;
+    final description = widget.description;
+    final lastUpdatedOn = widget.lastUpdatedOn;
     final async = ref.watch(taskByIdProvider(taskId));
     final loaded = async.valueOrNull;
 
@@ -152,6 +203,48 @@ class TaskDetailsScreen extends ConsumerWidget {
     final TaskItem? task = loaded;
 
     final equipment = task?.source?.equipment;
+    String resolveFloor() {
+      final direct = (equipment?.floor ?? '').trim();
+      if (direct.isNotEmpty) return direct;
+      final raw = task?.source?.raw ?? const <String, dynamic>{};
+      final rawTask = raw['task'] is Map ? raw['task'] as Map : raw;
+      for (final key in const [
+        'floor',
+        'floor_name',
+        'floorName',
+        'equipment_floor',
+        'equipmentFloor',
+      ]) {
+        final v = '${rawTask[key] ?? raw[key] ?? ''}'.trim();
+        if (v.isNotEmpty && v != 'null') return v;
+      }
+      final eqId = equipment?.id;
+      if (eqId == null || eqId <= 0) return '';
+      Equipment? matchIn(List<Equipment>? list) {
+        if (list == null) return null;
+        for (final e in list) {
+          if (e.id == eqId) return e;
+        }
+        return null;
+      }
+
+      if (ref.exists(equipmentsProvider(null))) {
+        final cached = matchIn(ref.watch(equipmentsProvider(null)).valueOrNull);
+        final f = (cached?.floor ?? '').trim();
+        if (f.isNotEmpty) return f;
+      }
+      final cid = equipment?.company?.id ?? equipment?.companyId;
+      if (cid != null && ref.exists(equipmentsProvider(cid))) {
+        final cached = matchIn(ref.watch(equipmentsProvider(cid)).valueOrNull);
+        final f = (cached?.floor ?? '').trim();
+        if (f.isNotEmpty) return f;
+      }
+      final info = ref.watch(equipmentInfoProvider('$eqId')).valueOrNull;
+      return (info?.equipment.floor ?? '').trim();
+    }
+
+    final individual = task?.isIndividual ?? false;
+    final floor = individual ? '' : resolveFloor();
     final serial = equipment == null
         ? ''
         : [equipment.egSerialNumber, equipment.serialNumber ?? '']
@@ -159,15 +252,19 @@ class TaskDetailsScreen extends ConsumerWidget {
             .join(' / ');
     final taskImg = task?.imageUrl ?? '';
 
-    final individual = task?.isIndividual ?? false;
     final title = taskTitle ?? task?.title ?? 'Task';
     final taskLocation = task?.source?.location ?? '';
-    final loc = location ??
+    final rawLoc = location ??
         (taskLocation.isNotEmpty ? taskLocation : null) ??
         (individual ? task?.address : null) ??
         task?.source?.company?.location ??
         equipment?.location ??
         '';
+    final loc = (!individual &&
+            floor.isNotEmpty &&
+            !rawLoc.toLowerCase().contains(floor.toLowerCase()))
+        ? (rawLoc.isEmpty ? floor : '$rawLoc · Floor: $floor')
+        : rawLoc;
     final stat = status ?? task?.lifecycleLabel ?? 'Not Started';
     final img = imageUrl ??
         (taskImg.startsWith('http')
@@ -216,11 +313,27 @@ class TaskDetailsScreen extends ConsumerWidget {
 
     final user = ref.watch(currentUserProvider);
     final role = user?.role ?? UserRole.client;
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final techCompanyBranches = [
+      for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
+    ];
     // Access control: technicians may only open tasks they own or unassigned
-    // open tasks. Block direct navigation to other technicians' tasks.
+    // open tasks matching their branch. Block direct navigation to others.
     if (task != null &&
         role.isTechnicianLevel &&
-        !task.visibleToTechnician(user?.backendId ?? 0)) {
+        !task.visibleToTechnician(
+          user?.backendId ?? 0,
+          technicianBranch: user?.branchName,
+          technicianLocation: user?.location,
+          technicianCompanyBranches: techCompanyBranches,
+          knownBranches: knownBranches,
+        )) {
       return Scaffold(
         backgroundColor: Colors.white,
         body: Center(
@@ -288,6 +401,7 @@ class TaskDetailsScreen extends ConsumerWidget {
               : (img.startsWith('http://') || img.startsWith('https://')
                   ? [img]
                   : const []),
+          onRefresh: () => _refresh(task?.taskId),
         ),
         if (task != null) _buildImagesRow(context, task),
         Padding(
@@ -358,6 +472,7 @@ class TaskDetailsScreen extends ConsumerWidget {
           lastUpdated,
           task?.source?.equipment?.serviceType?.name,
           equipmentImageUrl: task?.source?.equipment?.imageUrl,
+          floor: individual ? null : floor,
           priority: task?.priority.label,
           workDone: task?.resolutionNotes,
           feedback: task?.feedback,
@@ -381,31 +496,37 @@ class TaskDetailsScreen extends ConsumerWidget {
     // On web, register the Edit action in the module header so there is a
     // single "Task Details" heading (the frame's) with the Edit button on the
     // right, instead of a duplicate heading inside the page.
-    if (kIsWeb && canEdit && task != null) {
+    if (kIsWeb && task != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
         if (ModalRoute.of(context)?.isCurrent != true) return;
         ref.read(webHeaderActionsProvider).setActions([
           WebHeaderAction(
-            label: 'Edit',
-            icon: Icons.edit,
-            isPrimary: true,
-            onPressed: () => _openEditTask(
-              context,
-              task,
-              title: title,
-              loc: loc,
-              stat: stat,
-              company: company,
-              client: client,
-              mob: mob,
-              tech: tech,
-              techMob: techMob,
-              created: created,
-              sNo: sNo,
-              desc: desc,
-            ),
+            label: 'Refresh',
+            icon: Icons.refresh,
+            onPressed: () => _refresh(task.taskId),
           ),
+          if (canEdit)
+            WebHeaderAction(
+              label: 'Edit',
+              icon: Icons.edit,
+              isPrimary: true,
+              onPressed: () => _openEditTask(
+                context,
+                task,
+                title: title,
+                loc: loc,
+                stat: stat,
+                company: company,
+                client: client,
+                mob: mob,
+                tech: tech,
+                techMob: techMob,
+                created: created,
+                sNo: sNo,
+                desc: desc,
+              ),
+            ),
         ]);
       });
     }
@@ -414,18 +535,32 @@ class TaskDetailsScreen extends ConsumerWidget {
       backgroundColor:
           kIsWeb ? const Color(0xFFF3F7F3) : const Color(0xFFF5F8F5),
       body: kIsWeb
-          ? SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1040),
-                  child: details,
+          ? RefreshIndicator(
+              color: _green,
+              onRefresh: () => _refresh(task?.taskId),
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1040),
+                    child: details,
+                  ),
                 ),
               ),
             )
           : Column(
               children: [
-                Expanded(child: SingleChildScrollView(child: details)),
+                Expanded(
+                  child: RefreshIndicator(
+                    color: _green,
+                    onRefresh: () => _refresh(task?.taskId),
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: details,
+                    ),
+                  ),
+                ),
                 if (editButton != null) editButton,
               ],
             ),
@@ -436,6 +571,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     BuildContext context,
     String img, {
     List<String> viewerImages = const [],
+    VoidCallback? onRefresh,
   }) {
     final fallback = Container(
       color: const Color(0xFF87CEEB),
@@ -532,17 +668,39 @@ class TaskDetailsScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      AppLocalizations.of(context)?.taskDetails ??
-                          'Task Details',
-                      style: const TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 19,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                        letterSpacing: -0.4,
+                    Expanded(
+                      child: Text(
+                        AppLocalizations.of(context)?.taskDetails ??
+                            'Task Details',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 19,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                          letterSpacing: -0.4,
+                        ),
                       ),
                     ),
+                    if (onRefresh != null)
+                      Material(
+                        key: const Key('taskDetailsMobileRefreshButton'),
+                        color: Colors.black.withValues(alpha: 0.32),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: onRefresh,
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Icon(
+                              Icons.refresh_rounded,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1312,6 +1470,7 @@ class TaskDetailsScreen extends ConsumerWidget {
     String lastUpdated,
     String? serviceType, {
     String? equipmentImageUrl,
+    String? floor,
     String? priority,
     String? workDone,
     String? feedback,
@@ -1426,6 +1585,16 @@ class TaskDetailsScreen extends ConsumerWidget {
                             child: _infoField(
                               'Equipment S.No',
                               serialNo.isEmpty ? '-' : serialNo,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (floor != null) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField(
+                              'Floor',
+                              floor.isEmpty ? '-' : floor,
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -1559,6 +1728,11 @@ class TaskDetailsScreen extends ConsumerWidget {
                         _mobileDetailRow(
                           'Equipment S.No',
                           serialNo.isEmpty ? '-' : serialNo,
+                        ),
+                      if (floor != null)
+                        _mobileDetailRow(
+                          'Floor',
+                          floor.isEmpty ? '-' : floor,
                         ),
                       const SizedBox(height: 10),
                       Container(
@@ -1810,12 +1984,12 @@ class TaskDetailsScreen extends ConsumerWidget {
       return;
     }
     context.push(
-      '${Routes.addTask}/edit?taskId=$taskId',
+      '${Routes.addTask}/edit?taskId=${widget.taskId}',
       extra: {
         'isEdit': true,
         'companyName': company,
         'editTask': {
-          'taskId': taskId,
+          'taskId': widget.taskId,
           'taskTitle': title,
           'location': loc,
           'status': stat,

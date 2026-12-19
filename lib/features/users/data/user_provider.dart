@@ -106,6 +106,94 @@ Map<int, String> existingCompanyManagersByCompany({
   return map;
 }
 
+/// Normalizes a phone string to digits only (taking the last 10 digits when a
+/// country prefix such as +91 is included).
+String normalizeMobileDigits(String raw) {
+  final digits = raw.replaceAll(RegExp(r'\D'), '');
+  if (digits.length > 10) return digits.substring(digits.length - 10);
+  return digits;
+}
+
+/// Collects normalized 10-digit mobile numbers already belonging to [users] and
+/// [companies], excluding [excludeUserId], [excludeCompanyId], and
+/// [excludePhone].
+Set<String> existingMobileNumbers({
+  Iterable<User> users = const [],
+  Iterable<Company> companies = const [],
+  String? excludeUserId,
+  int? excludeCompanyId,
+  String? excludePhone,
+}) {
+  final result = <String>{};
+  final excludedId = excludeUserId?.trim();
+  final excludedPhoneNorm =
+      excludePhone == null ? '' : normalizeMobileDigits(excludePhone);
+
+  void addPhone(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return;
+    final norm = normalizeMobileDigits(raw);
+    if (norm.length != 10) return;
+    if (excludedPhoneNorm.isNotEmpty && norm == excludedPhoneNorm) return;
+    result.add(norm);
+  }
+
+  for (final u in users) {
+    if (excludedId != null &&
+        excludedId.isNotEmpty &&
+        (u.id == excludedId || '${u.backendId}' == excludedId)) {
+      continue;
+    }
+    addPhone(u.phone);
+  }
+
+  for (final c in companies) {
+    if (excludeCompanyId != null && c.id == excludeCompanyId) continue;
+    final pocId = c.poc?.id.toString();
+    final pocMatchesExcluded =
+        excludedId != null && excludedId.isNotEmpty && pocId == excludedId;
+    if (!pocMatchesExcluded) {
+      addPhone(c.poc?.phone);
+    }
+    addPhone(c.managerPhone);
+    for (final client in c.clients) {
+      final clientId = client['id']?.toString();
+      if (excludedId != null &&
+          excludedId.isNotEmpty &&
+          clientId == excludedId) {
+        continue;
+      }
+      addPhone('${client['phone'] ?? client['mobile'] ?? ''}');
+    }
+  }
+  return result;
+}
+
+/// Returns a conflict message if [phone] already exists on another user or
+/// company contact (excluding [excludeUserId], [excludeCompanyId], and
+/// [excludePhone]), or `null` when unique.
+String? duplicateMobileConflictMessage({
+  required String phone,
+  Iterable<User> users = const [],
+  Iterable<Company> companies = const [],
+  String? excludeUserId,
+  int? excludeCompanyId,
+  String? excludePhone,
+}) {
+  final normalized = normalizeMobileDigits(phone);
+  if (normalized.length != 10) return null;
+  final existing = existingMobileNumbers(
+    users: users,
+    companies: companies,
+    excludeUserId: excludeUserId,
+    excludeCompanyId: excludeCompanyId,
+    excludePhone: excludePhone,
+  );
+  if (existing.contains(normalized)) {
+    return 'Mobile number ($normalized) already exists. Please use a different mobile number.';
+  }
+  return null;
+}
+
 /// A managed application user (distinct from the logged-in auth [User]).
 class AppUser {
   final String id;

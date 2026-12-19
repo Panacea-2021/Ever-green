@@ -1163,6 +1163,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
                     child: TechnicianChoices(
+                      task: t,
                       builder: (techs, stats) => Column(
                         children: [
                           for (final tech in techs)
@@ -1219,6 +1220,7 @@ class _UnassignedQueueScreenState extends ConsumerState<UnassignedQueueScreen>
             ),
           const SizedBox(height: 12),
           TechnicianChoices(
+            task: t,
             builder: (techs, stats) => Column(
               children: [
                 for (final tech in techs)

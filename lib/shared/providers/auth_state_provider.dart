@@ -13,6 +13,7 @@ import '../../features/auth/domain/models/user_model.dart';
 import '../../features/auth/data/repositories/auth_repository_impl.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../features/enquiries/data/enquiries_repository.dart';
+import '../../features/messaging/data/messaging_repository.dart';
 import '../../features/notifications/data/notifications_provider.dart';
 import '../../features/pm/data/pm_provider.dart';
 import '../../features/profile/data/auth_profile_provider.dart';
@@ -163,21 +164,23 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
   /// without this a technician signing in right after an admin would briefly
   /// see the admin's companies/AMC renewals.
   void _clearSessionScopedCaches() {
-    _ref.invalidate(companiesProvider);
-    _ref.invalidate(tasksProvider);
-    _ref.invalidate(deletedTasksProvider);
-    _ref.invalidate(equipmentsProvider);
-    _ref.invalidate(techniciansProvider);
-    _ref.invalidate(usersListProvider);
-    _ref.invalidate(dashboardUsersProvider);
-    _ref.invalidate(taskCountsProvider);
-    _ref.invalidate(pmProvider);
-    _ref.invalidate(myCompaniesProvider);
-    _ref.invalidate(authProfileProvider);
-    _ref.invalidate(enquiriesListProvider);
-    _ref.invalidate(notificationsControllerProvider);
-    _ref.invalidate(unreadNotificationsCountProvider);
-    _ref.invalidate(myPermissionsProvider); // Clear permission cache
+    final container = _ref.container;
+    container.invalidate(companiesProvider);
+    container.invalidate(tasksProvider);
+    container.invalidate(deletedTasksProvider);
+    container.invalidate(equipmentsProvider);
+    container.invalidate(techniciansProvider);
+    container.invalidate(usersListProvider);
+    container.invalidate(dashboardUsersProvider);
+    container.invalidate(taskCountsProvider);
+    container.invalidate(pmProvider);
+    container.invalidate(myCompaniesProvider);
+    container.invalidate(authProfileProvider);
+    container.invalidate(enquiriesListProvider);
+    container.invalidate(notificationsControllerProvider);
+    container.invalidate(unreadNotificationsCountProvider);
+    container.invalidate(messagingControllerProvider);
+    container.invalidate(myPermissionsProvider); // Clear permission cache
   }
 
   void setAuthenticated(User user) {
@@ -228,14 +231,17 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
   }
 
   void setUnauthenticated([String? errorMessage]) {
-    _clearSessionScopedCaches();
-    _ref.read(pushNotificationsEnabledProvider.notifier).state = false;
-    dismissNotificationPopup();
+    final hadSession = state.isAuthenticated || state.user != null;
     state = AuthState(
       status: AuthStatus.unauthenticated,
       isLoading: false,
       errorMessage: errorMessage,
     );
+    _ref.read(pushNotificationsEnabledProvider.notifier).state = false;
+    dismissNotificationPopup();
+    if (hadSession) {
+      _clearSessionScopedCaches();
+    }
   }
 
   void updateUser(User user) {
@@ -251,10 +257,10 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
   }
 
   void logout() {
-    _clearSessionScopedCaches();
+    state = const AuthState(status: AuthStatus.unauthenticated);
     _ref.read(pushNotificationsEnabledProvider.notifier).state = false;
     dismissNotificationPopup();
-    state = const AuthState(status: AuthStatus.unauthenticated);
+    _clearSessionScopedCaches();
   }
 
   @override

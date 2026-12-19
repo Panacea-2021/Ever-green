@@ -138,11 +138,15 @@ class UserCompany {
     this.branchName = '',
   });
 
-  factory UserCompany.fromJson(Map<String, dynamic> json) => UserCompany(
-        id: (json['id'] as num).toInt(),
-        name: json['name']?.toString() ?? '',
-        branchName: json['branch_name']?.toString() ?? '',
-      );
+  factory UserCompany.fromJson(Map<String, dynamic> json) {
+    final rawId = json['id'] ?? json['company_id'] ?? json['company_link'];
+    final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId') ?? 0;
+    return UserCompany(
+      id: id,
+      name: (json['name'] ?? json['company_name'])?.toString() ?? '',
+      branchName: (json['branch_name'] ?? json['branchName'])?.toString() ?? '',
+    );
+  }
 
   Map<String, dynamic> toJson() =>
       {'id': id, 'name': name, 'branch_name': branchName};
@@ -191,6 +195,8 @@ class User {
   final String name;
   final UserRole role;
   final String phone;
+  final String branchName;
+  final String address;
   final String location;
   final String? designation;
   final List<UserCompany> companies;
@@ -208,6 +214,8 @@ class User {
     required this.name,
     this.role = UserRole.client,
     this.phone = '',
+    this.branchName = '',
+    this.address = '',
     this.location = '',
     this.designation,
     this.companies = const [],
@@ -231,23 +239,56 @@ class User {
     final companies = <UserCompany>[];
     if (links is List) {
       for (final link in links) {
-        final company = link is Map ? link['company'] : null;
-        if (company is Map<String, dynamic>) {
-          companies.add(UserCompany.fromJson(company));
+        if (link is! Map) continue;
+        final company = link['company'];
+        if (company is Map) {
+          final parsed = UserCompany.fromJson(
+            Map<String, dynamic>.from(company),
+          );
+          if (parsed.id > 0) companies.add(parsed);
+        } else {
+          final linkId = link['company_link'] ?? link['company_id'];
+          final id =
+              linkId is num ? linkId.toInt() : int.tryParse('$linkId') ?? 0;
+          if (id > 0) {
+            companies.add(UserCompany(id: id, name: ''));
+          }
         }
       }
     }
     // `getAllUser` flattens the links into `companies`.
     final flat = json['companies'];
     if (companies.isEmpty && flat is List) {
-      companies.addAll(
-        flat
-            .whereType<Map<String, dynamic>>()
-            .where((c) => c['id'] is num)
-            .map(UserCompany.fromJson),
+      for (final c in flat.whereType<Map>()) {
+        final parsed = UserCompany.fromJson(Map<String, dynamic>.from(c));
+        if (parsed.id > 0) companies.add(parsed);
+      }
+    }
+    if (companies.isEmpty && json['company'] is Map) {
+      final parsed = UserCompany.fromJson(
+        Map<String, dynamic>.from(json['company'] as Map),
       );
+      if (parsed.id > 0) companies.add(parsed);
+    }
+    if (companies.isEmpty) {
+      final directId = json['company_link'] ?? json['company_id'];
+      final id =
+          directId is num ? directId.toInt() : int.tryParse('$directId') ?? 0;
+      if (id > 0) {
+        companies.add(
+          UserCompany(
+            id: id,
+            name: json['company_name']?.toString() ?? '',
+          ),
+        );
+      }
     }
     final designation = json['designation']?.toString();
+    final rawBranch =
+        (json['branch_name'] ?? json['branchName'])?.toString().trim();
+    final resolvedBranch = (rawBranch != null && rawBranch.isNotEmpty)
+        ? rawBranch
+        : (companies.isNotEmpty ? companies.first.branchName : '');
     return User(
       id: '${json['id']}',
       email: json['email']?.toString() ?? '',
@@ -255,6 +296,8 @@ class User {
       role:
           UserRoleX.fromBackend(json['access_level']?.toString(), designation),
       phone: json['phone']?.toString() ?? '',
+      branchName: resolvedBranch,
+      address: (json['address'] ?? json['company_address'])?.toString() ?? '',
       location: json['location']?.toString() ?? '',
       designation: designation,
       companies: companies,
@@ -277,6 +320,8 @@ class User {
       name: json['name']?.toString() ?? '',
       role: UserRoleX.fromKey(json['role'] as String?),
       phone: json['phone']?.toString() ?? '',
+      branchName: (json['branchName'] ?? json['branch_name'])?.toString() ?? '',
+      address: json['address']?.toString() ?? '',
       location: json['location']?.toString() ?? '',
       designation: json['designation']?.toString(),
       companies: (json['companies'] as List? ?? const [])
@@ -300,6 +345,8 @@ class User {
       'name': name,
       'role': role.key,
       'phone': phone,
+      'branchName': branchName,
+      'address': address,
       'location': location,
       'designation': designation,
       'companies': companies.map((c) => c.toJson()).toList(),
@@ -319,6 +366,8 @@ class User {
     String? name,
     UserRole? role,
     String? phone,
+    String? branchName,
+    String? address,
     String? location,
     String? designation,
     List<UserCompany>? companies,
@@ -336,6 +385,8 @@ class User {
       name: name ?? this.name,
       role: role ?? this.role,
       phone: phone ?? this.phone,
+      branchName: branchName ?? this.branchName,
+      address: address ?? this.address,
       location: location ?? this.location,
       designation: designation ?? this.designation,
       companies: companies ?? this.companies,

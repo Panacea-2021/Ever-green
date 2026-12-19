@@ -70,6 +70,7 @@ class ServiceReportService {
           ),
     ];
 
+    final members = taskMembers(task, events);
     final doc = pw.Document();
     const pageMargin = pw.EdgeInsets.fromLTRB(18, 16, 18, 14);
     final usableWidth = PdfPageFormat.a4.width - pageMargin.horizontal;
@@ -92,9 +93,9 @@ class ServiceReportService {
                     mainAxisSize: pw.MainAxisSize.min,
                     children: [
                       _header(task),
-                      _infoStrip(task),
+                      _infoStrip(task, members),
                       pw.SizedBox(height: 6),
-                      _threeColumn(task),
+                      _threeColumn(task, members),
                       pw.SizedBox(height: 8),
                       _sectionBar(task.isIndividual ? 'TASK' : 'EQUIPMENT'),
                       _equipmentTable(task),
@@ -265,7 +266,195 @@ class ServiceReportService {
     );
   }
 
-  static pw.Widget _infoStrip(TaskItem t) {
+  /// Returns the deduplicated list of service engineers / members working on
+  /// or having worked on [task], combining [events] (timeline assignments and
+  /// technician actions) with the ticket's own assignee / member fields.
+  static List<({String name, String? phone})> taskMembers(
+    TaskItem t, [
+    List<TaskEvent> events = const [],
+  ]) {
+    final entries = <String, ({int? id, String name, String? phone})>{};
+    final nameToKey = <String, String>{};
+    final workedKeys = <String>{};
+
+    bool isIgnoredName(String raw) {
+      final lower = raw.trim().toLowerCase();
+      return lower.isEmpty ||
+          lower == '-' ||
+          lower == 'unknown' ||
+          lower == 'not assigned' ||
+          lower == 'service engineer';
+    }
+
+    String? register({
+      int? id,
+      required String rawName,
+      String? phone,
+      bool worked = false,
+    }) {
+      final name = rawName.trim();
+      if (isIgnoredName(name)) return null;
+      final normName = name.toLowerCase();
+      final validId = (id != null && id > 0) ? id : null;
+      var key = validId != null
+          ? 'id:$validId'
+          : (nameToKey[normName] ?? 'name:$normName');
+
+      // Merge an earlier name-only entry if we now have its numeric id.
+      if (validId != null && !entries.containsKey(key)) {
+        final legacyKey = nameToKey[normName];
+        if (legacyKey != null && legacyKey != key) {
+          final old = entries.remove(legacyKey);
+          if (old != null) {
+            if (workedKeys.remove(legacyKey)) workedKeys.add(key);
+            entries[key] = (
+              id: validId,
+              name: old.name,
+              phone: (phone?.trim().isNotEmpty ?? false)
+                  ? phone!.trim()
+                  : old.phone,
+            );
+          }
+        }
+      }
+
+      final cleanPhone = phone?.trim();
+      final existing = entries[key];
+      if (existing == null) {
+        entries[key] = (
+          id: validId,
+          name: name,
+          phone: (cleanPhone != null && cleanPhone.isNotEmpty)
+              ? cleanPhone
+              : null,
+        );
+      } else {
+        entries[key] = (
+          id: existing.id ?? validId,
+          name: existing.name,
+          phone: (existing.phone != null && existing.phone!.isNotEmpty)
+              ? existing.phone
+              : (cleanPhone != null && cleanPhone.isNotEmpty
+                  ? cleanPhone
+                  : null),
+        );
+      }
+      nameToKey[normName] = key;
+      if (worked) workedKeys.add(key);
+      return key;
+    }
+
+    final sorted = [...events]..sort((a, b) => a.at.compareTo(b.at));
+    const nonTechRoles = {
+      'eg_super_admin',
+      'eg_admin',
+      'client',
+      'client_admin',
+    };
+    const workEventTypes = {
+      TaskEventType.accepted,
+      TaskEventType.started,
+      TaskEventType.resumed,
+      TaskEventType.hold,
+      TaskEventType.completed,
+    };
+
+    for (final e in sorted) {
+      if (e.type == TaskEventType.assigned ||
+          e.type == TaskEventType.reassigned) {
+        if (e.targetName != null) {
+          register(id: e.targetId, rawName: e.targetName!);
+        }
+      } else if (e.type == TaskEventType.unassigned) {
+        final norm = e.targetName?.trim().toLowerCase();
+        final k = (e.targetId != null && e.targetId! > 0)
+            ? 'id:${e.targetId}'
+            : (norm != null ? nameToKey[norm] : null);
+        if (k != null && !workedKeys.contains(k)) {
+          final removed = entries.remove(k);
+          if (removed != null) {
+            nameToKey.remove(removed.name.toLowerCase());
+          }
+        }
+      } else if (workEventTypes.contains(e.type)) {
+        final normActor = e.actorName.trim().toLowerCase();
+        final knownTechKey = (e.actorId != null && e.actorId! > 0)
+            ? 'id:${e.actorId}'
+            : nameToKey[normActor];
+        final isKnownTech =
+            knownTechKey != null && entries.containsKey(knownTechKey);
+        if (!nonTechRoles.contains(e.actorRole) || isKnownTech) {
+          register(id: e.actorId, rawName: e.actorName, worked: true);
+        }
+      }
+    }
+
+    void readMemberList(Object? candidate) {
+      if (candidate is! List) return;
+      for (final item in candidate) {
+        if (item is String) {
+          register(rawName: item, worked: true);
+        } else if (item is Map) {
+          final nested = item['user'] ?? item['technician'] ?? item;
+          if (nested is Map) {
+            final idVal = nested['id'] ?? item['technician_id'];
+            final parsedId =
+                idVal is num ? idVal.toInt() : int.tryParse('${idVal ?? ''}');
+            final name = '${nested['name'] ?? nested['full_name'] ?? ''}';
+            final phone = '${nested['phone'] ?? ''}';
+            register(id: parsedId, rawName: name, phone: phone, worked: true);
+          }
+        }
+      }
+    }
+
+    final raw = t.source?.raw;
+    if (raw != null) {
+      for (final map in [raw, if (raw['task'] is Map) raw['task'] as Map]) {
+        for (final key in const [
+          'technicians',
+          'members',
+          'assigned_technicians',
+          'engineers',
+          'task_users',
+        ]) {
+          readMemberList(map[key]);
+        }
+      }
+    }
+
+    final accepted = t.source?.acceptedBy;
+    if (accepted != null) {
+      register(
+        id: accepted.id,
+        rawName: accepted.name,
+        phone: accepted.phone,
+        worked: true,
+      );
+    }
+    final tech = t.source?.technician;
+    if (tech != null) {
+      register(
+        id: tech.id,
+        rawName: tech.name.trim().isNotEmpty ? tech.name : t.assignee,
+        phone: tech.phone,
+      );
+    } else if (t.hasAssignee) {
+      register(rawName: t.assignee, phone: t.technicianPhone);
+    }
+
+    return [
+      for (final entry in entries.values)
+        (name: entry.name, phone: entry.phone),
+    ];
+  }
+
+  static pw.Widget _infoStrip(
+    TaskItem t,
+    List<({String name, String? phone})> members,
+  ) {
+    final count = members.length;
+    final memberText = count == 1 ? '1 Member' : '$count Members';
     return pw.Container(
       color: _navy,
       padding: const pw.EdgeInsets.fromLTRB(12, 0, 12, 9),
@@ -278,6 +467,7 @@ class ServiceReportService {
           ),
           _stripCol('Ticket', t.displayTicketNo),
           _stripCol('Created', _createdOn(t)),
+          _stripCol('Members', memberText),
         ],
       ),
     );
@@ -322,7 +512,10 @@ class ServiceReportService {
     );
   }
 
-  static pw.Widget _threeColumn(TaskItem t) {
+  static pw.Widget _threeColumn(
+    TaskItem t,
+    List<({String name, String? phone})> members,
+  ) {
     pw.Widget col(String title, List<String> lines) {
       return pw.Expanded(
         child: pw.Column(
@@ -377,14 +570,22 @@ class ServiceReportService {
           _dash(createdByName),
         ]),
         pw.SizedBox(width: 8),
-        col('Service Engineer', [
-          t.hasAssignee ? t.assignee : 'Not assigned',
-          t.hasAssignee
-              ? (t.technicianPhone.isEmpty
-                  ? 'Assigned Service Engineer'
-                  : t.technicianPhone)
-              : '-',
-        ]),
+        col(
+          members.length == 1
+              ? 'Service Engineer (1)'
+              : 'Service Engineers (${members.length})',
+          [
+            if (members.isEmpty) ...[
+              '0 members working',
+              'Not assigned',
+            ] else ...[
+              '${members.length} ${members.length == 1 ? 'member working' : 'members working'}',
+              for (var i = 0; i < members.length; i++)
+                '${i + 1}. ${members[i].name}'
+                    '${members[i].phone != null && members[i].phone!.isNotEmpty ? ' (${members[i].phone})' : ''}',
+            ],
+          ],
+        ),
       ],
     );
   }

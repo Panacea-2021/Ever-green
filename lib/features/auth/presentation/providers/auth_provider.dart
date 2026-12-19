@@ -40,13 +40,22 @@ class AuthController {
     final authNotifier = _ref.read(authStateProvider.notifier);
     authNotifier.setLoading(true);
 
-    final loginUseCase = _ref.read(loginUseCaseProvider);
-    final result = await loginUseCase(email: email, password: password);
+    try {
+      final loginUseCase = _ref.read(loginUseCaseProvider);
+      final result = await loginUseCase(email: email, password: password);
 
-    result.fold(
-      (failure) => authNotifier.setUnauthenticated(failure.displayMessage),
-      (response) => authNotifier.setAuthenticated(response.user),
-    );
+      result.fold(
+        (failure) {
+          final msg = failure.displayMessage.trim();
+          authNotifier.setUnauthenticated(
+            msg.isEmpty ? 'Invalid mobile number or password' : msg,
+          );
+        },
+        (response) => authNotifier.setAuthenticated(response.user),
+      );
+    } catch (e) {
+      authNotifier.setUnauthenticated(e.toString());
+    }
   }
 
   /// `POST auth/register` (api-key, no JWT). The account is created inactive

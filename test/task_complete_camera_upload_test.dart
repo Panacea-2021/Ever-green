@@ -111,4 +111,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Image 1'), findsOneWidget);
   });
+
+  testWidgets(
+      'Complete work shows inline Please enter description error when submitting empty description',
+      (tester) async {
+    final task = TaskItem(
+      id: '6',
+      title: 'Freezer Check',
+      equipment: 'Freezer',
+      companyName: 'Evergreen',
+      ticketNo: 'EG-6',
+      status: TaskStatus.inProgress,
+      createdAt: DateTime(2026, 12, 18),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.technician),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => Center(
+                child: ElevatedButton(
+                  onPressed: () =>
+                      TaskActionHandler(context, ref).run(task, TaskAction.complete),
+                  child: const Text('Complete Work'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Complete Work'));
+    await tester.pumpAndSettle();
+
+    // Submitting with blank / whitespace description keeps sheet open and shows error inline.
+    await tester.enterText(
+      find.byKey(const Key('completeWorkDescriptionField')),
+      '   ',
+    );
+    await tester.tap(find.text('Submit & Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Complete work'), findsOneWidget);
+    expect(find.text('Please enter description'), findsOneWidget);
+
+    // Entering valid text clears the inline validation error.
+    await tester.enterText(
+      find.byKey(const Key('completeWorkDescriptionField')),
+      'Replaced compressor relay',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Please enter description'), findsNothing);
+  });
 }

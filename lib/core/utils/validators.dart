@@ -8,6 +8,36 @@ class Validators {
   static final RegExp _phoneRegex = RegExp(
     r'^[0-9]{10}$',
   );
+  static final RegExp _indianMobileRegex = RegExp(r'^[6-9]\d{9}$');
+  static final RegExp _repeatedDigitsRegex = RegExp(r'^(\d)\1{9}$');
+  static final RegExp _trailingRepeatRegex = RegExp(r'^\d(\d)\1{8}$');
+
+  /// Validates Indian 10-digit mobile numbers (`^[6-9]\d{9}$`) and rejects
+  /// dummy/repeated numbers such as `1000000000`, `9000000000`, `9999999999`.
+  static bool isValidMobileNumber(String value) =>
+      _indianMobileRegex.hasMatch(value) &&
+      !_repeatedDigitsRegex.hasMatch(value) &&
+      !_trailingRepeatRegex.hasMatch(value);
+
+  /// Validates mobile input with live-typing support ([requireComplete]=false)
+  /// or final submit validation ([requireComplete]=true).
+  static String? mobileInput(String? value, {bool requireComplete = false}) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) {
+      return requireComplete ? 'Mobile number is required' : null;
+    }
+    if (!RegExp(r'^[6-9]').hasMatch(v)) {
+      return 'Please enter a valid Mobile Number';
+    }
+    if (!RegExp(r'^\d+$').hasMatch(v) || v.length != 10) {
+      if (v.length < 10 && !requireComplete) return null;
+      return 'Mobile number must be 10 digits';
+    }
+    if (!isValidMobileNumber(v)) {
+      return 'Please enter a valid Mobile Number';
+    }
+    return null;
+  }
 
   static final RegExp _personNameRegex = RegExp(r"^[a-zA-Z][a-zA-Z\s.'-]*$");
 

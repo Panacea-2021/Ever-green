@@ -17,6 +17,9 @@ class _RecordingUsersRepository implements UsersRepository {
   int createCalls = 0;
   List<int> lastCompanyIds = const [];
   UserRole? lastRole;
+  String lastBranchName = '';
+  String lastAddress = '';
+  String lastLocation = '';
 
   @override
   Future<Either<Failure, String>> createUser({
@@ -25,6 +28,8 @@ class _RecordingUsersRepository implements UsersRepository {
     required String email,
     required String password,
     required UserRole role,
+    String branchName = '',
+    String address = '',
     String location = '',
     List<int> companyIds = const [],
     bool sendCredentials = true,
@@ -34,6 +39,9 @@ class _RecordingUsersRepository implements UsersRepository {
     createCalls++;
     lastRole = role;
     lastCompanyIds = companyIds;
+    lastBranchName = branchName;
+    lastAddress = address;
+    lastLocation = location;
     return const Right('User created');
   }
 

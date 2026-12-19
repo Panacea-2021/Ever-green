@@ -10,6 +10,9 @@ import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
+import '../../../branches/domain/branch.dart';
+import '../../../branches/presentation/widgets/branch_picker.dart';
 
 /// Standalone Equipment List for Company Manager: aggregates equipment across
 /// all companies assigned to the logged-in user. Backend scopes the result.
@@ -27,6 +30,7 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
 
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  String? _branchFilter;
 
   @override
   void dispose() {
@@ -36,14 +40,20 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
 
   List<Equipment> _filtered(List<Equipment> items) {
     final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return items;
+    final bf = _branchFilter?.trim().toLowerCase();
     return items.where((e) {
       final company = e.company?.name ?? '';
+      final branch = e.company?.branchName ?? '';
+      if (bf != null && bf.isNotEmpty && branch.trim().toLowerCase() != bf) {
+        return false;
+      }
+      if (q.isEmpty) return true;
       return e.name.toLowerCase().contains(q) ||
           (e.serialNumber ?? '').toLowerCase().contains(q) ||
           e.egSerialNumber.toLowerCase().contains(q) ||
           (e.location ?? '').toLowerCase().contains(q) ||
           company.toLowerCase().contains(q) ||
+          branch.toLowerCase().contains(q) ||
           (e.make ?? '').toLowerCase().contains(q) ||
           (e.model ?? '').toLowerCase().contains(q);
     }).toList();
@@ -52,6 +62,13 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(equipmentsProvider(null));
+    final managedBranches =
+        ref.watch(branchesProvider).valueOrNull ?? const <Branch>[];
+    final branchOptions = collectBranchFilterOptions(
+      managedBranches: managedBranches,
+      itemBranches: (async.valueOrNull ?? const <Equipment>[])
+          .map((e) => e.company?.branchName ?? ''),
+    );
     // On web the module frame already shows "Equipment List" in the top bar,
     // so skip the in-page green AppBar + outer card wrapper.
     return Scaffold(
@@ -73,7 +90,22 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
             const SizedBox(height: 18),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: _webSearchField(),
+              child: Row(
+                children: [
+                  Expanded(child: _webSearchField()),
+                  if (branchOptions.isNotEmpty) ...[
+                    const SizedBox(width: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: WebBranchFilterDropdown(
+                        branches: branchOptions,
+                        selectedBranch: _branchFilter,
+                        onChanged: (v) => setState(() => _branchFilter = v),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
             const SizedBox(height: 14),
           ] else ...[
@@ -89,6 +121,15 @@ class _EquipmentListScreenState extends ConsumerState<EquipmentListScreen> {
                 onChanged: (v) => setState(() => _query = v),
               ),
             ),
+            if (branchOptions.isNotEmpty) ...[
+              BranchFilterStrip(
+                branches: branchOptions,
+                selectedBranch: _branchFilter,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                onSelected: (v) => setState(() => _branchFilter = v),
+              ),
+              const SizedBox(height: 8),
+            ],
           ],
           Expanded(
             child: async.when(

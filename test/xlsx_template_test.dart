@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:evergreen/features/upload/data/xlsx_template.dart';
@@ -51,19 +54,253 @@ void main() {
   });
 
   test('company sample carries the service type columns', () {
-    for (final h in ['service_type', 'amc_type', 'start_date', 'end_date']) {
+    for (final h in ['Service Type', 'AMC Category', 'Start Date', 'End Date']) {
       expect(companyTemplateHeaders, contains(h));
     }
-    final type = companyTemplateHeaders.indexOf('service_type');
+    final type = companyTemplateHeaders.indexOf('Service Type');
     expect(companySampleRows.map((r) => r[type]), ['amc', 'non_amc']);
   });
 
-  test('service engineer designations', () {
+  test('company sample matches Create Company UI field names and includes Image URL without Admin Location',
+      () {
+    expect(companyTemplateHeaders, [
+      'Company Name',
+      'Branch Name',
+      'Company Email',
+      'GST Number',
+      'Company Address',
+      'Image URL',
+      'Service Type',
+      'AMC Category',
+      'Start Date',
+      'End Date',
+      'Manager Name',
+      'Mobile Number',
+      'Manager Email',
+      'Password',
+    ]);
+    expect(companyTemplateHeaders, isNot(contains('Admin Location')));
+    expect(companyUploadHeaderAliases.containsKey('admin_location'), isFalse);
+
+    final gstIndex = companyTemplateHeaders.indexOf('GST Number');
+    final gstPattern =
+        RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
+    for (final row in companySampleRows) {
+      expect(row[gstIndex], matches(gstPattern));
+    }
+    final text = String.fromCharCodes(
+      buildXlsxTemplate(companyTemplateHeaders, rows: companySampleRows),
+    );
+    expect(text, contains('>GST Number</t>'));
+    expect(text, contains('>Image URL</t>'));
+    expect(text, contains('>36AAACC1234F1Z5</t>'));
+  });
+
+  test(
+      'normalizeCompanyUploadWorkbook maps Image URL to image_url and strips Admin Location column',
+      () {
+    final built = buildXlsxTemplate(
+      [
+        ...companyTemplateHeaders,
+        'Admin Location',
+      ],
+      rows: [
+        [
+          'Acme Cooling',
+          'Main',
+          'acme@co.com',
+          '36AAACC1234F1Z5',
+          'Road 1, Hyd',
+          'https://cdn.example.com/acme.png',
+          'Non-AMC',
+          'C-AMC',
+          '2026-01-01',
+          '2027-01-01',
+          'Sita',
+          '9876543210',
+          'sita@co.com',
+          'Pass@123',
+          'Hyderabad',
+        ],
+      ],
+    );
+    final normalized = normalizeCompanyUploadWorkbook(built);
+    final archive = ZipDecoder().decodeBytes(normalized);
+    final sheetXml = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    for (final expected in [
+      '>company_name</t>',
+      '>branch_name</t>',
+      '>company_email</t>',
+      '>gst_number</t>',
+      '>company_location</t>',
+      '>image_url</t>',
+      '>https://cdn.example.com/acme.png</t>',
+      '>service_type</t>',
+      '>amc_type</t>',
+      '>start_date</t>',
+      '>end_date</t>',
+      '>admin_name</t>',
+      '>admin_phone</t>',
+      '>admin_email</t>',
+      '>admin_password</t>',
+      '>non_amc</t>',
+      '>c_amc</t>',
+    ]) {
+      expect(sheetXml, contains(expected));
+    }
+    expect(sheetXml, isNot(contains('Admin Location')));
+    expect(sheetXml, isNot(contains('admin_location')));
+    expect(sheetXml, isNot(contains('>Hyderabad</t>')));
+  });
+
+  test(
+      'normalizeCompanyUploadWorkbook also handles Excel sharedStrings headers',
+      () {
+    const sharedStringsXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="4" uniqueCount="4">'
+        '<si><t>Company Name</t></si>'
+        '<si><t>Company Address</t></si>'
+        '<si><t>Mobile Number</t></si>'
+        '<si><t>AMC Category</t></si>'
+        '</sst>';
+    const sheetXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<sheetData>'
+        '<row r="1">'
+        '<c r="A1" t="s"><v>0</v></c>'
+        '<c r="B1" t="s"><v>1</v></c>'
+        '<c r="C1" t="s"><v>2</v></c>'
+        '<c r="D1" t="s"><v>3</v></c>'
+        '</row>'
+        '<row r="2">'
+        '<c r="A2" t="inlineStr"><is><t>Co</t></is></c>'
+        '<c r="B2" t="inlineStr"><is><t>Addr</t></is></c>'
+        '<c r="C2" t="inlineStr"><is><t>9876543210</t></is></c>'
+        '<c r="D2" t="inlineStr"><is><t>NC-AMC</t></is></c>'
+        '</row>'
+        '</sheetData></worksheet>';
+    final src = Archive()
+      ..addFile(ArchiveFile.string('xl/sharedStrings.xml', sharedStringsXml))
+      ..addFile(ArchiveFile.string('xl/worksheets/sheet1.xml', sheetXml));
+    final inputBytes = ZipEncoder().encode(src);
+    final out = normalizeCompanyUploadWorkbook(Uint8List.fromList(inputBytes));
+    final outArchive = ZipDecoder().decodeBytes(out);
+    final outXml = utf8.decode(
+      outArchive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(outXml, contains('>company_name</t>'));
+    expect(outXml, contains('>company_location</t>'));
+    expect(outXml, contains('>admin_phone</t>'));
+    expect(outXml, contains('>amc_type</t>'));
+    expect(outXml, contains('>nc_amc</t>'));
+  });
+
+  test(
+      'normalizeCompanyUploadWorkbook normalizes branch_name casing and findInvalidBranchesInCompanyWorkbook flags unknown branches',
+      () {
+    final built = buildXlsxTemplate(
+      companyTemplateHeaders,
+      rows: [
+        [
+          'Acme Cooling',
+          'hyderabad',
+          'acme@co.com',
+          '36ABCDE1234F1Z5',
+          'Road 1',
+          '',
+          'AMC',
+          'C-AMC',
+          '2026-01-01',
+          '2027-01-01',
+          'Ravi',
+          '9876543210',
+          'ravi@acme.com',
+          'Pass@123',
+        ],
+        [
+          'Beta Cold',
+          'UnknownCity',
+          'beta@co.com',
+          '36ABCDE1234F1Z6',
+          'Road 2',
+          '',
+          'Regular',
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
+        ],
+      ],
+    );
+
+    const active = ['Hyderabad', 'Bangalore', 'Chennai'];
+    expect(
+      findInvalidBranchesInCompanyWorkbook(built, active),
+      ['UnknownCity'],
+    );
+
+    final normalized = normalizeCompanyUploadWorkbook(
+      built,
+      activeBranches: active,
+    );
+    final archive = ZipDecoder().decodeBytes(normalized);
+    final sheetXml = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(sheetXml, contains('>Hyderabad</t>'));
+    expect(sheetXml, isNot(contains('>hyderabad</t>')));
+  });
+
+  test('service engineer designations and excluded Location column', () {
+    expect(technicianTemplateHeaders, [
+      'Name',
+      'Phone',
+      'Email',
+      'Password',
+      'Designation',
+    ]);
+    expect(technicianTemplateHeaders, isNot(contains('Location')));
     final i = technicianTemplateHeaders.indexOf('Designation');
     expect(technicianSampleRows.map((r) => r[i]), [
       'Senior Service Engineer',
       'Service Engineer',
     ]);
+  });
+
+  test(
+      'normalizeTechnicianUploadWorkbook maps headers/designations and strips Location column',
+      () {
+    final built = buildXlsxTemplate(
+      ['Name', 'Mobile Number', 'Email', 'Password', 'Role', 'Location'],
+      rows: [
+        [
+          'Ravi Teja',
+          '9876543210',
+          'ravi@co.com',
+          'Pass@123',
+          'Jr. Service Engineer',
+          'Hyderabad',
+        ],
+      ],
+    );
+    final normalized = normalizeTechnicianUploadWorkbook(built);
+    final archive = ZipDecoder().decodeBytes(normalized);
+    final sheetXml = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(sheetXml, contains('>name</t>'));
+    expect(sheetXml, contains('>phone</t>'));
+    expect(sheetXml, contains('>email</t>'));
+    expect(sheetXml, contains('>password</t>'));
+    expect(sheetXml, contains('>designation</t>'));
+    expect(sheetXml, contains('>Senior Service Engineer</t>'));
+    expect(sheetXml, isNot(contains('Location')));
+    expect(sheetXml, isNot(contains('>Hyderabad</t>')));
   });
 
   test('equipment sample frequencies are tm_frequency keys', () {
@@ -81,6 +318,58 @@ void main() {
     final i = equipmentTemplateHeaders.indexOf('Service Type');
     expect(i, isNonNegative);
     expect(equipmentSampleRows.map((r) => r[i]), ['HVAC', '']);
+  });
+
+  test(
+      'equipment sample excludes Specifications and includes Floor and Image URL',
+      () {
+    expect(equipmentTemplateHeaders, isNot(contains('Specifications')));
+    final locIndex = equipmentTemplateHeaders.indexOf('Location');
+    final floorIndex = equipmentTemplateHeaders.indexOf('Floor');
+    final imageIndex = equipmentTemplateHeaders.indexOf('Image URL');
+    expect(locIndex, isNonNegative);
+    expect(floorIndex, locIndex + 1);
+    expect(imageIndex, isNonNegative);
+    expect(equipmentSampleRows.map((r) => r[floorIndex]), [
+      'Ground Floor',
+      'Top Floor',
+    ]);
+  });
+
+  test(
+      'normalizeEquipmentUploadWorkbook maps Floor and Image URLs and strips Specifications column',
+      () {
+    final built = buildXlsxTemplate(
+      [
+        'Name',
+        'Specifications',
+        'Location',
+        'Floor',
+        'Image URLs',
+      ],
+      rows: [
+        [
+          'Split AC',
+          'Legacy Spec',
+          'Lobby',
+          'First Floor',
+          'https://cdn.example.com/ac.png',
+        ],
+      ],
+    );
+    final normalized = normalizeEquipmentUploadWorkbook(built);
+    final archive = ZipDecoder().decodeBytes(normalized);
+    final sheetXml = utf8.decode(
+      archive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(sheetXml, contains('>Name</t>'));
+    expect(sheetXml, contains('>Location</t>'));
+    expect(sheetXml, contains('>floor</t>'));
+    expect(sheetXml, contains('>First Floor</t>'));
+    expect(sheetXml, contains('>image_url</t>'));
+    expect(sheetXml, contains('>https://cdn.example.com/ac.png</t>'));
+    expect(sheetXml, isNot(contains('Specifications')));
+    expect(sheetXml, isNot(contains('Legacy Spec')));
   });
 
   // XLSX_TEMPLATE_OUT=<dir> writes the samples for checking with ExcelJS.

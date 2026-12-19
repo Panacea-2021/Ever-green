@@ -14,6 +14,7 @@ import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_form_kit.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../../pickers/presentation/screens/location_picker_screen.dart';
 import '../../domain/models/amc_contract.dart';
 import '../../../pickers/presentation/screens/company_picker_screen.dart';
@@ -51,6 +52,9 @@ class AddTaskScreen extends ConsumerStatefulWidget {
   /// Test-only override to exercise the Web layout on VM.
   final bool? isWebOverride;
 
+  /// Optional test hook overriding [pickImageFrom].
+  final Future<XFile?> Function(ImageSource)? imagePickerOverride;
+
   const AddTaskScreen({
     super.key,
     required this.companyId,
@@ -61,6 +65,7 @@ class AddTaskScreen extends ConsumerStatefulWidget {
     this.editTask,
     this.isEdit = false,
     @visibleForTesting this.isWebOverride,
+    @visibleForTesting this.imagePickerOverride,
   });
 
   @override
@@ -87,8 +92,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   final _subjectController = TextEditingController();
   final _descriptionController = TextEditingController();
 
+  /// Existing server images retained when editing a raised task.
+  final List<String> _existingImages = [];
+
   /// Locally picked images (uploaded on save).
   final List<XFile> _selectedImages = [];
+
+  int get _totalImagesCount => _existingImages.length + _selectedImages.length;
 
   bool _prefilledEdit = false;
   bool _preselectedEquipment = false;
@@ -178,6 +188,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     }
     _subjectController.text = t.source?.name ?? t.title;
     _descriptionController.text = t.description;
+    _existingImages
+      ..clear()
+      ..addAll(t.editableImageValues);
+  }
+
+  void _openExistingImagePreview(int index) {
+    if (index < 0 || index >= _existingImages.length) return;
+    showUploadedImagePreviewDialog(
+      context,
+      networkUrl: mediaUrl(_existingImages[index]),
+      title: 'Uploaded Image ${index + 1}',
+      onRemove: () => _removeExistingImage(index),
+    );
   }
 
   void _openTaskImagePreview(int index) {
@@ -185,12 +208,27 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     showUploadedImagePreviewDialog(
       context,
       file: _selectedImages[index],
-      title: 'Uploaded Image ${index + 1}',
+      title: 'Uploaded Image ${_existingImages.length + index + 1}',
       onRemove: () => _removeImage(index),
     );
   }
 
+  void _showMaxImagesMessage() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(maxTaskImagesMessage),
+          backgroundColor: Color(0xFF106220),
+        ),
+      );
+  }
+
   void _showImagePickerDialog() {
+    if (_totalImagesCount >= maxTaskImages) {
+      _showMaxImagesMessage();
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     if (kIsWeb) {
       showImageUploadDialog(
@@ -297,28 +335,42 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Future<void> _addImage(ImageSource source) async {
-    if (_selectedImages.length >= 3) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Maximum 3 images allowed'),
-          backgroundColor: Color(0xFF106220),
-        ),
-      );
+    if (_totalImagesCount >= maxTaskImages) {
+      _showMaxImagesMessage();
       return;
     }
     try {
-      final image = await pickImageFrom(source, context: context);
-      if (image != null && mounted) setState(() => _selectedImages.add(image));
+      final picker = widget.imagePickerOverride;
+      final image = picker != null
+          ? await picker(source)
+          : await pickImageFrom(source, context: context);
+      if (image != null) {
+        await validateUploadImageSize(image);
+        if (!mounted) return;
+        if (_totalImagesCount >= maxTaskImages) {
+          _showMaxImagesMessage();
+          return;
+        }
+        setState(() => _selectedImages.add(image));
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$e'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('$e'),
+              backgroundColor: Colors.red,
+            ),
+          );
       }
     }
+  }
+
+  void _removeExistingImage(int index) {
+    setState(() {
+      _existingImages.removeAt(index);
+    });
   }
 
   void _removeImage(int index) {
@@ -329,20 +381,31 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
   void _resetForm() {
     setState(() {
-      if (!_companyLocked) {
+      if (!_isEdit && !_companyLocked) {
         _companyName = null;
         _companyId = null;
       }
       _locationController.clear();
       _locationEdited = false;
-      _equipmentId = null;
-      _pickedEquipment = null;
-      _preselectedEquipment = false;
+      if (!_isEdit) {
+        _equipmentId = null;
+        _pickedEquipment = null;
+        _preselectedEquipment = false;
+      }
       _issueTypeController.clear();
       _pendingEditIssueTypeId = null;
       _pendingEditCallType = null;
       _subjectController.clear();
       _descriptionController.clear();
+      _existingImages.clear();
+      if (_isEdit) {
+        final editing = _editingTask(
+          ref.read(taskItemsProvider).valueOrNull ?? const [],
+        );
+        if (editing != null) {
+          _existingImages.addAll(editing.editableImageValues);
+        }
+      }
       _selectedImages.clear();
     });
   }
@@ -441,7 +504,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     }
     final issueTypeText = _issueTypeController.text.trim();
     if (issueTypeText.isEmpty) {
-      return _snack(l10n?.pleaseChooseIssueType ?? 'Please enter an issue type');
+      return _snack(l10n?.pleaseChooseIssueType ?? 'Please enter issue type');
     }
     if (issueTypeText.length > 60) {
       return _snack('Issue type must be at most 60 characters');
@@ -454,6 +517,35 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
     final actions = ref.read(taskActionsProvider);
     final description = _descriptionController.text.trim();
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.read(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final companyBranch = _selectedCompany?.branchName.trim() ??
+        editing?.branchName.trim() ??
+        '';
+    final locBranchKey = extractKnownBranchKeyFromText(
+      location,
+      knownBranches: knownBranches,
+    );
+    var resolvedBranch = companyBranch;
+    if (locBranchKey.isNotEmpty) {
+      final companyBranchKey = normalizeBranchLocationKey(companyBranch);
+      if (companyBranchKey.isEmpty || companyBranchKey != locBranchKey) {
+        resolvedBranch = location.trim();
+        for (final b in knownBranches) {
+          if (normalizeBranchLocationKey(b) == locBranchKey) {
+            resolvedBranch = b;
+            break;
+          }
+        }
+      }
+    }
+    final branchArg = resolvedBranch.trim().isEmpty ? null : resolvedBranch.trim();
+
     final bool ok;
     if (_isEdit) {
       if (editing == null) return _snack(l10n?.taskNoLongerAvailable ?? 'This task is no longer available');
@@ -464,9 +556,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           name: subject,
           description: description,
           issueTypeName: issueTypeText,
-          equipmentId: _equipmentId,
+          equipmentId: editing.equipmentId ?? _equipmentId,
           location: location,
+          branchName: branchArg,
           imageFiles: List.of(_selectedImages),
+          retainedImages: List.of(_existingImages),
         ),
         success: l10n?.taskUpdatedSuccessfully ?? 'Task updated successfully',
       );
@@ -482,6 +576,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           issueTypeName: issueTypeText,
           clientId: user.backendId,
           location: location,
+          branchName: branchArg,
           imageFiles: List.of(_selectedImages),
         ),
         success: l10n?.taskCreatedSuccessfully ?? 'Task created successfully',
@@ -548,9 +643,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       if (c.id == _companyId) selectedCompany = c;
     }
 
-    // Company Manager / POC only raise tickets for their own company — fill
-    // and lock the company name so they never have to pick it.
-    if (role.isClientSide && companyList.isNotEmpty && !_isEdit) {
+    // Editing an existing task locks company, branch, and equipment.
+    if (_isEdit) {
+      _companyLocked = true;
+      if (selectedCompany != null) {
+        _companyName ??= selectedCompany.name;
+      }
+    } else if (role.isClientSide && companyList.isNotEmpty) {
       final uniqueNames = {for (final c in companyList) c.name};
       _companyLocked = uniqueNames.length == 1 || companyList.length == 1;
 
@@ -656,14 +755,20 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         _pickedEquipment = match;
       }
     }
-    final selectedEquipment = _pickedEquipment ??
-        () {
-          if (_equipmentId == null) return null;
-          for (final e in equipmentList) {
-            if (e.id == _equipmentId) return e;
-          }
-          return null;
-        }();
+    Equipment? selectedEquipment = _pickedEquipment;
+    if (selectedEquipment == null && _equipmentId != null) {
+      for (final e in equipmentList) {
+        if (e.id == _equipmentId) {
+          selectedEquipment = e;
+          break;
+        }
+      }
+    }
+    if (_isEdit &&
+        selectedEquipment == null &&
+        editing?.source?.equipment != null) {
+      selectedEquipment = editing!.source!.equipment;
+    }
     if (selectedEquipment != null) _pickedEquipment = selectedEquipment;
     if (!_locationEdited) {
       final loc = (selectedEquipment?.location ?? '').isNotEmpty
@@ -1196,6 +1301,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Future<void> _pickCompany() async {
+    if (_isEdit) return;
     final picked = await CompanyPickerScreen.open(
       context,
       selectedId: _companyId,
@@ -1226,6 +1332,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Future<void> _pickEquipment() async {
+    if (_isEdit) return;
     final companyId = _companyId;
     if (companyId == null) return;
     // Use the cached company equipment list — do not invalidate on open
@@ -1250,6 +1357,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   /// A pill field that opens a full-page picker; greyed out when [onTap] is
   /// null. Shows a lock icon when [locked] is true to indicate auto-selected value.
   Widget _pickerField({
+    Key? key,
     required String label,
     required String? value,
     required VoidCallback? onTap,
@@ -1257,6 +1365,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }) {
     final enabled = onTap != null;
     return Material(
+      key: key,
       color: enabled ? Colors.white : (locked ? const Color(0xFFF8FAF8) : const Color(0xFFF4F4F4)),
       elevation: enabled && !kIsWeb ? 2 : 0,
       shadowColor: Colors.black.withValues(alpha: 0.08),
@@ -1323,7 +1432,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     }
     // Company may be locked for client roles; branch stays selectable when
     // they have more than one linked branch.
-    final branchLocked = locked && branches.length <= 1;
+    final branchLocked = _isEdit || (locked && branches.length <= 1);
     return _buildInlineDropdownField<int>(
       label: 'Branch',
       value: _companyId,
@@ -1388,8 +1497,23 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     AsyncValue<List<Equipment>>? equipments,
     Equipment? selected,
   ) {
+    final e = selected ?? _pickedEquipment;
+    if (_isEdit) {
+      return _pickerField(
+        key: const ValueKey('task-equipment-field'),
+        label: 'Equipment',
+        value: e == null
+            ? null
+            : e.egSerialNumber.isEmpty
+                ? e.name
+                : '${e.name} (${e.egSerialNumber})',
+        onTap: null,
+        locked: true,
+      );
+    }
     if (_companyId == null) {
       return _pickerField(
+        key: const ValueKey('task-equipment-field'),
         label: 'Equipment (select a company first)',
         value: null,
         onTap: null,
@@ -1406,8 +1530,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         onTap: () => ref.invalidate(equipmentsProvider),
       );
     }
-    final e = selected ?? _pickedEquipment;
     return _pickerField(
+      key: const ValueKey('task-equipment-field'),
       label: 'Equipment',
       value: e == null
           ? null
@@ -1799,6 +1923,17 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             ],
           ),
           const SizedBox(height: 8),
+          if ((e.location ?? '').trim().isNotEmpty ||
+              (e.floor ?? '').trim().isNotEmpty) ...[
+            Row(
+              children: [
+                Expanded(child: _buildSpecItem('Location', v(e.location))),
+                const SizedBox(width: 16),
+                Expanded(child: _buildSpecItem('Floor', v(e.floor))),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
           Row(
             children: [
               Expanded(child: _buildSpecItem('S.No', v(e.serialNumber))),
@@ -1910,8 +2045,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   }
 
   Widget _buildImageUploadSection() {
-    final showWebInlinePreviews = kIsWeb && _selectedImages.isNotEmpty;
-    final showMobileInlinePreviews = !kIsWeb && _selectedImages.isNotEmpty;
+    final hasImages = _totalImagesCount > 0;
+    final showInlinePreviews = hasImages;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1920,11 +2055,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           onTap: _showImagePickerDialog,
           child: Container(
             width: double.infinity,
-            height: (kIsWeb || showMobileInlinePreviews) ? null : 169,
-            constraints: (kIsWeb || showMobileInlinePreviews)
+            height: (kIsWeb || showInlinePreviews) ? null : 169,
+            constraints: (kIsWeb || showInlinePreviews)
                 ? const BoxConstraints(minHeight: 169)
                 : null,
-            padding: (kIsWeb || showMobileInlinePreviews)
+            padding: (kIsWeb || showInlinePreviews)
                 ? const EdgeInsets.symmetric(horizontal: 14, vertical: 14)
                 : null,
             decoration: BoxDecoration(
@@ -1943,36 +2078,55 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                       ),
                     ],
             ),
-            child: showWebInlinePreviews
+            child: showInlinePreviews
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Wrap(
-                        spacing: 14,
-                        runSpacing: 14,
+                        spacing: kIsWeb ? 14 : 12,
+                        runSpacing: kIsWeb ? 14 : 12,
                         alignment: WrapAlignment.center,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          for (int index = 0;
+                              index < _existingImages.length;
+                              index++)
+                            RemovableImageThumb(
+                              networkUrl: mediaUrl(_existingImages[index]),
+                              size: 84,
+                              borderColor: kIsWeb
+                                  ? const Color(0xFFB9D5BF)
+                                  : const Color(0xFFD0D5EE),
+                              removeButtonKey: ValueKey(
+                                'task-existing-image-remove-cross-$index',
+                              ),
+                              onTap: () => _openExistingImagePreview(index),
+                              onRemove: () => _removeExistingImage(index),
+                            ),
                           for (int index = 0;
                               index < _selectedImages.length;
                               index++)
                             RemovableImageThumb(
                               file: _selectedImages[index],
                               size: 84,
-                              borderColor: const Color(0xFFB9D5BF),
+                              borderColor: kIsWeb
+                                  ? const Color(0xFFB9D5BF)
+                                  : const Color(0xFFD0D5EE),
                               removeButtonKey: ValueKey(
                                 'task-image-remove-cross-$index',
                               ),
                               onTap: () => _openTaskImagePreview(index),
                               onRemove: () => _removeImage(index),
                             ),
-                          if (_selectedImages.length < 3)
+                          if (_totalImagesCount < maxTaskImages)
                             Container(
-                              width: 96,
-                              height: 96,
+                              width: kIsWeb ? 96 : 92,
+                              height: kIsWeb ? 96 : 92,
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.7),
+                                color: Colors.white.withValues(
+                                  alpha: kIsWeb ? 0.7 : 0.78,
+                                ),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color: const Color(0xFF9AC2A3),
@@ -1989,13 +2143,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                     size: 24,
                                   ),
                                   const SizedBox(height: 6),
-                                  const Text(
+                                  Text(
                                     'Add image',
                                     style: TextStyle(
                                       fontFamily: 'Montserrat',
-                                      fontSize: 11.5,
+                                      fontSize: kIsWeb ? 11.5 : 11,
                                       fontWeight: FontWeight.w600,
-                                      color: Color(0xFF106220),
+                                      color: const Color(0xFF106220),
                                     ),
                                   ),
                                 ],
@@ -2005,89 +2159,18 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        '${_selectedImages.length}/3 images • Jpg,Png upto 5MB',
+                        '$_totalImagesCount/$maxTaskImages images • Jpg,Png upto 5MB',
                         style: TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 12,
-                          fontWeight: FontWeight.w400,
+                          fontWeight:
+                              kIsWeb ? FontWeight.w400 : FontWeight.w500,
                           color: Colors.black.withValues(alpha: 0.55),
                         ),
                       ),
                     ],
                   )
-                : showMobileInlinePreviews
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            alignment: WrapAlignment.center,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              for (int index = 0;
-                                  index < _selectedImages.length;
-                                  index++)
-                                RemovableImageThumb(
-                                  file: _selectedImages[index],
-                                  size: 84,
-                                  borderColor: const Color(0xFFD0D5EE),
-                                  removeButtonKey: ValueKey(
-                                    'task-image-remove-cross-$index',
-                                  ),
-                                  onTap: () => _openTaskImagePreview(index),
-                                  onRemove: () => _removeImage(index),
-                                ),
-                              if (_selectedImages.length < 3)
-                                Container(
-                                  width: 92,
-                                  height: 92,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.78),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: const Color(0xFF9AC2A3),
-                                      width: 1.2,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.add_photo_alternate_outlined,
-                                        color: const Color(0xFF106220)
-                                            .withValues(alpha: 0.85),
-                                        size: 24,
-                                      ),
-                                      const SizedBox(height: 6),
-                                      const Text(
-                                        'Add image',
-                                        style: TextStyle(
-                                          fontFamily: 'Montserrat',
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF106220),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            '${_selectedImages.length}/3 images • Jpg,Png upto 5MB',
-                            style: TextStyle(
-                              fontFamily: 'Montserrat',
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.black.withValues(alpha: 0.55),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Column(
+                : Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Container(

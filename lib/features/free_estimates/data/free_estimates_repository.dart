@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/environment_config.dart';
+import '../../../core/data/evergreen_repository.dart';
 
 /// Guest (unauthenticated) Free Estimate endpoints.
 ///
@@ -86,6 +87,9 @@ class FreeEstimatesRepository {
     List<PlatformFile> photos = const [],
   }) async {
     final limited = photos.take(5).toList();
+    for (final photo in limited) {
+      await validateUploadPlatformFileSize(photo);
+    }
     final trimmedCustomEquipment = customEquipment?.trim() ?? '';
     final trimmedService = service.trim();
     final isCustomEquipment =

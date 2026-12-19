@@ -26,6 +26,8 @@ class UsersRepository {
     required String email,
     required String password,
     required UserRole role,
+    String branchName = '',
+    String address = '',
     String location = '',
     List<int> companyIds = const [],
     bool sendCredentials = true,
@@ -40,6 +42,8 @@ class UsersRepository {
         'email': email,
         'password': password,
         'location': location,
+        if (branchName.trim().isNotEmpty) 'branch_name': branchName.trim(),
+        if (address.trim().isNotEmpty) 'address': address.trim(),
         'access_level': role.accessLevel,
         if (designation != null && designation.trim().isNotEmpty)
           'designation': designation.trim()
@@ -74,6 +78,7 @@ class UsersRepository {
     String? bio,
     DateTime? dateOfBirth,
     String? avatarUrl,
+    String? designation,
     String? password,
   }) async {
     final result = await _api.put<dynamic>(
@@ -83,7 +88,10 @@ class UsersRepository {
         if (phone != null) 'phone': phone,
         if (email != null) 'email': email,
         if (role != null) 'access_level': role.accessLevel,
-        if (role?.designation != null) 'designation': role!.designation,
+        if (designation != null && designation.trim().isNotEmpty)
+          'designation': designation.trim()
+        else if (role?.designation != null)
+          'designation': role!.designation,
         if (companyIds != null) 'company_link': companyIds,
         if (location != null) 'location': location,
         if (bio != null) 'bio': bio,

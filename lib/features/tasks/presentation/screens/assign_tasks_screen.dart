@@ -317,6 +317,7 @@ class _AssignTasksScreenState extends ConsumerState<AssignTasksScreen> {
             ),
             const SizedBox(height: 14),
             TechnicianChoices(
+              task: t,
               builder: (techs, stats) => Column(
                 children: [
             for (final tech in techs)

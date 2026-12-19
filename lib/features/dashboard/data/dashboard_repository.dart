@@ -4,6 +4,7 @@ import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../branches/data/branch_provider.dart';
 import '../../notifications/data/notifications_provider.dart';
 import '../../tasks/data/task_provider.dart';
 import '../../tasks/domain/models/task_item.dart' as ti;
@@ -225,15 +226,37 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
 /// role.
 final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) async {
   cacheFor(ref, listCacheDuration);
-  final serviceTasks = await ref.watch(tasksProvider.future);
   final role = ref.watch(currentUserRoleProvider);
   final user = ref.watch(currentUserProvider);
-  final scoped = scopeTasksForRoleBoard(
-    serviceTasks.map(ti.TaskItem.fromService),
-    role: role,
-    userId: user?.backendId ?? 0,
-  );
-  return TaskCounts(countByServiceStatus(scoped));
+  try {
+    final serviceTasks = await ref.watch(tasksProvider.future);
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final scoped = scopeTasksForUserBoard(
+      serviceTasks.map(ti.TaskItem.fromService),
+      user: user,
+      role: role,
+      knownBranches: knownBranches,
+    );
+    return TaskCounts(countByServiceStatus(scoped));
+  } catch (_) {
+    // Fall back to the lightweight aggregate endpoint if the full task list
+    // temporarily fails (e.g. 500/502/503 on a heavy payload), except for
+    // seniorTechnician where getAllTasksCount is global rather than role-scoped.
+    if (role != UserRole.seniorTechnician) {
+      try {
+        return await ref.read(dashboardRepositoryProvider).getTaskCounts();
+      } catch (_) {
+        rethrow;
+      }
+    }
+    rethrow;
+  }
 });
 
 /// Admin-only: watch it only for Super Admin / Manager.

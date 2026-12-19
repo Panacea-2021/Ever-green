@@ -249,16 +249,18 @@ class _EquipmentDetailsScreenState
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(equipmentInfoProvider(widget.equipmentId));
+    final currentUser = ref.watch(currentUserProvider);
     final role = ref.watch(currentUserRoleProvider);
     final canManage = Permissions.canAccessRoute(role, Routes.addEquipment);
     final canAddTask = Permissions.canAccessRoute(role, Routes.addTask);
     final info = async.valueOrNull ??
         (async.hasError ? null : _cachedEquipmentFallback());
-    final companyOpenForTask = kIsWeb ||
-        info?.equipment == null ||
-        _companyOpenForNewTask(info!.equipment);
+    final isForeign = async.error is ForeignEquipmentException ||
+        (currentUser != null &&
+            info != null &&
+            !userCanViewEquipment(currentUser, info.equipment));
 
-    if (async.error is ForeignEquipmentException) {
+    if (isForeign) {
       return Scaffold(
         backgroundColor: Colors.white,
         body: SafeArea(
@@ -287,6 +289,10 @@ class _EquipmentDetailsScreenState
         ),
       );
     }
+
+    final companyOpenForTask = kIsWeb ||
+        info?.equipment == null ||
+        _companyOpenForNewTask(info!.equipment);
 
     return Scaffold(
       backgroundColor: Colors.white,

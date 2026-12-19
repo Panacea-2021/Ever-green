@@ -1,9 +1,11 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
+import '../../upload/data/xlsx_template.dart';
 import '../../users/data/users_repository.dart';
 import '../domain/models/amc_contract.dart';
 
@@ -235,9 +237,21 @@ class AmcRepository {
     List<int>? bytes,
     required String fileName,
   }) async {
-    final file = path != null
-        ? await MultipartFile.fromFile(path, filename: fileName)
-        : MultipartFile.fromBytes(bytes ?? const [], filename: fileName);
+    List<int>? rawBytes = bytes;
+    if (rawBytes == null && path != null) {
+      try {
+        rawBytes = await XFile(path).readAsBytes();
+      } catch (_) {}
+    }
+    final MultipartFile file;
+    if (rawBytes != null) {
+      final normalized = normalizeCompanyUploadWorkbook(
+        Uint8List.fromList(rawBytes),
+      );
+      file = MultipartFile.fromBytes(normalized, filename: fileName);
+    } else {
+      file = await MultipartFile.fromFile(path!, filename: fileName);
+    }
     final body = unwrap(
       await _repo.api.post<dynamic>(
         'user/uploadCompanyData',

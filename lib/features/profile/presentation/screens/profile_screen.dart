@@ -11,6 +11,7 @@ import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../../core/router/routes.dart';
+import '../../../../core/utils/camera_capture.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../tasks/domain/models/task_item.dart' show TaskStatus;
 import '../../../tasks/presentation/screens/task_board_screen.dart'
@@ -28,7 +29,10 @@ import '../../../users/data/users_repository.dart';
 import '../../data/my_companies_provider.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, this.imagePickerOverride});
+
+  /// Optional test hook overriding camera/gallery selection.
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
 
   @override
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
@@ -152,13 +156,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _pickAndPreviewPhoto(ImageSource source, User user) async {
     try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1024,
-        imageQuality: 80,
-      );
+      final picker = widget.imagePickerOverride;
+      final picked = picker != null
+          ? await picker(source)
+          : (kIsWeb && source == ImageSource.camera)
+              ? await captureWebPhoto(context)
+              : await ImagePicker().pickImage(
+                  source: source,
+                  maxWidth: 1024,
+                  imageQuality: 80,
+                );
       if (picked == null || !mounted) return;
-      final Uint8List? previewBytes = _managerMobilePhoto(user)
+      await validateUploadImageSize(picked);
+      final Uint8List? previewBytes = (kIsWeb || _managerMobilePhoto(user))
           ? await picked.readAsBytes()
           : null;
       if (!mounted) return;
@@ -210,6 +220,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       if (confirmed == true && mounted) {
         await _uploadSelectedPhoto(picked, user);
       }
+    } on RepositoryException catch (e) {
+      _snack(e.message, error: true);
     } catch (e) {
       _snack('Could not select photo: $e', error: true);
     }

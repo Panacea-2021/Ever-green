@@ -20,11 +20,18 @@ import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
 
 class UsersListScreen extends ConsumerStatefulWidget {
-  const UsersListScreen({super.key, this.initialTab = 0});
+  const UsersListScreen({
+    super.key,
+    this.initialTab = 0,
+    @visibleForTesting this.isWebOverride,
+  });
 
   /// Tab opened first: 0 All Users, 1 Company Managers, 2 POCs,
   /// 3 Service Engineers, 4 Managers.
   final int initialTab;
+
+  /// Test-only override to exercise the Web layout on VM.
+  final bool? isWebOverride;
 
   @override
   ConsumerState<UsersListScreen> createState() => _UsersListScreenState();
@@ -32,6 +39,7 @@ class UsersListScreen extends ConsumerStatefulWidget {
 
 class _UsersListScreenState extends ConsumerState<UsersListScreen>
     with WebHeaderActionsMixin {
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   late int _selectedTab = widget.initialTab.clamp(0, _tabs.length - 1);
@@ -115,7 +123,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     final usersAsync = ref.watch(usersListProvider);
     final users = _filterUsers(usersAsync.valueOrNull ?? const []);
 
-    if (kIsWeb) return _webBuild(usersAsync, users);
+    if (_isWeb) return _webBuild(usersAsync, users);
     users.sort((a, b) {
       final at = a.createdAt;
       final bt = b.createdAt;
@@ -242,9 +250,14 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
   }
 
   int _webTabCount(List<User> all, int tab) {
+    final currentUserRole = ref.read(currentUserRoleProvider);
     final q = _searchQuery.toLowerCase();
     return all.map(AppUser.fromUser).where((u) {
-      if (!_webInTab(u.role, tab)) return false;
+      if (currentUserRole == UserRole.clientAdmin) {
+        if (!_inTab(u.role)) return false;
+      } else if (!_webInTab(u.role, tab)) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return u.name.toLowerCase().contains(q) ||
           u.email.toLowerCase().contains(q) ||
@@ -256,7 +269,9 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
   Widget _webBuild(AsyncValue<List<User>> usersAsync, List<AppUser> users) {
     // Only while Users List is the visible route. If Add User was pushed on
     // top, this screen stays mounted and must not re-show "+ Add".
-    final path = GoRouterState.of(context).uri.path;
+    final path = GoRouter.maybeOf(context) != null
+        ? GoRouterState.of(context).uri.path
+        : Routes.usersList;
     final onUsersList = path == Routes.usersList ||
         path.startsWith('${Routes.usersList}/');
     if (onUsersList) {
@@ -432,8 +447,16 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                   for (var i = 0; i < _tabs.length; i++)
                     WebFilterOption(
                       label: _localizedTabLabel(context, _tabs[i]),
-                      icon: _webTabMeta[i].$1,
-                      color: _webTabMeta[i].$2,
+                      icon: (ref.read(currentUserRoleProvider) ==
+                                  UserRole.clientAdmin
+                              ? _webTabMeta[4]
+                              : _webTabMeta[i])
+                          .$1,
+                      color: (ref.read(currentUserRoleProvider) ==
+                                  UserRole.clientAdmin
+                              ? _webTabMeta[4]
+                              : _webTabMeta[i])
+                          .$2,
                       selected: _selectedTab == i,
                       count: all == null ? null : _webTabCount(all, i),
                       onTap: () => setState(() => _selectedTab = i),
@@ -1486,6 +1509,9 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
 
   bool _canEditUser(UserRole viewer, AppUser target) {
     if (viewer == UserRole.superAdmin) return true;
+    if (viewer == UserRole.clientAdmin) {
+      return target.role == UserRole.client;
+    }
     if (viewer != UserRole.manager) return false;
     return target.role.isTechnicianLevel ||
         target.role == UserRole.clientAdmin ||
@@ -1548,7 +1574,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     final viewerIsSuperAdmin = actorRole == UserRole.superAdmin;
     final roleChoices = creatableUserRolesFor(
       actorRole,
-      allowSuperAdmin: kIsWeb && viewerIsSuperAdmin,
+      allowSuperAdmin: _isWeb && viewerIsSuperAdmin,
     );
     final selectedCompanies = user.companies.map((c) => c.id).toSet();
     List<backend.Company> companies;
@@ -1559,8 +1585,25 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
       return;
     }
     if (!mounted) return;
+    final signedInUser = ref.read(currentUserProvider);
+    final ownCompanyIds = {
+      for (final c in signedInUser?.companies ?? const <UserCompany>[]) c.id,
+    };
+    var dialogCompanies =
+        actorRole == UserRole.clientAdmin && ownCompanyIds.isNotEmpty
+            ? companies.where((c) => ownCompanyIds.contains(c.id)).toList()
+            : companies;
+    if (actorRole == UserRole.clientAdmin &&
+        dialogCompanies.isEmpty &&
+        user.companies.isNotEmpty) {
+      dialogCompanies = [
+        for (final c in user.companies)
+          if (ownCompanyIds.isEmpty || ownCompanyIds.contains(c.id))
+            backend.Company(id: c.id, name: c.name, branchName: c.branchName),
+      ];
+    }
     final usersAsync = ref.read(usersListProvider);
-    final enforceSingleManager = kIsWeb &&
+    final enforceSingleManager = _isWeb &&
         (actorRole == UserRole.superAdmin || actorRole == UserRole.manager);
     final existingManagersByCompany = enforceSingleManager
         ? existingCompanyManagersByCompany(
@@ -1570,6 +1613,12 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
             excludeUserId: user.id,
           )
         : const <int, String>{};
+    final existingPhones = existingMobileNumbers(
+      users: usersAsync.valueOrNull ?? const <User>[],
+      companies: companies,
+      excludeUserId: user.id,
+      excludePhone: user.mobile,
+    );
     final edit = await showDialog<EditUserDialogResult>(
       context: context,
       builder: (dialogContext) => EditUserDialog(
@@ -1577,12 +1626,14 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         initialPhone: user.mobile,
         initialEmail: user.email,
         initialRole: user.role,
+        initialAccessType: user.designation,
         roleChoices: roleChoices,
-        companies: companies,
+        companies: dialogCompanies,
         initialCompanyIds: selectedCompanies,
         initialAvatarUrl: user.avatarUrl,
         showPassword: viewerIsSuperAdmin,
         existingManagersByCompany: existingManagersByCompany,
+        existingPhones: existingPhones,
       ),
     );
     if (edit == null || !mounted) return;
@@ -1611,6 +1662,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
           email: edit.email,
           role: edit.role,
           companyIds: edit.companyIds,
+          designation: edit.designation,
           password: edit.password,
           avatarUrl: avatarUrl,
         );
@@ -1619,7 +1671,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     result.fold(
       (failure) => _snack(failure.displayMessage, error: true),
       (message) async {
-        if (kIsWeb) {
+        if (_isWeb) {
           showWebSuccessToast(
             context,
             message.isNotEmpty ? message : 'User updated successfully!',
@@ -1635,7 +1687,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                   phone: edit.phone,
                   email: edit.email,
                   role: edit.role,
-                  designation: edit.role.designation,
+                  designation: edit.designation ?? edit.role.designation,
                   profilePictureUrl: avatarUrl ?? signedIn.profilePictureUrl,
                   companies: [
                     for (final company in companies)

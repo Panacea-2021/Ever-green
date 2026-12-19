@@ -12,6 +12,7 @@ import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../data/user_provider.dart';
 
 /// Everything the caller needs to persist an edit made in [EditUserDialog].
 class EditUserDialogResult {
@@ -21,6 +22,7 @@ class EditUserDialogResult {
     required this.email,
     required this.role,
     required this.companyIds,
+    this.designation,
     this.password,
     this.pickedAvatar,
     this.clearAvatar = false,
@@ -31,6 +33,9 @@ class EditUserDialogResult {
   final String email;
   final UserRole role;
   final List<int> companyIds;
+
+  /// Editable access-type / designation text when single-role mode is active.
+  final String? designation;
 
   /// Null when the viewer cannot set passwords or left the field blank.
   final String? password;
@@ -55,9 +60,11 @@ class EditUserDialog extends StatefulWidget {
     required this.roleChoices,
     required this.companies,
     required this.initialCompanyIds,
+    this.initialAccessType,
     this.initialAvatarUrl,
     this.showPassword = false,
     this.existingManagersByCompany = const {},
+    this.existingPhones = const {},
   });
 
   final String userName;
@@ -68,6 +75,10 @@ class EditUserDialog extends StatefulWidget {
   final List<backend.Company> companies;
   final Set<int> initialCompanyIds;
 
+  /// Custom initial text for the typable Access Type field (falls back to
+  /// `initialRole.label` when null or blank).
+  final String? initialAccessType;
+
   /// Existing profile picture URL, if any.
   final String? initialAvatarUrl;
 
@@ -77,6 +88,9 @@ class EditUserDialog extends StatefulWidget {
   /// Web-only (Super Admin / EG Manager): maps `companyId -> managerName` for
   /// companies that already have another Company Manager assigned.
   final Map<int, String> existingManagersByCompany;
+
+  /// Normalized 10-digit mobile numbers already used by other users/companies.
+  final Set<String> existingPhones;
 
   @override
   State<EditUserDialog> createState() => _EditUserDialogState();
@@ -91,6 +105,11 @@ class _EditUserDialogState extends State<EditUserDialog> {
       TextEditingController(text: widget.initialEmail);
   final TextEditingController _password = TextEditingController();
   late UserRole _role = widget.initialRole;
+  late final TextEditingController _accessType = TextEditingController(
+    text: (widget.initialAccessType?.trim().isNotEmpty ?? false)
+        ? widget.initialAccessType!.trim()
+        : widget.initialRole.label,
+  );
   late final TextEditingController _companySearch =
       TextEditingController();
   late final Set<int> _selectedCompanies = {...widget.initialCompanyIds};
@@ -100,6 +119,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
   String? _phoneError;
   String? _emailError;
   String? _passwordError;
+  String? _accessTypeError;
   String? _companyError;
   XFile? _pickedAvatar;
   bool _clearAvatar = false;
@@ -108,6 +128,61 @@ class _EditUserDialogState extends State<EditUserDialog> {
   /// Super Admin, EG Manager and every service engineer are not assigned to a
   /// company from this form. Company Manager and POC still are.
   bool get _hidesCompanyAssignment => !_role.isClientSide;
+
+  /// Locks Access type only when editing a Super Admin account.
+  bool get _locksRoleSelection => widget.initialRole == UserRole.superAdmin;
+
+  /// Company/client logins (single assignable role) show an unlocked typable
+  /// Access Type text field instead of a dropdown or locked field.
+  bool get _usesTypableAccessType =>
+      !_locksRoleSelection &&
+      widget.roleChoices.length <= 1 &&
+      (widget.roleChoices.isEmpty ||
+          widget.roleChoices.contains(widget.initialRole));
+
+  Widget _lockedReadOnlyField({
+    required String label,
+    required String value,
+    Key? fieldKey,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            _fieldLabel(label),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.lock_outline,
+              size: 13,
+              color: Colors.grey.shade500,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          key: fieldKey,
+          initialValue: value,
+          enabled: false,
+          readOnly: true,
+          style: const TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 14,
+            color: Color(0xFF808080),
+          ),
+          decoration: _inputDecoration().copyWith(
+            filled: true,
+            fillColor: const Color(0xFFF3F4F6),
+            disabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppColors.divider),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   String _lockedCompanyLabel() {
     if (widget.initialRole.isClientSide || _selectedCompanies.isEmpty) {
@@ -126,6 +201,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
     _phone.dispose();
     _email.dispose();
     _password.dispose();
+    _accessType.dispose();
     _companySearch.dispose();
     super.dispose();
   }
@@ -154,12 +230,19 @@ class _EditUserDialogState extends State<EditUserDialog> {
         }
       }
     }
-    String? phoneError;
-    if (phone.isEmpty) {
-      phoneError = 'Mobile number is required';
-    } else if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
-      phoneError = 'Mobile number must be 10 digits';
+    final normPhone = normalizeMobileDigits(phone);
+    final initialNorm = normalizeMobileDigits(widget.initialPhone);
+    String? phoneError = Validators.mobileInput(phone, requireComplete: true);
+    if (phoneError == null &&
+        normPhone != initialNorm &&
+        widget.existingPhones.contains(normPhone)) {
+      phoneError =
+          'Mobile number ($normPhone) already exists. Please use a different mobile number.';
     }
+    final typedAccess = _accessType.text.trim();
+    final accessTypeError = _usesTypableAccessType && typedAccess.isEmpty
+        ? 'Please enter access type'
+        : null;
     setState(() {
       _nameError = Validators.personName(name);
       _phoneError = phoneError;
@@ -168,12 +251,14 @@ class _EditUserDialogState extends State<EditUserDialog> {
           password.isNotEmpty && (password.length < 6 || password.length > 20)
               ? 'Password must be 6 to 20 characters'
               : null;
+      _accessTypeError = accessTypeError;
       _companyError = companyError;
     });
     if (_nameError != null ||
         _phoneError != null ||
         _emailError != null ||
         _passwordError != null ||
+        _accessTypeError != null ||
         _companyError != null) {
       return;
     }
@@ -188,6 +273,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
         companyIds: !_role.isClientSide && widget.initialRole.isClientSide
             ? const <int>[]
             : _selectedCompanies.toList(),
+        designation: _usesTypableAccessType ? typedAccess : _role.designation,
         password: password.isEmpty ? null : password,
         pickedAvatar: _pickedAvatar,
         clearAvatar: _clearAvatar,
@@ -463,6 +549,21 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 keyboardType: TextInputType.phone,
                 hintText: 'Enter 10-digit mobile number',
                 errorText: _phoneError,
+                onChanged: (value) {
+                  final norm = normalizeMobileDigits(value);
+                  final initialNorm = normalizeMobileDigits(widget.initialPhone);
+                  String? nextErr = Validators.mobileInput(norm);
+                  if (nextErr == null &&
+                      norm.length == 10 &&
+                      norm != initialNorm &&
+                      widget.existingPhones.contains(norm)) {
+                    nextErr =
+                        'Mobile number ($norm) already exists. Please use a different mobile number.';
+                  }
+                  if (nextErr != _phoneError) {
+                    setState(() => _phoneError = nextErr);
+                  }
+                },
                 inputFormatters: [
                   FilteringTextInputFormatter.digitsOnly,
                   LengthLimitingTextInputFormatter(10),
@@ -523,36 +624,24 @@ class _EditUserDialogState extends State<EditUserDialog> {
               const SizedBox(height: 24),
               _sectionLabel('Access & assignment'),
               const SizedBox(height: 12),
-              if (widget.initialRole == UserRole.superAdmin) ...[
-                Row(
-                  children: [
-                    _fieldLabel('Access type'),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.lock_outline,
-                      size: 13,
-                      color: Colors.grey.shade500,
-                    ),
-                  ],
+              if (_locksRoleSelection) ...[
+                _lockedReadOnlyField(
+                  fieldKey: const ValueKey('locked-access-type'),
+                  label: 'Access type',
+                  value: _role.label,
                 ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  initialValue: UserRole.superAdmin.label,
-                  enabled: false,
-                  readOnly: true,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 14,
-                    color: Color(0xFF808080),
-                  ),
-                  decoration: _inputDecoration().copyWith(
-                    filled: true,
-                    fillColor: const Color(0xFFF3F4F6),
-                    disabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.divider),
-                    ),
-                  ),
+              ] else if (_usesTypableAccessType) ...[
+                _field(
+                  fieldKey: const ValueKey('editable-access-type'),
+                  label: 'Access type',
+                  controller: _accessType,
+                  hintText: 'Enter access type',
+                  errorText: _accessTypeError,
+                  onChanged: (value) {
+                    if (_accessTypeError != null && value.trim().isNotEmpty) {
+                      setState(() => _accessTypeError = null);
+                    }
+                  },
                 ),
               ] else ...[
                 _fieldLabel('Access type'),
@@ -585,36 +674,10 @@ class _EditUserDialogState extends State<EditUserDialog> {
               ],
               const SizedBox(height: 16),
               if (_hidesCompanyAssignment) ...[
-                Row(
-                  children: [
-                    _fieldLabel('Company'),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.lock_outline,
-                      size: 13,
-                      color: Colors.grey.shade500,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: ValueKey('locked-company-${_role.name}'),
-                  initialValue: _lockedCompanyLabel(),
-                  enabled: false,
-                  readOnly: true,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 14,
-                    color: Color(0xFF808080),
-                  ),
-                  decoration: _inputDecoration().copyWith(
-                    filled: true,
-                    fillColor: const Color(0xFFF3F4F6),
-                    disabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.divider),
-                    ),
-                  ),
+                _lockedReadOnlyField(
+                  fieldKey: ValueKey('locked-company-${_role.name}'),
+                  label: 'Company',
+                  value: _lockedCompanyLabel(),
                 ),
               ] else ...[
                 _fieldLabel('Assign to company / AMC'),
@@ -881,6 +944,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
     bool obscureText = false,
     Widget? suffix,
     List<TextInputFormatter>? inputFormatters,
+    ValueChanged<String>? onChanged,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -894,6 +958,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
           textCapitalization: textCapitalization,
           obscureText: obscureText,
           inputFormatters: inputFormatters,
+          onChanged: onChanged,
           style: const TextStyle(fontSize: 14),
           decoration: _inputDecoration(
             hintText: hintText,

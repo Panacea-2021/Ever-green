@@ -1,11 +1,45 @@
+import 'package:dio/dio.dart';
+import 'package:evergreen/core/config/environment_config.dart';
+import 'package:evergreen/core/data/evergreen_repository.dart';
+import 'package:evergreen/core/errors/failures.dart';
 import 'package:evergreen/core/models/backend_models.dart' as backend;
+import 'package:evergreen/core/network/api_client.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/tasks/data/task_provider.dart';
 import 'package:evergreen/features/tasks/domain/models/task_event.dart';
 import 'package:evergreen/features/tasks/domain/models/task_item.dart';
+import 'package:evergreen/features/tasks/presentation/screens/task_details_screen.dart';
 import 'package:evergreen/features/tasks/presentation/widgets/task_timeline.dart';
 import 'package:evergreen/features/tasks/presentation/widgets/task_workflow.dart';
+import 'package:evergreen/features/users/data/user_provider.dart';
+import 'package:evergreen/l10n/app_localizations.dart';
+import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fpdart/fpdart.dart';
+
+class _TimelineStubApiClient implements ApiClient {
+  _TimelineStubApiClient(this.handler);
+
+  final Future<Either<Failure, Response<dynamic>>> Function(String path, dynamic data)
+      handler;
+
+  @override
+  Future<Either<Failure, T>> post<T>(
+    String path, {
+    dynamic data,
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+    T Function(dynamic data)? parser,
+  }) async {
+    final res = await handler(path, data);
+    return res.map((r) => (parser != null ? parser(r.data) : r.data) as T);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 final _t0 = DateTime(2026, 10, 1, 9);
 
@@ -272,6 +306,145 @@ void main() {
     expect(find.textContaining('On hold for'), findsNothing);
     expect(find.textContaining('Next step after'), findsNothing);
     expect(find.byKey(const Key('timelineSummary-Working')), findsOneWidget);
+  });
+
+  test(
+      'taskTimelineProvider disposes cache on close so re-opening fetches latest timeline without actions',
+      () async {
+    EnvironmentConfig.initialize(Environment.dev);
+    var calls = 0;
+    final api = _TimelineStubApiClient((path, _) async {
+      calls++;
+      return Right(
+        Response(
+          requestOptions: RequestOptions(path: path),
+          statusCode: 200,
+          data: {
+            'data': [
+              {
+                'id': 1,
+                'event': 'raised',
+                'actor_name': 'Ajay',
+                'created_at': '2026-10-01T09:00:00Z',
+              },
+              if (calls >= 2)
+                {
+                  'id': 2,
+                  'event': 'started',
+                  'actor_name': 'Ravi',
+                  'created_at': '2026-10-01T09:30:00Z',
+                },
+            ],
+          },
+        ),
+      );
+    });
+    final repo = EvergreenRepository(api);
+
+    final c1 = ProviderContainer(
+      overrides: [evergreenRepositoryProvider.overrideWithValue(repo)],
+    );
+    final first = await c1.read(taskTimelineProvider(77).future);
+    expect(first.length, 1);
+    c1.dispose();
+
+    // New mount/visit fetches updated timeline from API without requiring an action.
+    final c2 = ProviderContainer(
+      overrides: [evergreenRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(c2.dispose);
+    final second = await c2.read(taskTimelineProvider(77).future);
+    expect(second.length, 2);
+    expect(second.last.type, TaskEventType.started);
+  });
+
+  testWidgets(
+      'TaskDetailsScreen and TaskTimelineCard refresh button load newly updated timeline events without performing an action',
+      (tester) async {
+    EnvironmentConfig.initialize(Environment.dev);
+    tester.view.physicalSize = const Size(520, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    var fetchCount = 0;
+    final api = _TimelineStubApiClient((path, _) async {
+      if (path == 'user/getTaskTimeline') {
+        fetchCount++;
+        return Right(
+          Response(
+            requestOptions: RequestOptions(path: path),
+            statusCode: 200,
+            data: {
+              'data': [
+                {
+                  'id': 1,
+                  'event': 'raised',
+                  'actor_name': 'Priya',
+                  'created_at': '2026-10-01T09:00:00Z',
+                },
+                if (fetchCount >= 2)
+                  {
+                    'id': 2,
+                    'event': 'accepted',
+                    'actor_name': 'Ravi Tech',
+                    'created_at': '2026-10-01T09:15:00Z',
+                  },
+              ],
+            },
+          ),
+        );
+      }
+      return Right(
+        Response(
+          requestOptions: RequestOptions(path: path),
+          statusCode: 200,
+          data: {'data': const []},
+        ),
+      );
+    });
+
+    final task = backend.ServiceTask(
+      id: 707,
+      ticketNo: 'EG-707',
+      name: 'Walk-in Chiller',
+      status: backend.TaskStatus.open,
+      priority: backend.TaskPriorityLevel.medium,
+      createdAt: _t0,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          evergreenRepositoryProvider.overrideWithValue(EvergreenRepository(api)),
+          currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              name: 'Admin',
+              email: 'admin@test.com',
+              role: UserRole.superAdmin,
+            ),
+          ),
+          tasksProvider.overrideWith((ref) async => [task]),
+          usersListProvider.overrideWith((ref) async => const []),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: TaskDetailsScreen(taskId: '707'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tapping Refresh inside TaskTimelineCard or mobile hero header loads the
+    // new timeline event without performing any task action.
+    fetchCount = 1; // Ensure next refresh hits updated payload if initial mount already fetched >=2
+    await tester.ensureVisible(find.byKey(const Key('timelineRefreshButton')));
+    await tester.tap(find.byKey(const Key('timelineRefreshButton')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Ravi Tech'), findsWidgets);
   });
 
   test('hides Assigned when technician accepted directly (no manual/auto assign)',

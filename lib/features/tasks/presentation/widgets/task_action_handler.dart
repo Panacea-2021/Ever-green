@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:printing/printing.dart';
 
+import '../../../../core/data/evergreen_repository.dart'
+    show RepositoryException, validateUploadImageSize;
 import '../../../../core/models/backend_models.dart' show HoldType;
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
@@ -315,6 +317,7 @@ class TaskActionHandler {
   /// Service Engineer picker; busy engineers need a confirmation.
   Future<void> assign(TaskItem t, {bool reassign = false}) async {
     Widget technicianChoices(BuildContext ctx) => TechnicianChoices(
+          task: t,
           builder: (techs, stats) => Column(
             children: [
               for (final tech in techs)
@@ -489,12 +492,20 @@ class TaskActionHandler {
       );
       if (source == null || !context.mounted) return null;
       final picker = imagePickerOverride;
-      if (picker != null) {
-        return await picker(source);
+      final picked = picker != null
+          ? await picker(source)
+          : await pickImageFrom(source, context: context);
+      if (picked != null) {
+        await validateUploadImageSize(picked);
       }
-      return await pickImageFrom(source, context: context);
+      return picked;
+    } on RepositoryException catch (e) {
+      if (context.mounted) _snack(e.message, isError: true);
+      return null;
     } catch (e) {
-      if (context.mounted) _snack('Could not capture or pick image: $e');
+      if (context.mounted) {
+        _snack('Could not capture or pick image: $e', isError: true);
+      }
       return null;
     }
   }
@@ -876,55 +887,78 @@ class TaskActionHandler {
   Future<void> _resolutionSheet(TaskItem t) async {
     final notesController =
         TextEditingController(text: t.resolutionNotes ?? '');
+    String? notesError;
     final notes = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.white,
       shape: _sheetShape,
-      builder: (_) => Consumer(
-        builder: (ctx, sheetRef, _) {
-          final pending =
-              sheetRef.watch(pendingScreenshotsProvider)[t.id] ?? const [];
-          return Padding(
-            padding: EdgeInsets.fromLTRB(20, 20, 20, _inset(ctx) + 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Complete work',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Describe the work done. The POC will see this.',
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 12.5,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: notesController,
-                  maxLines: 4,
-                  style:
-                      const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: 'Work done, parts replaced, observations…',
-                    filled: true,
-                    fillColor: Colors.grey.shade50,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade200),
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Consumer(
+          builder: (ctx, sheetRef, _) {
+            final pending =
+                sheetRef.watch(pendingScreenshotsProvider)[t.id] ?? const [];
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, _inset(ctx) + 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Complete work',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Describe the work done. The POC will see this.',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12.5,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    key: const Key('completeWorkDescriptionField'),
+                    controller: notesController,
+                    maxLines: 4,
+                    onChanged: (value) {
+                      if (notesError != null && value.trim().isNotEmpty) {
+                        setSheetState(() => notesError = null);
+                      }
+                    },
+                    style:
+                        const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                    decoration: InputDecoration(
+                      hintText: 'Work done, parts replaced, observations…',
+                      errorText: notesError,
+                      filled: true,
+                      fillColor: Colors.grey.shade50,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.grey.shade200),
+                      ),
+                      errorBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                          color: Color(0xFFD32F2F),
+                          width: 1.4,
+                        ),
+                      ),
+                      focusedErrorBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                          color: Color(0xFFD32F2F),
+                          width: 1.6,
+                        ),
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -1011,10 +1045,8 @@ class TaskActionHandler {
                     onPressed: () {
                       final notes = notesController.text.trim();
                       if (notes.isEmpty) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(
-                            content: Text('Please describe the work done'),
-                          ),
+                        setSheetState(
+                          () => notesError = 'Please enter description',
                         );
                         return;
                       }
@@ -1038,8 +1070,9 @@ class TaskActionHandler {
                 ),
               ],
             ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
     if (notes == null || !context.mounted) return;
@@ -1355,9 +1388,9 @@ class TaskActionHandler {
         TaskPriority.low => const Color(0xFF6B6B6B),
       };
 
-  void _snack(String msg) {
+  void _snack(String msg, {bool isError = false}) {
     if (context.mounted) {
-      showSuccessToast(context, msg, centered: true);
+      showSuccessToast(context, msg, isError: isError, centered: true);
     }
   }
 }

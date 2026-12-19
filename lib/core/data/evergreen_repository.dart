@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fpdart/fpdart.dart';
@@ -170,9 +172,17 @@ class EvergreenRepository {
     required String folderName,
     bool fromBytes = false,
   }) async {
-    final multipartFile = kIsWeb || fromBytes
+    await validateUploadImageSize(file);
+    final Uint8List? bytes =
+        (kIsWeb || fromBytes || file.path.isEmpty)
+            ? await file.readAsBytes()
+            : null;
+    if (bytes != null && bytes.length > maxUploadImageBytes) {
+      throw const RepositoryException(imageSizeLimitMessage);
+    }
+    final multipartFile = bytes != null
         ? MultipartFile.fromBytes(
-            await file.readAsBytes(),
+            bytes,
             filename: file.name.isEmpty ? 'upload' : file.name,
             contentType: file.mimeType == null
                 ? null
@@ -237,15 +247,62 @@ class RepositoryException implements Exception {
   String toString() => message;
 }
 
+/// Maximum size allowed for uploaded images (5 MB).
+const int maxUploadImageBytes = 5 * 1024 * 1024;
+const String imageSizeLimitMessage = 'Image size must be 5 MB or less.';
+
+/// Maximum number of attachments allowed on a task.
+const int maxTaskImages = 3;
+const String maxTaskImagesMessage = 'Maximum 3 images allowed';
+
+/// Ensures [file] does not exceed [maxUploadImageBytes].
+Future<void> validateUploadImageSize(XFile file) async {
+  var size = await file.length();
+  if (size <= 0) {
+    try {
+      size = (await file.readAsBytes()).length;
+    } catch (_) {}
+  }
+  if (size > maxUploadImageBytes) {
+    throw const RepositoryException(imageSizeLimitMessage);
+  }
+}
+
+/// Ensures a picked [PlatformFile] image does not exceed [maxUploadImageBytes].
+Future<void> validateUploadPlatformFileSize(PlatformFile file) async {
+  var size = math.max(file.bytes?.length ?? 0, file.size);
+  if (size <= 0 && file.path != null && file.path!.isNotEmpty) {
+    try {
+      final xfile = XFile(file.path!);
+      size = await xfile.length();
+      if (size <= 0) {
+        size = (await xfile.readAsBytes()).length;
+      }
+    } catch (_) {}
+  }
+  if (size > maxUploadImageBytes) {
+    throw const RepositoryException(imageSizeLimitMessage);
+  }
+}
+
 /// How long reference lists stay cached after the last screen using them
 /// closes. Saves invalidate these providers, so edits still show at once.
 const listCacheDuration = Duration(minutes: 5);
 
 /// Keeps an auto-dispose provider's value for [duration] after its last
 /// listener leaves, so moving between screens does not refetch it.
+/// Closes immediately if the provider emits an [AsyncError] so transient
+/// failures are never stuck in cache.
 void cacheFor(Ref ref, Duration duration) {
   final link = ref.keepAlive();
   Timer? timer;
+  ref.listenSelf((_, next) {
+    if (next is AsyncError) {
+      timer?.cancel();
+      timer = null;
+      link.close();
+    }
+  });
   ref.onCancel(() {
     timer?.cancel();
     // `flutter test` sets the FLUTTER_TEST env var (not a dart-define).

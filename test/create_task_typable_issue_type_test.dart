@@ -53,6 +53,7 @@ class _RecordingTaskActions extends TaskActions {
     String? issueTypeName,
     required int clientId,
     String? location,
+    String? branchName,
     TaskPriority? priority,
     DateTime? dueDate,
     List imageFiles = const [],
@@ -234,6 +235,81 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(result().issueTypeName, isNull);
-    expect(find.text('Please choose an issue type'), findsOneWidget);
+    expect(find.text('Please enter issue type'), findsOneWidget);
+  });
+
+  testWidgets('Edit Task requires non-empty typed Issue Type', (tester) async {
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final repo = _RecordingRepo(existingIssueTypes);
+    final existingTask = TaskItem.fromService(
+      backend.ServiceTask.fromJson({
+        'id': 501,
+        'status': 'open',
+        'task': {
+          'id': 71,
+          'ticket_no': 'EG-71',
+          'name': 'Walk-in Freezer noise',
+          'description': 'Fan vibrating',
+          'company_link': 10,
+          'equipment_link': 42,
+          'equipment': {
+            'id': 42,
+            'name': 'Walk-in Freezer',
+            'eg_serial_number': 'EG-42',
+            'company_link': 10,
+          },
+          'issue_type': {'id': 7, 'name': 'Wire Fail'},
+        },
+      }),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          evergreenRepositoryProvider.overrideWithValue(repo),
+          currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              name: 'Super Admin',
+              email: 'admin@evergreen.com',
+              role: UserRole.superAdmin,
+            ),
+          ),
+          companiesProvider.overrideWith((ref) async => const [company]),
+          equipmentsProvider(10).overrideWith((ref) async => const [equipment]),
+          issueTypesProvider.overrideWith((ref) async => existingIssueTypes),
+          taskItemsProvider.overrideWithValue(AsyncData([existingTask])),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AddTaskScreen(
+            companyId: '10',
+            companyName: 'Acme Cold Storage',
+            isEdit: true,
+            editTask: {'taskId': existingTask.id},
+            isWebOverride: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final issueField =
+        find.byKey(const ValueKey('create-task-issue-type-field'));
+    await tester.ensureVisible(issueField);
+    await tester.enterText(issueField, '');
+    await tester.pump();
+
+    final saveBtn = find.text('Save');
+    await tester.ensureVisible(saveBtn);
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Please enter issue type'), findsOneWidget);
   });
 }

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/errors/failures.dart';
@@ -10,6 +11,7 @@ import '../../../core/models/backend_models.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../upload/data/xlsx_template.dart';
 import '../domain/models/equipment_item.dart';
 
 /// Equipment row plus its service history (`getEquipmentInfo`).
@@ -154,9 +156,18 @@ class EquipmentApi {
       }
       rethrow;
     }
-    final data = body is Map ? body['data'] : null;
-    if (data is! Map<String, dynamic>) {
+    final rawData = body is Map ? body['data'] : null;
+    if (rawData is! Map) {
       throw const RepositoryException('Equipment not found');
+    }
+    var data = Map<String, dynamic>.from(rawData);
+    if (data['id'] == null && data['equipment'] is Map) {
+      final nested = Map<String, dynamic>.from(data['equipment'] as Map);
+      data = {
+        ...nested,
+        if (data['tasks'] != null && nested['tasks'] == null)
+          'tasks': data['tasks'],
+      };
     }
     final equipment = Equipment.fromJson(data);
     if (user != null && !userCanViewEquipment(user, equipment)) {
@@ -169,13 +180,31 @@ class EquipmentApi {
   }
 
   /// Marks the equipment as verified by the caller (after a QR scan).
-  Future<void> verify(int equipmentId) async {
-    unwrap(
-      await api.post<dynamic>(
-        'user/verifyEquipment',
-        data: {'equipment_link': equipmentId},
-      ),
-    );
+  /// Refuses verification for client-side users when [equipment] does not
+  /// belong to one of their linked companies.
+  Future<void> verify(
+    int equipmentId, {
+    User? user,
+    Equipment? equipment,
+  }) async {
+    if (user != null &&
+        user.role.isClientSide &&
+        (equipment == null || !userCanViewEquipment(user, equipment))) {
+      throw const ForeignEquipmentException();
+    }
+    try {
+      unwrap(
+        await api.post<dynamic>(
+          'user/verifyEquipment',
+          data: {'equipment_link': equipmentId},
+        ),
+      );
+    } on FailureException catch (e) {
+      if (user != null && isForeignEquipmentFailure(e.failure, user.role)) {
+        throw const ForeignEquipmentException();
+      }
+      rethrow;
+    }
   }
 
   /// Verified equipment (with `company` and `verifier`), newest first.
@@ -238,27 +267,52 @@ class EquipmentApi {
     required List<int>? fileBytes,
     required String fileName,
     required int companyId,
-  }) {
-    return _uploadExcel(
-      'user/uploadEquipmentData',
-      filePath: filePath,
-      fileBytes: fileBytes,
-      fileName: fileName,
-      fields: {'company_link': companyId},
-    );
-  }
+  }) =>
+      _uploadNormalizedExcel(
+        'user/uploadEquipmentData',
+        filePath: filePath,
+        fileBytes: fileBytes,
+        fileName: fileName,
+        fields: {'company_link': companyId},
+        normalize: normalizeEquipmentUploadWorkbook,
+      );
 
   Future<UploadResult> uploadTechnicianExcel({
     required String? filePath,
     required List<int>? fileBytes,
     required String fileName,
-  }) {
+  }) =>
+      _uploadNormalizedExcel(
+        'user/uploadTechnicianData',
+        filePath: filePath,
+        fileBytes: fileBytes,
+        fileName: fileName,
+        fields: const {},
+        normalize: normalizeTechnicianUploadWorkbook,
+      );
+
+  Future<UploadResult> _uploadNormalizedExcel(
+    String path, {
+    required String? filePath,
+    required List<int>? fileBytes,
+    required String fileName,
+    required Map<String, dynamic> fields,
+    required Uint8List Function(Uint8List) normalize,
+  }) async {
+    List<int>? rawBytes = fileBytes;
+    if (rawBytes == null && filePath != null) {
+      try {
+        rawBytes = await XFile(filePath).readAsBytes();
+      } catch (_) {}
+    }
+    final normalizedBytes =
+        rawBytes != null ? normalize(Uint8List.fromList(rawBytes)) : null;
     return _uploadExcel(
-      'user/uploadTechnicianData',
-      filePath: filePath,
-      fileBytes: fileBytes,
+      path,
+      filePath: normalizedBytes == null ? filePath : null,
+      fileBytes: normalizedBytes,
       fileName: fileName,
-      fields: const {},
+      fields: fields,
     );
   }
 
@@ -316,7 +370,13 @@ class ForeignEquipmentException implements Exception {
 /// to. Every other role sees everything.
 bool userCanViewEquipment(User user, Equipment equipment) {
   if (!user.role.isClientSide) return true;
-  final companyId = equipment.companyId ?? equipment.company?.id;
+  final rawCompanyId = equipment.companyId;
+  final nestedCompanyId = equipment.company?.id;
+  final companyId = (rawCompanyId != null && rawCompanyId > 0)
+      ? rawCompanyId
+      : (nestedCompanyId != null && nestedCompanyId > 0
+          ? nestedCompanyId
+          : null);
   return companyId != null && user.companies.any((c) => c.id == companyId);
 }
 
@@ -324,9 +384,18 @@ bool userCanViewEquipment(User user, Equipment equipment) {
 /// rejection (a 403 envelope, or a bare HTTP 403) for a client-side [role].
 bool isForeignEquipmentFailure(Failure failure, UserRole role) {
   if (!role.isClientSide) return false;
-  if (failure.message.toLowerCase().contains('does not belong')) return true;
+  final lower = failure.message.toLowerCase();
+  if (lower.contains('does not belong') ||
+      lower.contains('not belong') ||
+      lower.contains('other company')) {
+    return true;
+  }
   if (failure is ServerFailure) return failure.statusCode == 403;
-  return failure is AuthenticationFailure && failure.message == 'Access denied';
+  return failure is AuthenticationFailure &&
+      (lower == 'access denied' ||
+          lower.contains('forbidden') ||
+          lower.contains('not authorized') ||
+          lower.contains('unauthorized'));
 }
 
 /// Every equipment row the current user can see (admins: all; others: their

@@ -152,6 +152,32 @@ void main() {
       );
     });
 
+    test('Only Super Admin can manage and access Branches', () {
+      expect(Permissions.canManageBranches(UserRole.superAdmin), isTrue);
+      expect(
+        Permissions.canAccessRoute(UserRole.superAdmin, Routes.branches),
+        isTrue,
+      );
+      for (final role in [
+        UserRole.manager,
+        UserRole.seniorTechnician,
+        UserRole.technician,
+        UserRole.clientAdmin,
+        UserRole.client,
+      ]) {
+        expect(
+          Permissions.canManageBranches(role),
+          isFalse,
+          reason: '$role must not manage branches',
+        );
+        expect(
+          Permissions.canAccessRoute(role, Routes.branches),
+          isFalse,
+          reason: '$role must not access /branches',
+        );
+      }
+    });
+
     test('Super Admin + Manager manage AMCs/tasks and view analytics', () {
       for (final role in [UserRole.superAdmin, UserRole.manager]) {
         expect(Permissions.canManageAmcs(role), isTrue);

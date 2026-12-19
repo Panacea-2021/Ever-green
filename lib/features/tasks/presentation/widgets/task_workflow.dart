@@ -12,6 +12,7 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
 
@@ -322,12 +323,14 @@ List<TaskMenuItem> taskMenuFor(UserRole role) {
   ];
 }
 
-/// Task Details actions: every [taskButtonsFor] action plus Delete for the
-/// roles whose task menu allows it.
+/// Task Details actions: every [taskButtonsFor] action (except the standalone
+/// [TaskAction.addScreenshot] button, since images are attached in Work/Complete)
+/// plus Delete for the roles whose task menu allows it.
 List<TaskButton> taskDetailButtonsFor(TaskItem t, User? user) {
   final role = user?.role ?? UserRole.client;
   return [
-    ...taskButtonsFor(t, user),
+    for (final b in taskButtonsFor(t, user))
+      if (b.action != TaskAction.addScreenshot) b,
     if (taskMenuFor(role).contains(TaskMenuItem.delete) &&
         canDeleteTask(t) &&
         !t.isDeleted)
@@ -419,10 +422,12 @@ class TechnicianChoices extends ConsumerWidget {
   const TechnicianChoices({
     super.key,
     required this.builder,
+    this.task,
     this.emptyText = 'No active Service Engineers available.',
   });
 
   final Widget Function(List<User> techs, List<TechnicianStats> stats) builder;
+  final TaskItem? task;
   final String emptyText;
 
   @override
@@ -457,7 +462,7 @@ class TechnicianChoices extends ConsumerWidget {
         ),
       );
     }
-    final techs = (async.value ?? const <User>[])
+    final rawTechs = (async.value ?? const <User>[])
         .where((u) => u.isActive)
         .where(
           (u) =>
@@ -465,11 +470,57 @@ class TechnicianChoices extends ConsumerWidget {
               (u.role.isTechnicianLevel && u.role != UserRole.seniorTechnician),
         )
         .toList();
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final targetTask = task;
+    final taskBranchKey = targetTask?.resolveBranchKey(
+          knownBranches: knownBranches,
+        ) ??
+        '';
+    final List<User> techs;
+    if (taskBranchKey.isEmpty) {
+      techs = rawTechs;
+    } else {
+      final hasBranchedTech = rawTechs.any(
+        (u) => resolveUserBranchKey(
+          branchName: u.branchName,
+          location: u.location,
+          companyBranches: u.companies.map((c) => c.branchName),
+          knownBranches: knownBranches,
+        ).isNotEmpty,
+      );
+      techs = hasBranchedTech
+          ? rawTechs
+              .where(
+                (u) =>
+                    resolveUserBranchKey(
+                      branchName: u.branchName,
+                      location: u.location,
+                      companyBranches: u.companies.map((c) => c.branchName),
+                      knownBranches: knownBranches,
+                    ) ==
+                    taskBranchKey,
+              )
+              .toList()
+          : rawTechs;
+    }
     if (techs.isEmpty) {
+      final branchLabel = targetTask?.branchName.trim().isNotEmpty == true
+          ? targetTask!.branchName.trim()
+          : taskBranchKey;
+      final effectiveEmptyText = taskBranchKey.isNotEmpty &&
+              emptyText == 'No active Service Engineers available.'
+          ? 'No active Service Engineers available for $branchLabel.'
+          : emptyText;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Text(
-          emptyText,
+          effectiveEmptyText,
           style: const TextStyle(
             fontFamily: 'Montserrat',
             color: Color(0xFF6B6B6B),
@@ -912,10 +963,16 @@ Future<XFile?> pickImageFrom(
   ImageSource source, {
   BuildContext? context,
 }) async {
+  final XFile? file;
   if (kIsWeb && source == ImageSource.camera && context != null) {
-    return captureWebPhoto(context);
+    file = await captureWebPhoto(context);
+  } else {
+    file = await ImagePicker().pickImage(source: source, imageQuality: 70);
   }
-  return ImagePicker().pickImage(source: source, imageQuality: 70);
+  if (file != null) {
+    await validateUploadImageSize(file);
+  }
+  return file;
 }
 
 /// Asks for camera or gallery and returns the picked image.

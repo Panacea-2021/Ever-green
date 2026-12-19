@@ -8,6 +8,11 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart' show tasksProvider;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
+import '../../../tasks/data/task_provider.dart';
+import '../../../tasks/domain/models/task_item.dart';
 import '../../data/notifications_provider.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
@@ -41,10 +46,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     if (!n.isRead) {
       ref.read(notificationsControllerProvider.notifier).markRead(ids: [n.id]);
     }
+    final showServiceEngineer =
+        !ref.read(currentUserRoleProvider).isTechnicianLevel;
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => NotificationDetailScreen(entry: entry),
+        builder: (context) => NotificationDetailScreen(
+          entry: entry,
+          showServiceEngineer: showServiceEngineer,
+        ),
       ),
     );
   }
@@ -66,10 +76,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       ref.invalidate(tasksProvider);
       context.push('${Routes.taskDetails}/${notification.taskId}');
     } else {
+      final showServiceEngineer =
+          !ref.read(currentUserRoleProvider).isTechnicianLevel;
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => NotificationDetailScreen(entry: entry),
+          builder: (context) => NotificationDetailScreen(
+            entry: entry,
+            showServiceEngineer: showServiceEngineer,
+          ),
         ),
       );
     }
@@ -112,19 +127,52 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return _buildMobileNotifications(feed);
   }
 
-  Widget _buildMobileNotifications(AsyncValue<NotificationsFeed> state) {
-    final feed = state.valueOrNull;
-    final items = feed?.items ?? const <NotificationEntry>[];
+  ({
+    List<NotificationEntry> visibleItems,
+    List<NotificationEntry> filteredItems,
+    int total,
+    int unreadCount,
+    bool showServiceEngineer,
+    String query,
+  }) _prepareNotifications(NotificationsFeed? feed) {
+    final user = ref.watch(currentUserProvider);
+    final role = ref.watch(currentUserRoleProvider);
+    final tasksById = role.isTechnicianLevel
+        ? indexTasksById(ref.watch(taskItemsProvider).valueOrNull)
+        : const <int, TaskItem>{};
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final rawItems = feed?.items ?? const <NotificationEntry>[];
+    final visibleItems = [
+      for (final entry in rawItems)
+        if (isNotificationVisibleToUser(
+          entry,
+          user: user,
+          role: role,
+          tasksById: tasksById,
+          knownBranches: knownBranches,
+        ))
+          entry,
+    ];
+    final scopedOutAny = (feed?.filteredByRole ?? false) ||
+        visibleItems.length != rawItems.length;
     final loadedUnread =
-        items.where((entry) => !entry.notification.isRead).length;
+        visibleItems.where((entry) => !entry.notification.isRead).length;
     final apiUnread = ref.watch(unreadNotificationsCountProvider).valueOrNull;
-    final unreadCount = apiUnread ?? loadedUnread;
-    final total = feed?.totalCount ?? items.length;
-    final totalLabel = '$total';
-    final unreadLabel = '$unreadCount';
-    final readLabel = '${(total - unreadCount).clamp(0, total)}';
+    final unreadCount =
+        role.isTechnicianLevel && scopedOutAny
+            ? loadedUnread
+            : (apiUnread ?? loadedUnread);
+    final total = role.isTechnicianLevel && scopedOutAny
+        ? visibleItems.length
+        : (feed?.totalCount ?? visibleItems.length);
     final query = _webSearch.trim().toLowerCase();
-    final filteredItems = items.where((entry) {
+    final filteredItems = visibleItems.where((entry) {
       final notification = entry.notification;
       final matchesFilter = switch (_webFilter) {
         'unread' => !notification.isRead,
@@ -139,6 +187,26 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               '#${notification.taskId}'.contains(query));
       return matchesFilter && matchesSearch;
     }).toList();
+    return (
+      visibleItems: visibleItems,
+      filteredItems: filteredItems,
+      total: total,
+      unreadCount: unreadCount,
+      showServiceEngineer: !role.isTechnicianLevel,
+      query: query,
+    );
+  }
+
+  Widget _buildMobileNotifications(AsyncValue<NotificationsFeed> state) {
+    final feed = state.valueOrNull;
+    final prepared = _prepareNotifications(feed);
+    final filteredItems = prepared.filteredItems;
+    final total = prepared.total;
+    final unreadCount = prepared.unreadCount;
+    final totalLabel = '$total';
+    final unreadLabel = '$unreadCount';
+    final readLabel = '${(total - unreadCount).clamp(0, total)}';
+    final query = prepared.query;
 
     return Scaffold(
       backgroundColor: _webBackground,
@@ -303,6 +371,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                           delegate: SliverChildBuilderDelegate(
                             (context, index) => _buildMobileNotificationCard(
                               filteredItems[index],
+                              showServiceEngineer: prepared.showServiceEngineer,
                             ),
                             childCount: filteredItems.length,
                           ),
@@ -646,7 +715,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     );
   }
 
-  Widget _buildMobileNotificationCard(NotificationEntry entry) {
+  Widget _buildMobileNotificationCard(
+    NotificationEntry entry, {
+    required bool showServiceEngineer,
+  }) {
     final notification = entry.notification;
     final style = _notificationStyle(notification.title);
 
@@ -780,43 +852,46 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEDF5EE),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.person_outline,
-                              size: 15,
-                              color: _green,
-                            ),
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
-                                'Service Engineer : ${entry.acceptedBy ?? '—'}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF17632B),
+                    if (showServiceEngineer) ...[
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEDF5EE),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.person_outline,
+                                size: 15,
+                                color: _green,
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  'Service Engineer : ${entry.acceptedBy ?? '—'}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: 'Montserrat',
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF17632B),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
+                      const SizedBox(width: 8),
+                    ] else
+                      const Spacer(),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -849,31 +924,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
   Widget _buildWebNotifications(AsyncValue<NotificationsFeed> state) {
     final feed = state.valueOrNull;
-    final items = feed?.items ?? const <NotificationEntry>[];
-    final loadedUnread =
-        items.where((entry) => !entry.notification.isRead).length;
-    final apiUnread = ref.watch(unreadNotificationsCountProvider).valueOrNull;
-    final unreadCount = apiUnread ?? loadedUnread;
-    final total = feed?.totalCount ?? items.length;
+    final prepared = _prepareNotifications(feed);
+    final filteredItems = prepared.filteredItems;
+    final total = prepared.total;
+    final unreadCount = prepared.unreadCount;
     final totalLabel = '$total';
     final unreadLabel = '$unreadCount';
     final readLabel = '${(total - unreadCount).clamp(0, total)}';
-    final query = _webSearch.trim().toLowerCase();
-    final filteredItems = items.where((entry) {
-      final notification = entry.notification;
-      final matchesFilter = switch (_webFilter) {
-        'unread' => !notification.isRead,
-        'read' => notification.isRead,
-        _ => true,
-      };
-      final matchesSearch = query.isEmpty ||
-          notification.title.toLowerCase().contains(query) ||
-          notification.description.toLowerCase().contains(query) ||
-          (notification.taskId?.toString().contains(query) ?? false) ||
-          (notification.taskId != null &&
-              '#${notification.taskId}'.contains(query));
-      return matchesFilter && matchesSearch;
-    }).toList();
+    final query = prepared.query;
 
     return Scaffold(
       backgroundColor: _webBackground,
@@ -963,6 +1021,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     delegate: SliverChildBuilderDelegate(
                       (context, index) => _buildWebNotificationCard(
                         filteredItems[index],
+                        showServiceEngineer: prepared.showServiceEngineer,
                       ),
                       childCount: filteredItems.length,
                     ),
@@ -1299,7 +1358,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     );
   }
 
-  Widget _buildWebNotificationCard(NotificationEntry entry) {
+  Widget _buildWebNotificationCard(
+    NotificationEntry entry, {
+    required bool showServiceEngineer,
+  }) {
     final notification = entry.notification;
     final style = _notificationStyle(notification.title);
     final leading = SizedBox(
@@ -1380,34 +1442,36 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             color: Color(0xFF68716B),
           ),
         ),
-        const SizedBox(height: 10),
-        Container(
-          constraints: const BoxConstraints(maxWidth: 320),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEDF5EE),
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.person_outline, size: 18, color: _green),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  'Service Engineer : ${entry.acceptedBy ?? '—'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF17632B),
+        if (showServiceEngineer) ...[
+          const SizedBox(height: 10),
+          Container(
+            constraints: const BoxConstraints(maxWidth: 320),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEDF5EE),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.person_outline, size: 18, color: _green),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    'Service Engineer : ${entry.acceptedBy ?? '—'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF17632B),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
 
@@ -1848,32 +1912,33 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   ),
 
                   // Technician badge
-                  Positioned(
-                    left: 103,
-                    top: 97,
-                    right: 90,
-                    child: Container(
-                      height: 25,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEBF0EA),
-                        borderRadius: BorderRadius.circular(48),
-                      ),
-                      child: Center(
-                        child: Text(
-                          'Service Engineer : ${entry.acceptedBy ?? '—'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF125420),
+                  if (!ref.read(currentUserRoleProvider).isTechnicianLevel)
+                    Positioned(
+                      left: 103,
+                      top: 97,
+                      right: 90,
+                      child: Container(
+                        height: 25,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEBF0EA),
+                          borderRadius: BorderRadius.circular(48),
+                        ),
+                        child: Center(
+                          child: Text(
+                            'Service Engineer : ${entry.acceptedBy ?? '—'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF125420),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
 
                   // Time: "1 Day ago"
                   Positioned(
@@ -1906,10 +1971,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 // Notification Detail Screen
 class NotificationDetailScreen extends StatelessWidget {
   final NotificationEntry entry;
+  final bool showServiceEngineer;
 
   const NotificationDetailScreen({
     super.key,
     required this.entry,
+    this.showServiceEngineer = true,
   });
 
   @override
@@ -2121,43 +2188,45 @@ class NotificationDetailScreen extends StatelessWidget {
                                           ),
                                         ),
                                         // Technician badge
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius:
-                                                BorderRadius.circular(20),
-                                            border: Border.all(
-                                              color: Colors.grey.shade200,
+                                        if (showServiceEngineer)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              border: Border.all(
+                                                color: Colors.grey.shade200,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Container(
+                                                  width: 6,
+                                                  height: 6,
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                    color: Color(0xFF125420),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  entry.acceptedBy ?? '—',
+                                                  style: const TextStyle(
+                                                    fontFamily: 'Montserrat',
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w500,
+                                                    color: Color(0xFF125420),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Container(
-                                                width: 6,
-                                                height: 6,
-                                                decoration: const BoxDecoration(
-                                                  color: Color(0xFF125420),
-                                                  shape: BoxShape.circle,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                entry.acceptedBy ?? '—',
-                                                style: const TextStyle(
-                                                  fontFamily: 'Montserrat',
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w500,
-                                                  color: Color(0xFF125420),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
                                       ],
                                     ),
                                     const SizedBox(height: 16),

@@ -248,4 +248,41 @@ void main() {
     expect(find.text('Companies'), findsOneWidget);
     expect(find.text('Tasks'), findsOneWidget);
   });
+
+  test('dashboardAnalyticsProvider keeps users and companies if taskCountsProvider fails', () async {
+    final container = ProviderContainer(
+      overrides: [
+        currentUserRoleProvider.overrideWithValue(UserRole.manager),
+        dashboardUsersProvider.overrideWith(
+          (ref) async => const [
+            User(
+              id: '1',
+              email: 'mgr@example.com',
+              name: 'Mgr',
+              role: UserRole.manager,
+            ),
+          ],
+        ),
+        companiesProvider.overrideWith(
+          (ref) async => [
+            Company.fromJson({
+              'id': 1,
+              'company_name': 'Acme Cold',
+              'service_type': 'amc',
+              'status': 'active',
+            }),
+          ],
+        ),
+        taskCountsProvider.overrideWith(
+          (ref) => Future<TaskCounts>.error(StateError('503')),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final analytics = await container.read(dashboardAnalyticsProvider.future);
+    expect(analytics.totalUsers, 1);
+    expect(analytics.totalAmcs, 1);
+    expect(analytics.totalTasks, 0);
+  });
 }

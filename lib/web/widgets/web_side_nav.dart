@@ -6,6 +6,7 @@ import '../../core/auth/permissions.dart';
 import '../../core/router/routes.dart';
 import '../../l10n/app_localizations.dart';
 import '../../features/auth/domain/models/user_model.dart';
+import '../../features/messaging/data/messaging_repository.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../../shared/widgets/app_drawer.dart'
     show drawerCompaniesCountProvider, drawerUsersCountProvider;
@@ -56,6 +57,7 @@ class WebSideNav extends ConsumerWidget {
     UserRole role, {
     int? companiesCount,
     int? usersCount,
+    int unreadMessages = 0,
     AppLocalizations? l10n,
   }) {
     return [
@@ -118,6 +120,13 @@ class WebSideNav extends ConsumerWidget {
         route: Routes.announcements,
         icon: Icons.campaign_outlined,
       ),
+      if (Permissions.canUseMessaging(role))
+        WebNavEntry(
+          label: 'Messages',
+          route: Routes.messages,
+          icon: Icons.chat_bubble_outline_rounded,
+          badge: unreadMessages > 0 ? '$unreadMessages' : null,
+        ),
       if (Permissions.canRaiseTasks(role))
         WebNavEntry(
           label: l10n?.createTask ?? 'Create Task',
@@ -150,6 +159,12 @@ class WebSideNav extends ConsumerWidget {
           label: l10n?.createCompany ?? 'Create Company',
           route: Routes.createAmc,
           svgIcon: 'assets/images/menu_flag.svg',
+        ),
+      if (Permissions.canManageBranches(role))
+        WebNavEntry(
+          label: 'Branches',
+          route: Routes.branches,
+          icon: Icons.account_tree_outlined,
         ),
       if (Permissions.canViewRenewals(role))
         WebNavEntry(
@@ -243,6 +258,10 @@ class WebSideNav extends ConsumerWidget {
     final usersCount = Permissions.canManageUsers(role)
         ? ref.watch(drawerUsersCountProvider).valueOrNull
         : null;
+    final unreadMessages = Permissions.canUseMessaging(role) &&
+            ref.exists(messagingControllerProvider)
+        ? ref.watch(messagingUnreadCountProvider)
+        : 0;
     final l10n = AppLocalizations.of(context);
     final entries = entriesFor(
       role,
@@ -250,6 +269,7 @@ class WebSideNav extends ConsumerWidget {
           ? ref.watch(drawerCompaniesCountProvider)
           : null,
       usersCount: usersCount,
+      unreadMessages: unreadMessages,
       l10n: l10n,
     );
     final header = Padding(

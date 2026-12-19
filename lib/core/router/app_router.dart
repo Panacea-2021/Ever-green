@@ -21,6 +21,7 @@ import '../../features/amcs/presentation/screens/add_equipment_screen.dart';
 import '../../features/amcs/presentation/screens/add_task_screen.dart';
 import '../../features/amcs/presentation/screens/amcs_screen.dart';
 import '../../features/amcs/presentation/screens/create_amc_screen.dart';
+import '../../features/branches/presentation/screens/branches_screen.dart';
 import '../../features/amcs/presentation/screens/company_details_screen.dart';
 import '../../features/amcs/presentation/screens/company_equipments_screen.dart';
 import '../../features/amcs/presentation/screens/company_tasks_screen.dart';
@@ -36,6 +37,7 @@ import '../../features/dashboard/presentation/screens/home_screen.dart';
 import '../../features/dashboard/presentation/screens/analytics_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
 import '../../features/announcements/presentation/screens/announcements_screen.dart';
+import '../../features/messaging/presentation/screens/messages_screen.dart';
 import '../../features/onboarding/presentation/screens/get_started_screen.dart';
 import '../../features/onboarding/presentation/screens/splash_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
@@ -323,6 +325,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             _routePage(state, const AnnouncementsScreen()),
       ),
       GoRoute(
+        path: Routes.messages,
+        name: 'messages',
+        pageBuilder: (context, state) =>
+            _routePage(state, const MessagesScreen()),
+      ),
+      GoRoute(
         path: Routes.scanner,
         name: 'scanner',
         pageBuilder: (context, state) =>
@@ -359,6 +367,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           );
         },
+      ),
+      GoRoute(
+        path: Routes.branches,
+        name: 'branches',
+        builder: (context, state) => const BranchesScreen(),
       ),
       GoRoute(
         path: Routes.createAmc,

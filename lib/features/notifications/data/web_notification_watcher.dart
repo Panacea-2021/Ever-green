@@ -3,10 +3,15 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/data/evergreen_repository.dart' show tasksProvider;
 import '../../../core/push/notification_permission.dart';
 import '../../../core/push/push_service.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../../shared/widgets/notification_popup_host.dart';
+import '../../auth/domain/models/user_model.dart';
+import '../../branches/data/branch_provider.dart';
+import '../../tasks/data/task_provider.dart';
+import '../../tasks/domain/models/task_item.dart';
 import 'notifications_provider.dart';
 
 /// Keeps the website's notification list live while the site is open.
@@ -94,10 +99,48 @@ class WebNotificationWatcher {
       if (_primed && !changed && !force && !catchUpMuted) return;
 
       final (items, _, _) = await repo.getPage(1);
+      final currentUser = _ref.read(currentUserProvider);
+      final role = _ref.read(currentUserRoleProvider);
+      final hasUnseenUnreadTaskNotification = _primed &&
+          role.isTechnicianLevel &&
+          items.any(
+            (e) =>
+                !e.notification.isRead &&
+                !_seen.contains(e.notification.id) &&
+                e.notification.taskId != null,
+          );
+      List<TaskItem>? refreshedTasks;
+      if (hasUnseenUnreadTaskNotification) {
+        try {
+          _ref.invalidate(tasksProvider);
+          final raw = await _ref.read(tasksProvider.future);
+          refreshedTasks = raw.map(TaskItem.fromService).toList();
+        } catch (_) {}
+      }
+      final tasksById = role.isTechnicianLevel
+          ? indexTasksById(
+              refreshedTasks ?? _ref.read(taskItemsProvider).valueOrNull,
+            )
+          : const <int, TaskItem>{};
+      final knownBranches = _ref.exists(branchesProvider)
+          ? [
+              for (final b in _ref.read(branchesProvider).valueOrNull ??
+                  const <Never>[])
+                b.name,
+            ]
+          : const <String>[];
       final fresh = items
           .where(
             (e) =>
-                !e.notification.isRead && !_seen.contains(e.notification.id),
+                !e.notification.isRead &&
+                !_seen.contains(e.notification.id) &&
+                isNotificationVisibleToUser(
+                  e,
+                  user: currentUser,
+                  role: role,
+                  tasksById: tasksById,
+                  knownBranches: knownBranches,
+                ),
           )
           .toList();
 

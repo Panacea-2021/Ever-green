@@ -13,7 +13,6 @@ import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
-import '../../../auth/domain/models/user_model.dart';
 import '../../../pickers/presentation/screens/company_picker_screen.dart';
 import '../../data/equipment_provider.dart';
 import '../../../../web/widgets/web_form_kit.dart';
@@ -33,11 +32,19 @@ class AddEquipmentScreen extends ConsumerStatefulWidget {
   /// saving.
   final Map<String, dynamic>? editEquipment;
 
+  /// Optional test hook overriding camera/gallery selection.
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
+
+  /// Test-only override to exercise the Web layout on VM.
+  final bool? isWebOverride;
+
   const AddEquipmentScreen({
     super.key,
     required this.companyId,
     this.companyName,
     this.editEquipment,
+    @visibleForTesting this.imagePickerOverride,
+    @visibleForTesting this.isWebOverride,
   });
 
   bool get isEdit => editEquipment != null;
@@ -82,6 +89,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   bool _restoringEdit = false;
 
   bool get _isEdit => _editData != null;
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
 
   static const Color _green = Color(0xFF106220);
   static const Color _resetBorder = Color(0x80155622); // rgba(21,86,34,0.5)
@@ -90,9 +98,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   static const Map<String, TmFrequency> _frequencyValues = {
     'Daily': TmFrequency.daily,
     'Weekly': TmFrequency.weekly,
+    'Bi-Weekly': TmFrequency.biweekly,
     'Monthly': TmFrequency.monthly,
     'Bi-Monthly': TmFrequency.biMonthly,
-    'Bi-Weekly': TmFrequency.biweekly,
+    '3 Months': TmFrequency.quarterly,
+    '6 Months': TmFrequency.semiAnnual,
+    'Yearly': TmFrequency.annual,
   };
 
   static const int _firstManufacturerYear = 1970;
@@ -227,13 +238,19 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   @override
   Widget build(BuildContext context) {
     // Register header actions for web
-    if (kIsWeb) {
+    if (_isWeb) {
       // While a refreshed edit page reloads its record, keep the edit heading
       // and hide the create-only actions so the page never flashes "Add".
       final editing = _isEdit || _restoringEdit;
       final showBulkUpload = !editing &&
           Permissions.canBulkUpload(ref.watch(currentUserRoleProvider));
       setHeaderActions([
+        WebHeaderAction(
+          label: 'Reset',
+          icon: Icons.refresh_rounded,
+          onPressed: _resetForm,
+          isPrimary: false,
+        ),
         if (showBulkUpload)
           WebHeaderAction(
             label: 'Bulk Upload',
@@ -259,22 +276,18 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: kIsWeb ? const Color(0xFFF2F6F2) : Colors.white,
+        backgroundColor: _isWeb ? const Color(0xFFF7F9F7) : Colors.white,
         resizeToAvoidBottomInset: true,
         body: Stack(
           children: [
             Positioned.fill(
-              child: kIsWeb
-                  ? const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color(0xFFF6F9F6),
-                            Color(0xFFEDF4EE),
-                          ],
-                        ),
+              child: _isWeb
+                  ? Opacity(
+                      opacity: 0.25,
+                      child: Image.asset(
+                        'assets/images/home_bg.png',
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                       ),
                     )
                   : Image.asset(
@@ -290,14 +303,15 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               bottom: false,
               child: Column(
                 children: [
-                  if (!kIsWeb) _buildHeader(context),
+                  if (!_isWeb) _buildHeader(context),
                   Expanded(
                     child: _restoringEdit
                         ? const Center(child: CircularProgressIndicator())
-                        : kIsWeb
-                            ? WebForm.page(
-                                maxWidth: 1120,
-                                [_webFormCard()],
+                        : _isWeb
+                            ? SingleChildScrollView(
+                                padding:
+                                    const EdgeInsets.fromLTRB(24, 24, 24, 32),
+                                child: _webFormCard(),
                               )
                             : SingleChildScrollView(
                                 padding:
@@ -305,7 +319,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                                 child: _buildFormCard(),
                               ),
                   ),
-                  if (!kIsWeb) _buildBottomButtons(),
+                  if (!_isWeb) _buildBottomButtons(),
                 ],
               ),
             ),
@@ -516,40 +530,114 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     );
   }
 
-  /// Web layout of the form: the same fields paired in two columns inside a
-  /// section card, then the description and the upload box.
+  static const _webLine = Color(0xFFE2E8E3);
+
+  void _resetForm() {
+    setState(() {
+      _webErrors.clear();
+      if (_isEdit) {
+        final edit = widget.editEquipment;
+        if (edit != null) {
+          _applyEditData(edit);
+        }
+        return;
+      }
+      if (_needsCompany) _companyId = null;
+      _equipmentNameController.clear();
+      _makeController.clear();
+      _modelController.clear();
+      _serialNumberController.clear();
+      _locationController.clear();
+      _floorController.clear();
+      _descriptionController.clear();
+      _selectedYear = null;
+      _selectedFrequency = null;
+      _imageUrl = null;
+    });
+  }
+
+  /// Web layout: matches Create Task's two-card split with left-icon labelled
+  /// fields and primary CTA aligned right.
   Widget _webFormCard() {
-    return WebForm.section(
-      icon: Icons.apartment,
-      title: 'Equipment Information',
-      subtitle: 'Provide basic details of the Equipment',
-      children: [
-        WebForm.split(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: WebForm.pairs([
-              if (_needsCompany)
-                _withWebError('company', _buildCompanyPicker()),
-              _withWebError(
-                'name',
-                _pillField(_equipmentNameController, 'Equipment Name *'),
-              ),
-              _withWebError('make', _pillField(_makeController, 'Make')),
-              _withWebError(
-                'model',
-                _pillField(_modelController, 'Model Number'),
-              ),
-              _withWebError(
-                'serial',
-                _pillField(_serialNumberController, 'Serial Number *'),
-              ),
+    return WebForm.split(
+      _webSection(
+        header: true,
+        children: [
+          if (_needsCompany) ...[
+            _webLabelled(
+              'Company *',
+              _withWebError('company', _buildCompanyPicker()),
+              Icons.apartment_rounded,
+            ),
+            const SizedBox(height: 18),
+          ],
+          _webLabelled(
+            'Equipment Name *',
+            _withWebError(
+              'name',
+              _pillField(_equipmentNameController, 'Enter equipment name'),
+            ),
+            Icons.precision_manufacturing_outlined,
+          ),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Make',
+            _withWebError(
+              'make',
+              _pillField(_makeController, 'Enter make'),
+            ),
+            Icons.factory_outlined,
+          ),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Model Number',
+            _withWebError(
+              'model',
+              _pillField(_modelController, 'Enter model number'),
+            ),
+            Icons.qr_code_2_outlined,
+          ),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Serial Number *',
+            _withWebError(
+              'serial',
+              _pillField(_serialNumberController, 'Enter serial number'),
+            ),
+            Icons.pin_outlined,
+          ),
+        ],
+      ),
+      _webSection(
+        children: [
+          _webLabelled(
+            'Location',
+            _withWebError(
+              'location',
+              _pillField(_locationController, 'Enter location'),
+            ),
+            Icons.location_on_outlined,
+          ),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Floor',
+            _withWebError(
+              'floor',
+              _pillField(_floorController, 'Enter floor'),
+            ),
+            Icons.layers_outlined,
+          ),
+          const SizedBox(height: 18),
+          WebForm.row(
+            _webLabelled(
+              'Manufacturer Year',
               _withWebError(
                 'year',
                 _keyboardClearable(
                   focusNode: _yearFocus,
                   onClear: () => setState(() => _selectedYear = null),
                   child: _dropdownField(
-                    'Manufacturer Year',
+                    'Select manufacturer year',
                     _selectedYear,
                     const [],
                     (_) {},
@@ -557,83 +645,190 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                   ),
                 ),
               ),
-              _withWebError(
-                'location',
-                _pillField(_locationController, 'Location'),
-              ),
-              _withWebError(
-                'floor',
-                _pillField(_floorController, 'Floor'),
-              ),
+              Icons.calendar_today_outlined,
+            ),
+            _webLabelled(
+              'PM Frequency',
               _withWebError(
                 'frequency',
                 _keyboardClearable(
                   focusNode: _frequencyFocus,
                   onClear: () => setState(() => _selectedFrequency = null),
-                  child: kIsWeb
-                      ? _dropdownField(
-                          'PM Frequency',
-                          _selectedFrequency,
-                          const [],
-                          (_) {},
-                          onTapOverride: _pickPmFrequency,
-                        )
-                      : _dropdownField(
-                          'PM Frequency',
-                          _selectedFrequency,
-                          _frequencies,
-                          (v) => setState(() => _selectedFrequency = v),
-                        ),
+                  child: _dropdownField(
+                    'Select PM frequency',
+                    _selectedFrequency,
+                    const [],
+                    (_) {},
+                    onTapOverride: _pickPmFrequency,
+                  ),
                 ),
               ),
-            ]),
+              Icons.event_repeat_outlined,
+            ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _withWebError('description', _buildDescriptionField()),
-              const SizedBox(height: 20),
-              _withWebError('image', _buildUploadBox()),
-              if (!_isEdit) ...[
-                const SizedBox(height: 20),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: _buildWebAddButton(),
+          const SizedBox(height: 18),
+          _webLabelled(
+            'Description',
+            _withWebError('description', _buildDescriptionField()),
+            Icons.notes_rounded,
+          ),
+          const SizedBox(height: 20),
+          WebForm.labeledField(
+            'Attach Image',
+            _withWebError('image', _buildUploadBox()),
+          ),
+          if (!_isEdit) ...[
+            const SizedBox(height: 24),
+            Align(
+              alignment: Alignment.centerRight,
+              child: _buildWebAddButton(),
+            ),
+          ],
+        ],
+      ),
+      leftFlex: 2,
+      rightFlex: 3,
+    );
+  }
+
+  Widget _webSection({bool header = false, required List<Widget> children}) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(26, 24, 26, 26),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _webLine),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (header) ...[
+            Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDCEBDD),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: const Icon(
+                    Icons.precision_manufacturing_outlined,
+                    color: Color(0xFF278245),
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Equipment Information',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF14201A),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Provide basic details of the Equipment',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.black.withValues(alpha: 0.45),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
-            ],
-          ),
-          leftFlex: 3,
-          rightFlex: 2,
+            ),
+            const SizedBox(height: 20),
+            const Divider(height: 1, color: _webLine),
+            const SizedBox(height: 22),
+          ],
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _webLabelled(String label, Widget field, IconData icon) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              margin: const EdgeInsets.only(top: 18),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAF4EC),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(
+                icon,
+                size: 20,
+                color: const Color(0xFF187333),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF3F4D44),
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  field,
+                ],
+              ),
+            ),
+          ],
         ),
-        if (kIsWeb &&
-            !_isEdit &&
-            (ref.watch(currentUserRoleProvider) == UserRole.superAdmin ||
-                ref.watch(currentUserRoleProvider) == UserRole.manager))
-          const SizedBox(height: 64),
       ],
     );
   }
 
   Widget _buildWebAddButton() {
     return SizedBox(
-      height: 44,
+      height: 48,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: const Color(0xFF106220),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF106220).withValues(alpha: 0.18),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
+              color: const Color(0xFF106220).withValues(alpha: 0.32),
+              blurRadius: 12,
+              offset: const Offset(0, 5),
             ),
           ],
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             onTap: _saving ? null : _saveEquipment,
             child: const Padding(
               padding: EdgeInsets.symmetric(horizontal: 24),
@@ -671,12 +866,12 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     return _dropdownField(
       hasError
           ? kIsWeb
-              ? 'Company *'
+              ? 'Select company'
               : 'Company (tap to retry)'
           : kIsWeb && _pickingCompany
               ? 'Loading companies...'
               : kIsWeb
-                  ? 'Company *'
+                  ? 'Select company'
                   : 'Company',
       selected?.displayName,
       const [],
@@ -1019,7 +1214,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       child: TextField(
         controller: _descriptionController,
         cursorColor: _green,
-        maxLines: 6,
+        maxLines: kIsWeb ? 4 : 6,
         style: const TextStyle(
           fontFamily: 'Montserrat',
           fontSize: 15,
@@ -1029,7 +1224,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         decoration: InputDecoration(
           filled: true,
           fillColor: Colors.white,
-          hintText: 'Description',
+          hintText: kIsWeb ? 'Enter description' : 'Description',
           hintStyle: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 15,
@@ -1486,36 +1681,41 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
         content: SizedBox(
           width: 300,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final frequency in _frequencies)
-                ListTile(
-                  dense: true,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  selected: _selectedFrequency == frequency,
-                  selectedTileColor: _green.withValues(alpha: 0.12),
-                  title: Text(
-                    frequency,
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 14,
-                      fontWeight: _selectedFrequency == frequency
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                      color: _selectedFrequency == frequency
-                          ? _green
-                          : Colors.black87,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 380),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final frequency in _frequencies)
+                    ListTile(
+                      dense: true,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      selected: _selectedFrequency == frequency,
+                      selectedTileColor: _green.withValues(alpha: 0.12),
+                      title: Text(
+                        frequency,
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 14,
+                          fontWeight: _selectedFrequency == frequency
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: _selectedFrequency == frequency
+                              ? _green
+                              : Colors.black87,
+                        ),
+                      ),
+                      trailing: _selectedFrequency == frequency
+                          ? const Icon(Icons.check, color: _green, size: 18)
+                          : null,
+                      onTap: () => Navigator.pop(context, frequency),
                     ),
-                  ),
-                  trailing: _selectedFrequency == frequency
-                      ? const Icon(Icons.check, color: _green, size: 18)
-                      : null,
-                  onTap: () => Navigator.pop(context, frequency),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
         ),
         actions: [
@@ -1675,18 +1875,27 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   Future<void> _pickImage(ImageSource source) async {
     final XFile? file;
     try {
-      file = (kIsWeb && source == ImageSource.camera)
-          ? await captureWebPhoto(context)
-          : await ImagePicker().pickImage(
-              source: source,
-              maxWidth: 1600,
-              imageQuality: 80,
-            );
+      final picker = widget.imagePickerOverride;
+      file = picker != null
+          ? await picker(source)
+          : (kIsWeb && source == ImageSource.camera)
+              ? await captureWebPhoto(context)
+              : await ImagePicker().pickImage(
+                  source: source,
+                  maxWidth: 1600,
+                  imageQuality: 80,
+                );
     } catch (e) {
       _snack('Could not open ${source.name}: $e', error: true);
       return;
     }
     if (file == null || !mounted) return;
+    try {
+      await validateUploadImageSize(file);
+    } catch (e) {
+      _snack('$e', error: true);
+      return;
+    }
     setState(() => _uploadingImage = true);
     try {
       final url = await ref
@@ -1730,7 +1939,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   /// full `getAllCompanies` refetch (the backend also enforces active status).
   /// Edit and the website keep their current checks.
   bool _mobileCreateBlockedForInactiveCompany() {
-    if (kIsWeb || _isEdit || _companyId == null) return false;
+    if (_isWeb || _isEdit || _companyId == null) return false;
     final cached = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
     for (final company in cached) {
       if (company.id == _companyId) return !company.hasActiveStatus;
@@ -1739,10 +1948,10 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   }
 
   Future<void> _saveEquipment() async {
-    if (kIsWeb && !_validateWebEquipment()) {
+    if (_isWeb && !_validateWebEquipment()) {
       return;
     }
-    if (kIsWeb && !_isEdit && _companyId != null) {
+    if (_isWeb && !_isEdit && _companyId != null) {
       try {
         final latestCompanies = await ref.refresh(companiesProvider.future);
         if (!mounted) return;
@@ -1787,7 +1996,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       _snack('Please wait for the image to finish uploading', error: true);
       return;
     }
-    if (!kIsWeb && !_isEdit && (_imageUrl ?? '').isEmpty) {
+    if (!_isWeb && !_isEdit && (_imageUrl ?? '').isEmpty) {
       _snack('Please upload an equipment image', error: true);
       _showImagePickerDialog();
       return;
@@ -1843,14 +2052,16 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
       final successMsg = _isEdit
           ? 'Equipment updated successfully!'
           : 'Equipment added successfully!';
-      if (kIsWeb) {
+      if (_isWeb) {
         ref.invalidate(equipmentsProvider);
         ref.invalidate(equipmentInfoProvider);
+        if (_isEdit) ref.invalidate(tasksProvider);
         showWebSuccessToast(context, successMsg);
       } else {
         _snack(successMsg);
         ref.invalidate(equipmentsProvider);
         ref.invalidate(equipmentInfoProvider);
+        if (_isEdit) ref.invalidate(tasksProvider);
       }
       if (mounted) {
         final createdFor = _companyId;

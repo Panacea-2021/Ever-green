@@ -406,13 +406,95 @@ class TaskItem {
   int? get ownerId => acceptedById ?? technicianId;
 
   /// Technician visibility rule:
-  /// - Unassigned open tasks are visible to every eligible technician.
-  /// - Accepted/assigned tasks are visible only to their owner.
-  bool visibleToTechnician(int userId) {
-    if (ownerId == null) {
-      return status == TaskStatus.open;
+  /// - Assigned/accepted tasks are visible only to their owner.
+  /// - Unassigned open tasks are visible only to eligible technicians matching
+  ///   the task's branch/location (when both sides carry branch metadata).
+  bool visibleToTechnician(
+    int userId, {
+    String? technicianBranch,
+    String? technicianLocation,
+    Iterable<String> technicianCompanyBranches = const [],
+    Iterable<String> knownBranches = const [],
+  }) {
+    if (ownerId == userId) return true;
+    if (ownerId != null) return false;
+    if (status != TaskStatus.open) return false;
+    return matchesTechnicianBranch(
+      technicianBranch: technicianBranch,
+      technicianLocation: technicianLocation,
+      technicianCompanyBranches: technicianCompanyBranches,
+      knownBranches: knownBranches,
+    );
+  }
+
+  /// Explicit branch name attached to this ticket or its company/equipment.
+  String get branchName {
+    final explicit = source?.branchName?.trim() ?? '';
+    if (explicit.isNotEmpty) return explicit;
+    final companyBranch = source?.company?.branchName.trim() ?? '';
+    if (companyBranch.isNotEmpty) return companyBranch;
+    final raw = source?.raw;
+    if (raw != null) {
+      final direct = (raw['branch_name'] ?? raw['branchName'])?.toString().trim() ?? '';
+      if (direct.isNotEmpty) return direct;
+      final taskMap = raw['task'];
+      if (taskMap is Map) {
+        final nested =
+            (taskMap['branch_name'] ?? taskMap['branchName'])?.toString().trim() ?? '';
+        if (nested.isNotEmpty) return nested;
+      }
     }
-    return ownerId == userId;
+    return '';
+  }
+
+  /// Canonical branch/city key for this task (`''` when undetermined).
+  ///
+  /// When the task's own `location` explicitly specifies a city or managed branch
+  /// (e.g. "Bangalore" or "Hitech City, Hyderabad"), that takes precedence so
+  /// edits to a ticket's location re-target the matching city's engineers.
+  String resolveBranchKey({Iterable<String> knownBranches = const []}) {
+    final taskLocKey = extractKnownBranchKeyFromText(
+      source?.location,
+      knownBranches: knownBranches,
+    );
+    if (taskLocKey.isNotEmpty) return taskLocKey;
+
+    final explicit = normalizeBranchLocationKey(branchName);
+    if (explicit.isNotEmpty) return explicit;
+
+    for (final candidate in [
+      source?.address,
+      address,
+      source?.equipment?.location,
+      companyName,
+    ]) {
+      final key = extractKnownBranchKeyFromText(
+        candidate,
+        knownBranches: knownBranches,
+      );
+      if (key.isNotEmpty) return key;
+    }
+    return '';
+  }
+
+  /// True when a technician with [technicianBranch]/[technicianLocation] is
+  /// eligible for a ticket in this task's branch/location.
+  bool matchesTechnicianBranch({
+    String? technicianBranch,
+    String? technicianLocation,
+    Iterable<String> technicianCompanyBranches = const [],
+    Iterable<String> knownBranches = const [],
+  }) {
+    final taskKey = resolveBranchKey(knownBranches: knownBranches);
+    if (taskKey.isEmpty) return true;
+    final techKey = resolveUserBranchKey(
+      branchName: technicianBranch,
+      location: technicianLocation,
+      companyBranches: technicianCompanyBranches,
+      knownBranches: knownBranches,
+    );
+    if (techKey.isEmpty) return true;
+    return taskKey == techKey;
   }
 
   /// Name of the assigned technician (from `technician`), if available.
@@ -443,6 +525,26 @@ class TaskItem {
       .map((u) => u.trim())
       .where((u) => u.isNotEmpty)
       .toList();
+
+  /// Raw stored attachment strings deduplicated by their resolved [mediaUrl]
+  /// so edit forms can display previews and preserve or remove existing ones.
+  List<String> get editableImageValues {
+    final raw = (source?.images.isNotEmpty ?? false)
+        ? source!.images
+        : attachments;
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in raw) {
+      final trimmed = item.trim();
+      if (trimmed.isEmpty) continue;
+      final normalized = mediaUrl(trimmed);
+      if (normalized.isEmpty) continue;
+      if (seen.add(normalized)) {
+        result.add(trimmed);
+      }
+    }
+    return result;
+  }
 
   bool get hasAttachedImages => attachedImages.isNotEmpty;
 
@@ -859,4 +961,97 @@ class TaskItem {
       assignedByName: json['assignedByName'] as String?,
     );
   }
+}
+
+const Map<String, String> _branchLocationAliases = {
+  'hyd': 'hyderabad',
+  'hyderabad': 'hyderabad',
+  'hyderbad': 'hyderabad',
+  'blr': 'bangalore',
+  'bangalore': 'bangalore',
+  'bengaluru': 'bangalore',
+  'bengalore': 'bangalore',
+  'benglore': 'bangalore',
+  'banglore': 'bangalore',
+  'chn': 'chennai',
+  'chennai': 'chennai',
+  'madras': 'chennai',
+  'mum': 'mumbai',
+  'mumbai': 'mumbai',
+  'bombay': 'mumbai',
+  'pun': 'pune',
+  'pune': 'pune',
+  'del': 'delhi',
+  'delhi': 'delhi',
+  'new delhi': 'delhi',
+};
+
+/// Normalizes a branch or city name so aliases like `HYD` / `Hyderabad` or
+/// `Bangalore` / `Bengaluru` / `Bengalore` / `BLR` compare identically.
+String normalizeBranchLocationKey(String? raw) {
+  final trimmed = (raw ?? '').trim().toLowerCase();
+  if (trimmed.isEmpty) return '';
+  final compact = trimmed.replaceAll(RegExp(r'[\s._-]+'), ' ').trim();
+  return _branchLocationAliases[compact] ?? compact;
+}
+
+/// Extracts a canonical branch/city key from free-text location, address,
+/// or notification text when it matches a known city alias or [knownBranches].
+String extractKnownBranchKeyFromText(
+  String? raw, {
+  Iterable<String> knownBranches = const [],
+}) {
+  final text = (raw ?? '').trim();
+  if (text.isEmpty) return '';
+  final compact = normalizeBranchLocationKey(text);
+  final normalizedKnown = <String>{
+    for (final b in knownBranches)
+      if (normalizeBranchLocationKey(b).isNotEmpty)
+        normalizeBranchLocationKey(b),
+  };
+  if (_branchLocationAliases.containsValue(compact) ||
+      normalizedKnown.contains(compact)) {
+    return compact;
+  }
+  final lower = text.toLowerCase();
+  final candidates = <MapEntry<String, String>>[
+    for (final b in normalizedKnown) MapEntry(b, b),
+    ..._branchLocationAliases.entries,
+  ]..sort((a, b) => b.key.length.compareTo(a.key.length));
+
+  String? bestKey;
+  var bestIndex = -1;
+  for (final entry in candidates) {
+    final pattern = RegExp('\\b${RegExp.escape(entry.key)}\\b');
+    final match = pattern.allMatches(lower).lastOrNull;
+    if (match != null && match.start >= bestIndex) {
+      if (match.start > bestIndex ||
+          bestKey == null ||
+          entry.key.length > bestKey.length) {
+        bestIndex = match.start;
+        bestKey = entry.value;
+      }
+    }
+  }
+  return bestKey ?? '';
+}
+
+/// Resolves a technician's canonical branch key from explicit `branchName`,
+/// linked `companyBranches`, or known branch/city `location`.
+String resolveUserBranchKey({
+  String? branchName,
+  String? location,
+  Iterable<String> companyBranches = const [],
+  Iterable<String> knownBranches = const [],
+}) {
+  final explicit = normalizeBranchLocationKey(branchName);
+  if (explicit.isNotEmpty) return explicit;
+  for (final b in companyBranches) {
+    final key = normalizeBranchLocationKey(b);
+    if (key.isNotEmpty) return key;
+  }
+  return extractKnownBranchKeyFromText(
+    location,
+    knownBranches: knownBranches,
+  );
 }

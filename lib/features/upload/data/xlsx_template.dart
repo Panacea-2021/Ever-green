@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 
 // The backend bulk uploads read the first row of every sheet as headers,
@@ -8,8 +9,8 @@ import 'package:file_picker/file_picker.dart';
 // a single sheet. Every cell is written as text; dates are YYYY-MM-DD.
 
 /// `uploadEquipmentData` headers. Name is required; Make, Model, Serial Number,
-/// and Manufacturer Date may be blank. A blank EG Serial Number is generated.
-/// TM Frequency is one of daily, weekly,
+/// Location, Floor, Description, Manufacturer Date, and Image URL may be blank.
+/// A blank EG Serial Number is generated. TM Frequency is one of daily, weekly,
 /// biweekly, monthly, bi_monthly, tri_monthly, quarterly, semi_annual,
 /// annual. Service Type is the name of an active service type (any case) or
 /// blank.
@@ -19,12 +20,13 @@ const equipmentTemplateHeaders = [
   'Model',
   'EG Serial Number',
   'Serial Number',
-  'Specifications',
   'Location',
+  'Floor',
   'Description',
   'TM Frequency',
   'Service Type',
   'Manufacturer Date',
+  'Image URL',
 ];
 
 const equipmentSampleRows = [
@@ -34,12 +36,13 @@ const equipmentSampleRows = [
     'FTKF50',
     '',
     '',
-    '1.5 Ton Inverter',
-    'Ground Floor - Billing Area',
+    'Billing Area',
+    'Ground Floor',
     'Main billing counter AC',
     'quarterly',
     'HVAC',
     '2025-06-15',
+    '',
   ],
   [
     'Chiller',
@@ -47,78 +50,84 @@ const equipmentSampleRows = [
     '30XA-252',
     'EG-SAMPLE-0002',
     '',
-    '250 TR Air Cooled',
     'Terrace',
+    'Top Floor',
     'Central cooling plant',
     'monthly',
     '',
     '2024-11-01',
+    '',
   ],
 ];
 
-/// `uploadCompanyData` headers. company_name and branch_name are required.
-/// Admin name/phone/email may all be blank; if supplied, all three are needed.
-/// A blank password imports with a temporary default. service_type: amc,
-/// non_amc or regular; blank stays unset. amc_type and dates are optional.
+/// `uploadCompanyData` headers matching the Create Company UI fields.
+/// Company Name, Branch Name, GST Number, Company Address, and optional
+/// Image URL are company details; Manager Name/Mobile Number/Manager
+/// Email/Password are optional (if supplied, Name, Mobile Number and Email
+/// are needed).
+/// service_type: amc, non_amc or regular; amc_type / AMC Category: c_amc or
+/// nc_amc; dates are YYYY-MM-DD.
 const companyTemplateHeaders = [
-  'company_name',
-  'branch_name',
-  'admin_name',
-  'admin_phone',
-  'admin_email',
-  'admin_password',
-  'admin_location',
-  'service_type',
-  'amc_type',
-  'start_date',
-  'end_date',
-  'company_email',
-  'company_location',
+  'Company Name',
+  'Branch Name',
+  'Company Email',
+  'GST Number',
+  'Company Address',
+  'Image URL',
+  'Service Type',
+  'AMC Category',
+  'Start Date',
+  'End Date',
+  'Manager Name',
+  'Mobile Number',
+  'Manager Email',
+  'Password',
 ];
 
 const companySampleRows = [
   [
     'Croma',
     'Madhapur',
-    'Ravi Kumar',
-    '9876543210',
-    'ravi.kumar@example.com',
-    'Ravi@123',
-    'Hyderabad',
+    'madhapur@croma.example.com',
+    '36AAACC1234F1Z5',
+    'Plot 12, Hitech City Road, Madhapur, Hyderabad',
+    '',
     'amc',
     'c_amc',
     '2026-11-01',
     '2027-10-31',
-    'madhapur@croma.example.com',
-    'Plot 12, Hitech City Road, Madhapur, Hyderabad',
+    'Ravi Kumar',
+    '9876543210',
+    'ravi.kumar@example.com',
+    'Ravi@123',
   ],
   [
     'DMart',
     'Kukatpally',
-    'Anita Sharma',
-    '9123456780',
-    'anita.sharma@example.com',
-    'Anita@123',
-    'Hyderabad',
+    'kukatpally@dmart.example.com',
+    '36AAACD5678G1Z2',
+    'KPHB Colony, Kukatpally, Hyderabad',
+    '',
     'non_amc',
     '',
     '',
     '',
-    'kukatpally@dmart.example.com',
-    'KPHB Colony, Kukatpally, Hyderabad',
+    'Anita Sharma',
+    '9123456780',
+    'anita.sharma@example.com',
+    'Anita@123',
   ],
 ];
 
-/// `uploadTechnicianData` headers (service engineers). Location and Password
-/// are optional; blank password uses a temporary default. Designation can be
-/// Senior Service Engineer, Service Engineer, or Cold Room Service Engineer.
+/// `uploadTechnicianData` headers (service engineers). Password is optional;
+/// blank password uses a temporary default. Designation can be Senior Service
+/// Engineer, Service Engineer, or Cold Room Service Engineer.
 const technicianTemplateHeaders = [
   'Name',
   'Phone',
   'Email',
   'Password',
   'Designation',
-  'Location',
 ];
 
 /// Supported designations include Senior Service Engineer, Service Engineer,
@@ -130,7 +139,6 @@ const technicianSampleRows = [
     'suresh.reddy@example.com',
     'Suresh@123',
     'Senior Service Engineer',
-    'Hyderabad',
   ],
   [
     'Kiran Rao',
@@ -138,7 +146,6 @@ const technicianSampleRows = [
     'kiran.rao@example.com',
     'Kiran@123',
     'Service Engineer',
-    'Secunderabad',
   ],
 ];
 
@@ -226,6 +233,465 @@ Uint8List buildXlsxTemplate(
     for (final e in files.entries) e.key: utf8.encode(e.value),
   });
 }
+
+/// Maps website/mobile Create Company Excel headers (lowercased, punctuation &
+/// spaces normalized to underscores) to backend `uploadCompanyData` keys.
+const Map<String, String> companyUploadHeaderAliases = {
+  'company_name': 'company_name',
+  'branch_name': 'branch_name',
+  'enter_branch_name': 'branch_name',
+  'company_email': 'company_email',
+  'gst_number': 'gst_number',
+  'gst': 'gst_number',
+  'gstin': 'gst_number',
+  'gstin_number': 'gst_number',
+  'company_address': 'company_location',
+  'company_location': 'company_location',
+  'address': 'company_location',
+  'image_url': 'image_url',
+  'image': 'image_url',
+  'company_image': 'image_url',
+  'company_image_url': 'image_url',
+  'logo': 'image_url',
+  'logo_url': 'image_url',
+  'service_type': 'service_type',
+  'amc_category': 'amc_type',
+  'amc_type': 'amc_type',
+  'start_date': 'start_date',
+  'end_date': 'end_date',
+  'manager_name': 'admin_name',
+  'company_manager_name': 'admin_name',
+  'admin_name': 'admin_name',
+  'name': 'admin_name',
+  'mobile_number': 'admin_phone',
+  'manager_mobile': 'admin_phone',
+  'manager_mobile_number': 'admin_phone',
+  'phone': 'admin_phone',
+  'admin_phone': 'admin_phone',
+  'manager_email': 'admin_email',
+  'company_manager_email': 'admin_email',
+  'email': 'admin_email',
+  'admin_email': 'admin_email',
+  'password': 'admin_password',
+  'manager_password': 'admin_password',
+  'admin_password': 'admin_password',
+};
+
+String _unescapeXml(String raw) => raw
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&amp;', '&');
+
+String _escapeXml(String raw) =>
+    const HtmlEscape(HtmlEscapeMode.element).convert(raw);
+
+List<String> _parseSharedStrings(String xml) {
+  final siRe = RegExp(r'<si\b[^>]*>(.*?)</si>', dotAll: true);
+  final tRe = RegExp(r'<t\b[^>]*>(.*?)</t>', dotAll: true);
+  return [
+    for (final si in siRe.allMatches(xml))
+      [
+        for (final t in tRe.allMatches(si.group(1) ?? ''))
+          _unescapeXml(t.group(1) ?? ''),
+      ].join(),
+  ];
+}
+
+String? _readCellText(
+  String attrs,
+  String inner,
+  List<String> sharedStrings,
+) {
+  final typeMatch = RegExp(r'''\bt="([^"]+)"''').firstMatch(attrs);
+  final type = typeMatch?.group(1);
+  if (type == 'inlineStr') {
+    final tRe = RegExp(r'<t\b[^>]*>(.*?)</t>', dotAll: true);
+    final parts = [
+      for (final m in tRe.allMatches(inner)) _unescapeXml(m.group(1) ?? ''),
+    ];
+    return parts.join();
+  }
+  final vMatch = RegExp(r'<v\b[^>]*>(.*?)</v>', dotAll: true).firstMatch(inner);
+  if (vMatch == null) return null;
+  final rawVal = vMatch.group(1) ?? '';
+  if (type == 's') {
+    final idx = int.tryParse(rawVal.trim());
+    if (idx == null || idx < 0 || idx >= sharedStrings.length) return null;
+    return sharedStrings[idx];
+  }
+  if (type == 'str' || type == null) {
+    return _unescapeXml(rawVal);
+  }
+  return null;
+}
+
+/// Maps website/mobile Service Engineer Excel headers (lowercased, punctuation
+/// & spaces normalized to underscores) to backend `uploadTechnicianData` keys.
+const Map<String, String> technicianUploadHeaderAliases = {
+  'name': 'name',
+  'full_name': 'name',
+  'engineer_name': 'name',
+  'technician_name': 'name',
+  'phone': 'phone',
+  'mobile': 'phone',
+  'mobile_number': 'phone',
+  'phone_number': 'phone',
+  'contact_number': 'phone',
+  'email': 'email',
+  'email_address': 'email',
+  'password': 'password',
+  'designation': 'designation',
+  'role': 'designation',
+  'access_type': 'designation',
+};
+
+/// Normalizes an uploaded service engineer `.xlsx` workbook so header aliases
+/// (e.g. `Mobile Number`, `Role`), designation labels (`Jr. Service Engineer`),
+/// map to backend `uploadTechnicianData` values and any `Location` column is
+/// removed.
+Uint8List normalizeTechnicianUploadWorkbook(Uint8List xlsxBytes) {
+  return _normalizeWorkbook(
+    xlsxBytes,
+    headerAliases: technicianUploadHeaderAliases,
+    removedHeaderKeys: const {'location'},
+    valueMapper: (mappedHeader, normalizedValue) {
+      if (mappedHeader == 'designation') {
+        return switch (normalizedValue) {
+          'senior_service_engineer' ||
+          'jr_service_engineer' ||
+          'jr._service_engineer' ||
+          'senior_technician' =>
+            'Senior Service Engineer',
+          'service_engineer' ||
+          'junior_service_engineer' ||
+          'junior_technician' ||
+          'technician' =>
+            'Service Engineer',
+          'cold_room_service_engineer' ||
+          'cold_room_technician' =>
+            'Cold Room Service Engineer',
+          _ => null,
+        };
+      }
+      return null;
+    },
+  );
+}
+
+/// Maps website/mobile Equipment Excel headers (lowercased, punctuation &
+/// spaces normalized to underscores) to backend `uploadEquipmentData` keys.
+const Map<String, String> equipmentUploadHeaderAliases = {
+  'floor': 'floor',
+  'floor_name': 'floor',
+  'floor_number': 'floor',
+  'equipment_floor': 'floor',
+  'image_url': 'image_url',
+  'image_urls': 'image_url',
+  'imageurl': 'image_url',
+  'imageurls': 'image_url',
+  'image': 'image_url',
+  'images': 'image_url',
+  'photo': 'image_url',
+  'pm_frequency': 'tm_frequency',
+  'tm_frequency': 'tm_frequency',
+};
+
+/// Normalizes an uploaded company `.xlsx` workbook so headers matching the
+/// Create Company UI (e.g. `Company Address`, `AMC Category`, `Manager Name`,
+/// `Mobile Number`, `Manager Email`, `Password`, `Image URL`) and UI values
+/// (`Non-AMC`, `C-AMC`, `NC-AMC`) are converted to the backend
+/// `uploadCompanyData` keys, while removing any legacy `admin_location` column.
+/// When [activeBranches] is provided, matching `branch_name` cells are
+/// normalized to their canonical active branch casing.
+Uint8List normalizeCompanyUploadWorkbook(
+  Uint8List xlsxBytes, {
+  Iterable<String>? activeBranches,
+}) {
+  final canonicalBranches = <String, String>{
+    for (final b in activeBranches ?? const <String>[])
+      if (b.trim().isNotEmpty) b.trim().toLowerCase(): b.trim(),
+  };
+  return _normalizeWorkbook(
+    xlsxBytes,
+    headerAliases: companyUploadHeaderAliases,
+    removedHeaderKeys: const {'admin_location'},
+    valueMapper: (mappedHeader, normalizedValue) {
+      if (mappedHeader == 'branch_name' && canonicalBranches.isNotEmpty) {
+        final rawKey = normalizedValue.replaceAll('_', ' ').trim();
+        return canonicalBranches[rawKey] ?? canonicalBranches[normalizedValue];
+      }
+      if (mappedHeader == 'service_type') {
+        return switch (normalizedValue) {
+          'amc' => 'amc',
+          'non_amc' => 'non_amc',
+          'regular' => 'regular',
+          _ => null,
+        };
+      }
+      if (mappedHeader == 'amc_type') {
+        return switch (normalizedValue) {
+          'c_amc' => 'c_amc',
+          'nc_amc' => 'nc_amc',
+          _ => null,
+        };
+      }
+      return null;
+    },
+  );
+}
+
+/// Returns the distinct non-empty branch names in row 2+ of an uploaded
+/// company `.xlsx` workbook that do not match any entry in [activeBranches]
+/// (case-insensitive). Returns an empty list if all branches match or
+/// [activeBranches] is empty.
+List<String> findInvalidBranchesInCompanyWorkbook(
+  Uint8List xlsxBytes,
+  Iterable<String> activeBranches,
+) {
+  final allowed = <String>{
+    for (final b in activeBranches)
+      if (b.trim().isNotEmpty) b.trim().toLowerCase(),
+  };
+  if (xlsxBytes.isEmpty || allowed.isEmpty) return const [];
+  try {
+    final archive = ZipDecoder().decodeBytes(xlsxBytes);
+    var sharedStrings = const <String>[];
+    for (final f in archive) {
+      if (f.isFile && f.name == 'xl/sharedStrings.xml') {
+        final raw = f.readBytes();
+        if (raw != null) {
+          sharedStrings = _parseSharedStrings(utf8.decode(raw));
+        }
+        break;
+      }
+    }
+    final rowRe = RegExp(
+      r'<row\b[^>]*\br="(\d+)"[^>]*>(.*?)</row>',
+      dotAll: true,
+    );
+    final cellRe = RegExp(
+      r'<c\b([^>]*)>(.*?)</c>|<c\b([^/>]*)\s*/>',
+      dotAll: true,
+    );
+    final refRe = RegExp(r'''\br="([A-Z]+)\d+"''');
+
+    final seenInvalid = <String>{};
+    final invalid = <String>[];
+
+    for (final f in archive) {
+      if (!f.isFile ||
+          !f.name.startsWith('xl/worksheets/sheet') ||
+          !f.name.endsWith('.xml')) {
+        continue;
+      }
+      final rawBytes = f.readBytes();
+      if (rawBytes == null) continue;
+      final xml = utf8.decode(rawBytes);
+
+      String? branchCol;
+      for (final rowMatch in rowRe.allMatches(xml)) {
+        final rowNum = int.tryParse(rowMatch.group(1) ?? '') ?? 0;
+        final rowBody = rowMatch.group(2) ?? '';
+        for (final cellMatch in cellRe.allMatches(rowBody)) {
+          final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
+          final inner = cellMatch.group(2);
+          if (inner == null) continue;
+          final text = _readCellText(attrs, inner, sharedStrings);
+          if (text == null) continue;
+          final col = refRe.firstMatch(attrs)?.group(1);
+          if (col == null) continue;
+          if (rowNum == 1) {
+            final key = text
+                .trim()
+                .replaceAll('*', '')
+                .trim()
+                .toLowerCase()
+                .replaceAll(RegExp(r'[\s\-_]+'), '_');
+            if (companyUploadHeaderAliases[key] == 'branch_name') {
+              branchCol = col;
+            }
+          } else if (branchCol != null && col == branchCol) {
+            final val = text.trim();
+            if (val.isNotEmpty && !allowed.contains(val.toLowerCase())) {
+              if (seenInvalid.add(val.toLowerCase())) {
+                invalid.add(val);
+              }
+            }
+          }
+        }
+      }
+    }
+    return invalid;
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Normalizes an uploaded equipment `.xlsx` workbook so `Floor` and
+/// `Image URL` / `Image URLs` headers map to `floor` / `image_url` and any
+/// legacy `Specifications` column is stripped.
+Uint8List normalizeEquipmentUploadWorkbook(Uint8List xlsxBytes) {
+  return _normalizeWorkbook(
+    xlsxBytes,
+    headerAliases: equipmentUploadHeaderAliases,
+    removedHeaderKeys: const {'specifications', 'specification'},
+  );
+}
+
+Uint8List _normalizeWorkbook(
+  Uint8List xlsxBytes, {
+  required Map<String, String> headerAliases,
+  Set<String> removedHeaderKeys = const {},
+  String? Function(String mappedHeader, String normalizedValue)? valueMapper,
+}) {
+  if (xlsxBytes.isEmpty) return xlsxBytes;
+  try {
+    final archive = ZipDecoder().decodeBytes(xlsxBytes);
+    var sharedStrings = const <String>[];
+    for (final f in archive) {
+      if (f.isFile && f.name == 'xl/sharedStrings.xml') {
+        final raw = f.readBytes();
+        if (raw != null) {
+          sharedStrings = _parseSharedStrings(utf8.decode(raw));
+        }
+        break;
+      }
+    }
+
+    final rowRe = RegExp(
+      r'(<row\b[^>]*\br="(\d+)"[^>]*>)(.*?)(</row>)',
+      dotAll: true,
+    );
+    final cellRe = RegExp(
+      r'<c\b([^>]*)>(.*?)</c>|<c\b([^/>]*)\s*/>',
+      dotAll: true,
+    );
+    final refRe = RegExp(r'''\br="([A-Z]+)\d+"''');
+    final fullRefRe = RegExp(r'''\br="([^"]+)"''');
+    final styleRe = RegExp(r'''\bs="([^"]+)"''');
+
+    var anyModified = false;
+    final updatedFiles = <String, Uint8List>{};
+
+    for (final f in archive) {
+      if (!f.isFile ||
+          !f.name.startsWith('xl/worksheets/sheet') ||
+          !f.name.endsWith('.xml')) {
+        continue;
+      }
+      final rawBytes = f.readBytes();
+      if (rawBytes == null) continue;
+      final xml = utf8.decode(rawBytes);
+      var sheetModified = false;
+      final colToMappedHeader = <String, String>{};
+      final removedCols = <String>{};
+
+      final rewritten = xml.replaceAllMapped(rowRe, (rowMatch) {
+        final rowOpen = rowMatch.group(1)!;
+        final rowNum = int.tryParse(rowMatch.group(2) ?? '') ?? 0;
+        final rowBody = rowMatch.group(3)!;
+        final rowClose = rowMatch.group(4)!;
+
+        if (rowNum == 1) {
+          final newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
+            final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
+            final inner = cellMatch.group(2);
+            if (inner == null) return cellMatch.group(0)!;
+            final text = _readCellText(attrs, inner, sharedStrings);
+            if (text == null) return cellMatch.group(0)!;
+            final normalizedKey = text
+                .trim()
+                .replaceAll('*', '')
+                .trim()
+                .toLowerCase()
+                .replaceAll(RegExp(r'[\s\-_]+'), '_');
+            final colLetter = refRe.firstMatch(attrs)?.group(1);
+            if (removedHeaderKeys.contains(normalizedKey)) {
+              if (colLetter != null) removedCols.add(colLetter);
+              sheetModified = true;
+              return '';
+            }
+            final mapped = headerAliases[normalizedKey];
+            if (mapped == null) return cellMatch.group(0)!;
+
+            if (colLetter != null && valueMapper != null) {
+              colToMappedHeader[colLetter] = mapped;
+            }
+
+            if (mapped == text.trim()) return cellMatch.group(0)!;
+            sheetModified = true;
+            final fullRef = fullRefRe.firstMatch(attrs)?.group(1);
+            final style = styleRe.firstMatch(attrs)?.group(1);
+            final rAttr = fullRef != null ? ' r="$fullRef"' : '';
+            final sAttr = style != null ? ' s="$style"' : '';
+            return '<c$rAttr$sAttr t="inlineStr">'
+                '<is><t xml:space="preserve">${_escapeXml(mapped)}</t></is></c>';
+          });
+          return '$rowOpen$newBody$rowClose';
+        }
+
+        if (rowNum > 1 &&
+            (colToMappedHeader.isNotEmpty || removedCols.isNotEmpty)) {
+          final newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
+            final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
+            final colLetter = refRe.firstMatch(attrs)?.group(1);
+            if (colLetter != null && removedCols.contains(colLetter)) {
+              sheetModified = true;
+              return '';
+            }
+            if (valueMapper == null) return cellMatch.group(0)!;
+            final inner = cellMatch.group(2);
+            if (inner == null) return cellMatch.group(0)!;
+            final mappedHeader =
+                colLetter != null ? colToMappedHeader[colLetter] : null;
+            if (mappedHeader == null) return cellMatch.group(0)!;
+            final text = _readCellText(attrs, inner, sharedStrings);
+            if (text == null) return cellMatch.group(0)!;
+            final key = text
+                .trim()
+                .toLowerCase()
+                .replaceAll(RegExp(r'[\s\-_]+'), '_');
+            final mappedValue = valueMapper(mappedHeader, key);
+            if (mappedValue == null || mappedValue == text.trim()) {
+              return cellMatch.group(0)!;
+            }
+            sheetModified = true;
+            final fullRef = fullRefRe.firstMatch(attrs)?.group(1);
+            final style = styleRe.firstMatch(attrs)?.group(1);
+            final rAttr = fullRef != null ? ' r="$fullRef"' : '';
+            final sAttr = style != null ? ' s="$style"' : '';
+            return '<c$rAttr$sAttr t="inlineStr">'
+                '<is><t xml:space="preserve">${_escapeXml(mappedValue)}</t></is></c>';
+          });
+          return '$rowOpen$newBody$rowClose';
+        }
+
+        return cellMatchFallback(rowMatch);
+      });
+
+      if (sheetModified) {
+        anyModified = true;
+        updatedFiles[f.name] = Uint8List.fromList(utf8.encode(rewritten));
+      }
+    }
+
+    if (!anyModified) return xlsxBytes;
+
+    final outArchive = Archive();
+    for (final f in archive) {
+      if (!f.isFile) continue;
+      final data = updatedFiles[f.name] ?? f.readBytes() ?? const <int>[];
+      outArchive.addFile(ArchiveFile(f.name, data.length, data));
+    }
+    return Uint8List.fromList(ZipEncoder().encode(outArchive));
+  } catch (_) {
+    return xlsxBytes;
+  }
+}
+
+String cellMatchFallback(Match m) => m.group(0)!;
 
 /// Lets the user save the sample workbook; returns the saved path, or null
 /// when cancelled.

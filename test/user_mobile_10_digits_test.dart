@@ -70,17 +70,29 @@ void main() {
             w is TextField &&
             w.decoration?.hintText == 'Enter 10-digit mobile number',
       );
-      await tester.enterText(phoneField, '12345678901');
+      for (final dummy in ['1000000000', '9000000000', '9999999999']) {
+        await tester.enterText(phoneField, dummy);
+        await tester.pump();
+        expect(find.text('Please enter a valid Mobile Number'), findsOneWidget);
+        await tester.tap(find.text('Update'));
+        await tester.pumpAndSettle();
+        expect(submitted, isNull);
+      }
+
+      await tester.enterText(phoneField, '');
+      await tester.pump();
+      await tester.enterText(phoneField, '91234567890');
       await tester.pump();
 
       final controller = tester.widget<TextField>(phoneField).controller!;
-      expect(controller.text, '1234567890');
+      expect(controller.text, '9123456789');
+      expect(find.text('Please enter a valid Mobile Number'), findsNothing);
 
       await tester.tap(find.text('Update'));
       await tester.pumpAndSettle();
 
       expect(submitted, isNotNull);
-      expect(submitted!.phone, '1234567890');
+      expect(submitted!.phone, '9123456789');
     });
   });
 
@@ -126,6 +138,19 @@ void main() {
 
         final text = tester.widget<TextField>(mobileField.first).controller!.text;
         expect(text, '9876543210');
+
+        for (final dummy in ['1000000000', '9000000000', '9999999999']) {
+          await tester.enterText(mobileField.first, dummy);
+          await tester.pump();
+          expect(
+            find.text('Please enter a valid Mobile Number'),
+            findsOneWidget,
+          );
+        }
+
+        await tester.enterText(mobileField.first, '9876543210');
+        await tester.pump();
+        expect(find.text('Please enter a valid Mobile Number'), findsNothing);
       });
     }
   });

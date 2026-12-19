@@ -52,10 +52,13 @@ class ApiClient {
     T Function(dynamic data)? parser,
   }) async {
     return ErrorHandler.guardAsync(() async {
-      final response = await _dio.get<dynamic>(
-        path,
-        queryParameters: queryParameters,
-        options: options,
+      final response = await _runWithTransientRetry(
+        canRetry: true,
+        request: () => _dio.get<dynamic>(
+          path,
+          queryParameters: queryParameters,
+          options: options,
+        ),
       );
       return _parseResponse(response, parser);
     });
@@ -69,14 +72,44 @@ class ApiClient {
     T Function(dynamic data)? parser,
   }) async {
     return ErrorHandler.guardAsync(() async {
-      final response = await _dio.post<dynamic>(
-        path,
-        data: data,
-        queryParameters: queryParameters,
-        options: options,
+      final response = await _runWithTransientRetry(
+        canRetry: _isReadOnlyPostPath(path),
+        request: () => _dio.post<dynamic>(
+          path,
+          data: data,
+          queryParameters: queryParameters,
+          options: options,
+        ),
       );
       return _parseResponse(response, parser);
     });
+  }
+
+  static bool _isReadOnlyPostPath(String path) {
+    final normalized = path.trim().toLowerCase();
+    return normalized.startsWith('user/get') ||
+        normalized == 'user/companiesstats' ||
+        normalized == 'user/slacompliancereport' ||
+        normalized == 'user/technicianperformance';
+  }
+
+  static bool _isTransientDioError(DioException error) {
+    if (error.type == DioExceptionType.connectionError) return true;
+    final code = error.response?.statusCode;
+    return code == 502 || code == 503 || code == 504;
+  }
+
+  Future<Response<T>> _runWithTransientRetry<T>({
+    required bool canRetry,
+    required Future<Response<T>> Function() request,
+  }) async {
+    try {
+      return await request();
+    } on DioException catch (error) {
+      if (!canRetry || !_isTransientDioError(error)) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      return request();
+    }
   }
 
   Future<Either<Failure, T>> put<T>(
