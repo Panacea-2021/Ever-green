@@ -1,8 +1,15 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/models/backend_models.dart';
 import 'package:evergreen/features/amcs/data/amc_provider.dart';
 import 'package:evergreen/features/amcs/domain/models/amc_contract.dart';
+import 'package:evergreen/features/amcs/presentation/screens/amc_renewals_screen.dart';
+import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/users/data/user_provider.dart';
+import 'package:evergreen/shared/providers/auth_state_provider.dart';
 
 /// A production-shaped company row: `service_type` / `amc_type` NULL (created
 /// before the field existed) but with contract dates.
@@ -260,5 +267,190 @@ void main() {
       expect(addMonthsClamped(DateTime(2027, 8, 31), 6), DateTime(2028, 2, 29));
       expect(addMonthsClamped(DateTime(2028, 2, 29), 12), DateTime(2029, 2, 28));
     });
+  });
+
+  group('AmcRenewalsScreen (mobile matches web)', () {
+    String isoDayOffset(int offset) {
+      final now = DateTime.now();
+      final d = DateTime(now.year, now.month, now.day + offset);
+      final m = d.month.toString().padLeft(2, '0');
+      final dd = d.day.toString().padLeft(2, '0');
+      return '${d.year}-$m-${dd}T00:00:00.000Z';
+    }
+
+    Company amcCompany({
+      required int id,
+      required String name,
+      required String branch,
+      required int endOffsetDays,
+      bool isActive = true,
+      String? pocName,
+    }) {
+      return Company.fromJson({
+        'id': id,
+        'name': name,
+        'branch_name': branch,
+        'service_type': 'amc',
+        'amc_type': 'c_amc',
+        'start_date': isoDayOffset(endOffsetDays - 365),
+        'end_date': isoDayOffset(endOffsetDays),
+        'is_active': isActive,
+        if (pocName != null)
+          'poc_details': {
+            'user': {'id': 900 + id, 'name': pocName, 'phone': '9000000000'},
+          },
+      });
+    }
+
+    testWidgets(
+      'shows 4 filter tiles with counts and Company Manager / Mobile Number matching web',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final companies = [
+          amcCompany(
+            id: 10,
+            name: 'Expired Co',
+            branch: 'Hyderabad',
+            endOffsetDays: -5,
+            pocName: 'Old POC Name',
+          ),
+          amcCompany(
+            id: 20,
+            name: 'Due Today Co',
+            branch: 'Bangalore',
+            endOffsetDays: 0,
+          ),
+          amcCompany(
+            id: 30,
+            name: 'Expiring Soon Co',
+            branch: 'Chennai',
+            endOffsetDays: 10,
+          ),
+          // Active (>30d) and inactive should be excluded from renewals.
+          amcCompany(
+            id: 40,
+            name: 'Active Co',
+            branch: 'Pune',
+            endOffsetDays: 90,
+          ),
+          amcCompany(
+            id: 50,
+            name: 'Inactive Co',
+            branch: 'Mumbai',
+            endOffsetDays: -2,
+            isActive: false,
+          ),
+        ];
+
+        final users = [
+          const User(
+            id: '101',
+            email: 'mgr@expired.co',
+            name: 'Ramesh Manager',
+            role: UserRole.clientAdmin,
+            phone: '9876543210',
+            companies: [UserCompany(id: 10, name: 'Expired Co')],
+          ),
+        ];
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+              companiesProvider.overrideWith((ref) async => companies),
+              usersListProvider.overrideWith((ref) async => users),
+            ],
+            child: const MaterialApp(home: AmcRenewalsScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // All 4 web filter tiles are present with exact counts.
+        expect(find.byKey(const ValueKey('web-filter-All')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('web-filter-Expiring Soon')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('web-filter-Expired')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('web-filter-Due')), findsOneWidget);
+
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('web-filter-All')),
+            matching: find.text('3'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('web-filter-Expiring Soon')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('web-filter-Expired')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('web-filter-Due')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
+
+        // No misleading "<allCount> due" badge in the header.
+        expect(find.text('3 due'), findsNothing);
+
+        // Card displays Company Manager & Mobile Number like web (not POC).
+        expect(find.text('Expired Co'), findsOneWidget);
+        expect(find.text('Company Manager: Ramesh Manager'), findsOneWidget);
+        expect(find.text('Mobile Number: 9876543210'), findsOneWidget);
+        expect(find.textContaining('POC Old POC Name'), findsNothing);
+
+        // Unassigned company falls back identically to web.
+        expect(find.text('Due Today Co'), findsOneWidget);
+        expect(find.text('Company Manager: Not Assigned'), findsWidgets);
+        expect(find.text('Mobile Number: Not Available'), findsWidgets);
+
+        // Active & inactive companies are excluded.
+        expect(find.text('Active Co'), findsNothing);
+        expect(find.text('Inactive Co'), findsNothing);
+
+        // Tapping filter tiles narrows the visible list identically to web.
+        await tester.tap(find.byKey(const ValueKey('web-filter-Due')));
+        await tester.pumpAndSettle();
+        expect(find.text('Due Today Co'), findsOneWidget);
+        expect(find.text('Expired Co'), findsNothing);
+        expect(find.text('Expiring Soon Co'), findsNothing);
+
+        await tester.tap(
+          find.byKey(const ValueKey('web-filter-Expiring Soon')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Expiring Soon Co'), findsOneWidget);
+        expect(find.text('Due Today Co'), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('web-filter-Expired')));
+        await tester.pumpAndSettle();
+        expect(find.text('Expired Co'), findsOneWidget);
+        expect(find.text('Expiring Soon Co'), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('web-filter-All')));
+        await tester.pumpAndSettle();
+        expect(find.text('Expired Co'), findsOneWidget);
+        expect(find.text('Due Today Co'), findsOneWidget);
+      },
+    );
   });
 }
