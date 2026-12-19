@@ -18,10 +18,17 @@ import '../../../users/data/user_provider.dart';
 import '../../../users/data/users_repository.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
-  const EditProfileScreen({super.key, this.imagePickerOverride});
+  const EditProfileScreen({
+    super.key,
+    this.imagePickerOverride,
+    this.isWebOverride,
+  });
 
   /// Optional test hook overriding camera/gallery selection.
   final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
+
+  /// Optional test hook overriding [kIsWeb].
+  final bool? isWebOverride;
 
   @override
   ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -40,6 +47,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   bool _isLoading = false;
   DateTime? _dateOfBirth;
+
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
 
   /// Photo picked in this session; uploaded when the profile is saved.
   XFile? _pickedPhoto;
@@ -367,7 +376,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               child: SingleChildScrollView(
                 child: Column(
                   children: [
-                    _buildHeader(context),
+                    if (!_isWeb)
+                      _buildHeader(context)
+                    else
+                      const SizedBox(height: 24),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Container(

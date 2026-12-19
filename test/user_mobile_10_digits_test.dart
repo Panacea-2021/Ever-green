@@ -205,6 +205,37 @@ void main() {
         '9988776655',
       );
     });
+
+    testWidgets('hides duplicate inner back arrow button on web',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              const User(
+                id: '1',
+                name: 'Admin',
+                email: 'admin@test.com',
+                phone: '9876543210',
+                role: UserRole.superAdmin,
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: EditProfileScreen(isWebOverride: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.arrow_back_ios_new), findsNothing);
+    });
   });
 
   group('CreateAmcScreen Company Manager 10-digit mobile enforcement', () {
