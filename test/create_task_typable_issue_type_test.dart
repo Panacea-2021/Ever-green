@@ -1,7 +1,9 @@
 import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/models/backend_models.dart' as backend;
+import 'package:evergreen/features/amcs/data/equipment_provider.dart';
 import 'package:evergreen/features/amcs/presentation/screens/add_task_screen.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/branches/data/branch_provider.dart';
 import 'package:evergreen/features/tasks/data/task_provider.dart';
 import 'package:evergreen/features/tasks/domain/models/task_item.dart';
 import 'package:evergreen/features/tasks/presentation/screens/task_details_screen.dart';
@@ -443,5 +445,165 @@ void main() {
 
     expect(find.text('Issue Type'), findsOneWidget);
     expect(find.text('Electrical Fault'), findsOneWidget);
+  });
+
+  testWidgets(
+      'TaskDetailsScreen resolves Floor via equipmentsProvider when equipmentInfoProvider fails or lacks floor, and refreshes missing issueTypeId',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    var issueFetchCalls = 0;
+    final taskWithoutFloor = backend.ServiceTask.fromJson({
+      'id': 603,
+      'status': 'open',
+      'task': {
+        'id': 93,
+        'ticket_no': 'EG-93',
+        'name': 'Chiller noise',
+        'description': 'Vibration',
+        'issue_type_link': 88,
+        'equipment': {
+          'id': 42,
+          'name': 'Walk-in Freezer',
+          'eg_serial_number': 'EG-42',
+          'company_link': 10,
+        },
+      },
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.clientAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '12',
+              name: 'CM',
+              email: 'cm@acme.com',
+              role: UserRole.clientAdmin,
+            ),
+          ),
+          tasksProvider.overrideWith((ref) async => [taskWithoutFloor]),
+          issueTypesProvider.overrideWith((ref) async {
+            issueFetchCalls++;
+            if (issueFetchCalls == 1) return existingIssueTypes;
+            return [
+              ...existingIssueTypes,
+              const backend.IssueType(id: 88, name: 'Compressor Vibration'),
+            ];
+          }),
+          allIssueTypesProvider.overrideWith((ref) async => const []),
+          equipmentInfoProvider('42').overrideWith(
+            (ref) async => throw const ForeignEquipmentException(),
+          ),
+          equipmentsProvider(10).overrideWith(
+            (ref) async => const [
+              backend.Equipment(
+                id: 42,
+                name: 'Walk-in Freezer',
+                egSerialNumber: 'EG-42',
+                companyId: 10,
+                floor: '3rd Floor',
+              ),
+            ],
+          ),
+          usersListProvider.overrideWith((ref) async => const []),
+          taskTimelineProvider(93).overrideWith((ref) async => const []),
+        ],
+        child: const MaterialApp(
+          home: TaskDetailsScreen(taskId: '93'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Compressor Vibration'), findsOneWidget);
+    expect(find.text('3rd Floor'), findsWidgets);
+  });
+
+  testWidgets(
+      'Edit Task pre-fills Issue Type and loads Floor into Equipment Specifications even when task equipment lacks floor',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final editingTask = backend.ServiceTask.fromJson({
+      'id': 604,
+      'status': 'open',
+      'task': {
+        'id': 94,
+        'ticket_no': 'EG-94',
+        'name': 'Door seal broken',
+        'description': 'Cold air leak',
+        'call_type': 'breakdown',
+        'equipment': {
+          'id': 42,
+          'name': 'Walk-in Freezer',
+          'eg_serial_number': 'EG-42',
+          'company_link': 10,
+        },
+      },
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              name: 'Super Admin',
+              email: 'admin@evergreen.com',
+              role: UserRole.superAdmin,
+            ),
+          ),
+          tasksProvider.overrideWith((ref) async => [editingTask]),
+          companiesProvider.overrideWith((ref) async => [company]),
+          issueTypesProvider.overrideWith((ref) async => const []),
+          allIssueTypesProvider.overrideWith((ref) async => const []),
+          equipmentsProvider(10).overrideWith(
+            (ref) async => const [
+              backend.Equipment(
+                id: 42,
+                name: 'Walk-in Freezer',
+                egSerialNumber: 'EG-42',
+                companyId: 10,
+                floor: 'Basement 2',
+              ),
+            ],
+          ),
+          equipmentInfoProvider('42').overrideWith(
+            (ref) async => const EquipmentInfo(
+              equipment: backend.Equipment(
+                id: 42,
+                name: 'Walk-in Freezer',
+                egSerialNumber: 'EG-42',
+                companyId: 10,
+                floor: 'Basement 2',
+              ),
+            ),
+          ),
+          branchesProvider.overrideWith((ref) async => const []),
+        ],
+        child: const MaterialApp(
+          home: AddTaskScreen(
+            companyId: '10',
+            editTask: {'taskId': '94'},
+            isEdit: true,
+            isWebOverride: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final issueField = tester.widget<TextField>(
+      find.byKey(const ValueKey('create-task-issue-type-field')),
+    );
+    expect(issueField.controller?.text, 'Breakdown');
+    expect(find.text('Basement 2'), findsOneWidget);
   });
 }

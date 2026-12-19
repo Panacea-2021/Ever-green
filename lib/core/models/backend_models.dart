@@ -1046,7 +1046,19 @@ class ServiceTask {
           .whereType<Map<String, dynamic>>()
           .map(HoldReason.fromJson)
           .toList(),
-      equipment: equipment == null ? null : Equipment.fromJson(equipment),
+      equipment: () {
+        if (equipment == null) return null;
+        final outerFloor = task['floor'] ??
+            task['floor_name'] ??
+            task['floorName'] ??
+            json['floor'] ??
+            json['floor_name'] ??
+            json['floorName'];
+        if (outerFloor != null && equipment['floor'] == null) {
+          return Equipment.fromJson({...equipment, 'floor': outerFloor});
+        }
+        return Equipment.fromJson(equipment);
+      }(),
       client: TaskPerson.fromJson(json['client']),
       technician: TaskPerson.fromJson(json['technician']),
       raisedBy: TaskPerson.fromJson(json['raised_by']),

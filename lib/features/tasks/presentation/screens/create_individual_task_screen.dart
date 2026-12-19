@@ -9,8 +9,10 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart' show IssueType;
 import '../../../../core/router/routes.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
+import '../../../auth/domain/models/user_model.dart';
 import '../../../branches/data/branch_provider.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
@@ -218,6 +220,11 @@ class _CreateIndividualTaskScreenState
     final cachedMatch = _matchIssueType(cachedIssueTypes, normalized);
     if (cachedMatch != null) return cachedMatch;
 
+    final role = ref.read(currentUserRoleProvider);
+    if (role != UserRole.superAdmin && role != UserRole.manager) {
+      return null;
+    }
+
     final repo = ref.read(evergreenRepositoryProvider);
     try {
       final created = await repo.createIssueType(name);
@@ -232,11 +239,8 @@ class _CreateIndividualTaskScreenState
       final allRefreshed = await repo.getIssueTypes(includeInactive: true);
       final inactiveMatch = _matchIssueType(allRefreshed, normalized);
       if (inactiveMatch != null) return inactiveMatch;
-      if (mounted) {
-        _snack('Could not resolve issue type "$name". Please try again.');
-      }
       return null;
-    } catch (e) {
+    } catch (_) {
       try {
         final existing = await repo.getIssueTypes();
         final match = _matchIssueType(existing, normalized);
@@ -245,7 +249,6 @@ class _CreateIndividualTaskScreenState
         final inactiveMatch = _matchIssueType(allExisting, normalized);
         if (inactiveMatch != null) return inactiveMatch;
       } catch (_) {}
-      if (mounted) _snack('$e');
       return null;
     }
   }
@@ -271,7 +274,7 @@ class _CreateIndividualTaskScreenState
       final cachedTypes =
           ref.read(issueTypesProvider).valueOrNull ?? const <IssueType>[];
       issueType = await _resolveTypedIssueType(issueTypeText, cachedTypes);
-      if (issueType == null || !mounted) return;
+      if (!mounted) return;
     }
 
     final branchArg = _resolveBranchName(address);
@@ -287,6 +290,7 @@ class _CreateIndividualTaskScreenState
               name: title,
               description: _descriptionController.text.trim(),
               issueType: issueType,
+              issueTypeName: issueTypeText.isEmpty ? null : issueTypeText,
               branchName: branchArg,
               priority: _priority,
               companyName: companyName,
@@ -320,6 +324,7 @@ class _CreateIndividualTaskScreenState
             name: title,
             description: _descriptionController.text.trim(),
             issueType: issueType,
+            issueTypeName: issueTypeText.isEmpty ? null : issueTypeText,
             branchName: branchArg,
             priority: _priority,
             companyName: companyName.isNotEmpty ? companyName : null,
