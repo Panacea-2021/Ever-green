@@ -10,10 +10,10 @@ import 'package:file_picker/file_picker.dart';
 
 /// `uploadEquipmentData` headers. Name is required; Make, Model, Serial Number,
 /// Location, Floor, Description, Manufacturer Date, and Image URL may be blank.
-/// A blank EG Serial Number is generated. TM Frequency is one of daily, weekly,
+/// A blank EG Serial Number is generated. PM Frequency is one of daily, weekly,
 /// biweekly, monthly, bi_monthly, tri_monthly, quarterly, semi_annual,
-/// annual. Service Type is the name of an active service type (any case) or
-/// blank.
+/// annual (or Add Equipment labels such as 3 Months, 6 Months, Yearly).
+/// Service Type is the name of an active service type (any case) or blank.
 const equipmentTemplateHeaders = [
   'Name',
   'Make',
@@ -23,7 +23,7 @@ const equipmentTemplateHeaders = [
   'Location',
   'Floor',
   'Description',
-  'TM Frequency',
+  'PM Frequency',
   'Service Type',
   'Manufacturer Date',
   'Image URL',
@@ -396,6 +396,8 @@ const Map<String, String> equipmentUploadHeaderAliases = {
   'photo': 'image_url',
   'pm_frequency': 'tm_frequency',
   'tm_frequency': 'tm_frequency',
+  'maintenance_frequency': 'tm_frequency',
+  'frequency': 'tm_frequency',
 };
 
 /// Normalizes an uploaded company `.xlsx` workbook so headers matching the
@@ -529,14 +531,29 @@ List<String> findInvalidBranchesInCompanyWorkbook(
   }
 }
 
-/// Normalizes an uploaded equipment `.xlsx` workbook so `Floor` and
-/// `Image URL` / `Image URLs` headers map to `floor` / `image_url` and any
-/// legacy `Specifications` column is stripped.
+/// Normalizes an uploaded equipment `.xlsx` workbook so `PM Frequency`,
+/// `Floor`, and `Image URL` / `Image URLs` headers map to `tm_frequency` /
+/// `floor` / `image_url`, Add Equipment frequency labels (e.g. `3 Months`,
+/// `6 Months`, `Yearly`) map to backend keys, and any legacy `Specifications`
+/// column is stripped.
 Uint8List normalizeEquipmentUploadWorkbook(Uint8List xlsxBytes) {
   return _normalizeWorkbook(
     xlsxBytes,
     headerAliases: equipmentUploadHeaderAliases,
     removedHeaderKeys: const {'specifications', 'specification'},
+    valueMapper: (mappedHeader, normalizedValue) {
+      if (mappedHeader == 'tm_frequency') {
+        return switch (normalizedValue) {
+          'bi_weekly' => 'biweekly',
+          '3_months' => 'quarterly',
+          '6_months' => 'semi_annual',
+          'semi_annually' => 'semi_annual',
+          'yearly' => 'annual',
+          _ => null,
+        };
+      }
+      return null;
+    },
   );
 }
 

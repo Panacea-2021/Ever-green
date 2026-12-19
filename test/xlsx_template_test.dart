@@ -303,12 +303,14 @@ void main() {
     expect(sheetXml, isNot(contains('>Hyderabad</t>')));
   });
 
-  test('equipment sample frequencies are tm_frequency keys', () {
+  test('equipment sample frequencies use PM Frequency header and valid keys', () {
     const allowed = {
       'daily', 'weekly', 'biweekly', 'monthly', 'bi_monthly', //
       'tri_monthly', 'quarterly', 'semi_annual', 'annual',
     };
-    final i = equipmentTemplateHeaders.indexOf('TM Frequency');
+    expect(equipmentTemplateHeaders, isNot(contains('TM Frequency')));
+    final i = equipmentTemplateHeaders.indexOf('PM Frequency');
+    expect(i, isNonNegative);
     for (final row in equipmentSampleRows) {
       expect(allowed, contains(row[i]));
     }
@@ -337,7 +339,7 @@ void main() {
   });
 
   test(
-      'normalizeEquipmentUploadWorkbook maps Floor and Image URLs and strips Specifications column',
+      'normalizeEquipmentUploadWorkbook maps PM Frequency, Floor and Image URLs and strips Specifications column',
       () {
     final built = buildXlsxTemplate(
       [
@@ -345,6 +347,7 @@ void main() {
         'Specifications',
         'Location',
         'Floor',
+        'PM Frequency',
         'Image URLs',
       ],
       rows: [
@@ -353,7 +356,24 @@ void main() {
           'Legacy Spec',
           'Lobby',
           'First Floor',
+          '3 Months',
           'https://cdn.example.com/ac.png',
+        ],
+        [
+          'Chiller',
+          'Old Spec',
+          'Terrace',
+          'Top Floor',
+          '6 Months',
+          '',
+        ],
+        [
+          'AHU',
+          '',
+          'Basement',
+          'B1',
+          'Yearly',
+          '',
         ],
       ],
     );
@@ -366,6 +386,10 @@ void main() {
     expect(sheetXml, contains('>Location</t>'));
     expect(sheetXml, contains('>floor</t>'));
     expect(sheetXml, contains('>First Floor</t>'));
+    expect(sheetXml, contains('>tm_frequency</t>'));
+    expect(sheetXml, contains('>quarterly</t>'));
+    expect(sheetXml, contains('>semi_annual</t>'));
+    expect(sheetXml, contains('>annual</t>'));
     expect(sheetXml, contains('>image_url</t>'));
     expect(sheetXml, contains('>https://cdn.example.com/ac.png</t>'));
     expect(sheetXml, isNot(contains('Specifications')));
