@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
-
 import '../../../core/auth/permissions.dart';
 import '../../../core/models/backend_models.dart';
 import '../../../core/router/routes.dart';
@@ -7,7 +5,7 @@ import '../../auth/domain/models/user_model.dart';
 
 /// The result groups shown as tabs on the global search screen.
 enum SearchTab {
-  companies(kIsWeb ? 'AMCs' : 'Companies'),
+  companies('AMCs'),
   equipments('Equipments'),
   tasks('Tasks'),
   reports('Reports'),

@@ -655,7 +655,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _summaryDivider(),
       _summaryCell(
         Icons.apartment_outlined,
-        'Companies',
+        'AMCs',
         companyCount,
         _Palette.amber,
         onTap: _open(Routes.amcs),

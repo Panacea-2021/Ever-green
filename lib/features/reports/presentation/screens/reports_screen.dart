@@ -1828,9 +1828,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               _amcCard!,
               Icons.list_alt,
               child: companies == null
-                  ? Text(
-                      _isWeb ? 'Loading AMCs...' : 'Loading companies...',
-                      style: const TextStyle(
+                  ? const Text(
+                      'Loading AMCs...',
+                      style: TextStyle(
                         fontFamily: 'Montserrat',
                         fontSize: 13,
                       ),
@@ -1892,7 +1892,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   Widget _amcCompanyList(List<Company> companies) {
     if (companies.isEmpty) {
       return Text(
-        _isWeb ? 'No AMCs in this group' : 'No companies in this group',
+        'No AMCs in this group',
         style: TextStyle(
           fontFamily: 'Montserrat',
           fontSize: 13,

@@ -175,7 +175,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                   if (companiesAsync.hasValue) ...[
                     CountHeader(
                       label: _serviceTypeFilter == _TypeFilter.all
-                          ? 'Companies'
+                          ? 'AMCs'
                           : _serviceTypeFilter.label,
                       count: counts[_serviceTypeFilter] ?? 0,
                     ),
@@ -207,9 +207,9 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
                                       child: AmcEmptyState(
                                         message: companies.isEmpty
                                             ? canManage
-                                                ? 'No companies yet'
-                                                : 'No companies are linked to your account. Ask your administrator to link your user to the company.'
-                                            : 'No companies found',
+                                                ? 'No AMCs yet'
+                                                : 'No AMCs are linked to your account. Ask your administrator to link your user to the company.'
+                                            : 'No AMCs found',
                                       ),
                                     ),
                                   ],
@@ -347,7 +347,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
 
           // Title
           const Text(
-            'Companies',
+            'AMCs',
             style: TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 20,
@@ -483,7 +483,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
           isDense: true,
           filled: true,
           fillColor: Colors.white,
-          hintText: 'Search Companies',
+          hintText: 'Search AMCs',
           hintStyle: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 16,
