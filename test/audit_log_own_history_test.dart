@@ -139,6 +139,59 @@ void main() {
   });
 
   test(
+      'EG Manager does not see Super Admin logs even when target/actor role fields vary',
+      () {
+    const egManager = User(
+      id: '10',
+      email: 'eg@evergreen.com',
+      phone: '9876543210',
+      name: 'Ajay EG',
+      role: UserRole.manager,
+    );
+
+    final superAdminTargetUserRow = AuditLogEntry.fromBackend({
+      'id': '201',
+      'actor_name': 'Super Boss',
+      'actor_role': 'eg_super_admin',
+      'user_id': 10,
+      'user_phone': '9876543210',
+      'user_email': 'eg@evergreen.com',
+      'action': 'updated',
+      'entity': 'user',
+      'entity_name': 'Ajay EG',
+      'created_at': '2026-12-19T10:00:00Z',
+    });
+
+    final superAdminNestedRoleRow = AuditLogEntry.fromBackend({
+      'id': '202',
+      'actor': {
+        'id': 1,
+        'name': 'Super Boss',
+        'role': 'eg_super_admin',
+      },
+      'action': 'created',
+      'entity': 'amc',
+      'entity_name': 'New AMC',
+      'created_at': '2026-12-19T10:05:00Z',
+    });
+
+    final egManagerOwnRow = AuditLogEntry.fromBackend({
+      'id': '203',
+      'actor_id': 10,
+      'actor_name': 'Ajay EG',
+      'actor_role': 'eg_admin',
+      'action': 'created',
+      'entity': 'task',
+      'entity_name': 'EG Own Task',
+      'created_at': '2026-12-19T10:10:00Z',
+    });
+
+    expect(superAdminTargetUserRow.isOwnedByUser(egManager), isFalse);
+    expect(superAdminNestedRoleRow.isOwnedByUser(egManager), isFalse);
+    expect(egManagerOwnRow.isOwnedByUser(egManager), isTrue);
+  });
+
+  test(
       'AuditLogController backfills across pages until signed-in user own logs are found',
       () async {
     final otherPage1 = List.generate(

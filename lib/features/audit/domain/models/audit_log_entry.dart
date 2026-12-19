@@ -267,7 +267,14 @@ class AuditLogEntry {
     final actorMap = json['actor'] is Map
         ? Map<String, dynamic>.from(json['actor'] as Map)
         : null;
-    final rawRole = str(json['actor_role'] ?? actorMap?['access_level']);
+    final rawRole = str(
+      json['actor_role'] ??
+          json['actorRole'] ??
+          actorMap?['access_level'] ??
+          actorMap?['role'] ??
+          json['access_level'] ??
+          json['role'],
+    );
     final actorName =
         str(json['actor_name']).isNotEmpty ? str(json['actor_name']) : str(actorMap?['name']);
     return AuditLogEntry(
