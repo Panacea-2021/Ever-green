@@ -497,7 +497,9 @@ void main() {
           find.ancestor(of: find.text('Tasks').first, matching: find.byType(InkWell)).first;
       expect(find.descendant(of: tasksCard, matching: find.text('12')), findsOneWidget);
 
-      // Reports Open Tasks = 2 (open only); Closed Tasks = 2 (Confirmed/Closed only, NOT 4+2=6).
+      // Reports Open Tasks = 2 (open only); Confirmed Tasks = 2 (Confirmed/Closed only, NOT 4+2=6).
+      expect(find.text('Confirmed Tasks'), findsOneWidget);
+      expect(find.text('Closed Tasks'), findsNothing);
       final openReport =
           tester.widget<Text>(find.byKey(const ValueKey('web-report-open-tasks-count')));
       final closedReport =
