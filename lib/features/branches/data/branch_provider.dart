@@ -55,10 +55,6 @@ class BranchRepository {
   final KeyValueStore store;
   final List<String> Function() seedBranchNames;
 
-  /// Cached discovery of whether backend branch endpoints are missing (404),
-  /// reset if a future call ever reaches a live endpoint or in fresh instances.
-  bool _useLocalFallback = false;
-
   BranchRepository({
     required this.api,
     required this.store,
@@ -89,19 +85,23 @@ class BranchRepository {
   static bool _isMissingEndpointError(Object error) {
     if (error is FailureException) {
       final f = error.failure;
-      if (f is ServerFailure && (f.statusCode == 404 || f.statusCode == 501)) {
+      if (f is ServerFailure &&
+          (f.statusCode == 404 || f.statusCode == 405 || f.statusCode == 501)) {
         return true;
       }
-      if (f is NetworkFailure && f.statusCode == 404) {
+      if (f is NetworkFailure &&
+          (f.statusCode == 404 || f.statusCode == 405)) {
         return true;
       }
     }
     final msg = error.toString().toLowerCase();
     return msg.contains('404') ||
-        msg.contains('cannot get') ||
-        msg.contains('cannot post') ||
-        msg.contains('route not found') ||
-        msg.contains('not found');
+        msg.contains('405') ||
+        msg.contains('cannot get ') ||
+        msg.contains('cannot post ') ||
+        msg.contains('cannot put ') ||
+        msg.contains('cannot delete ') ||
+        msg.contains('route not found');
   }
 
   Future<List<Branch>> _readOrSeedLocal() async {
@@ -165,12 +165,28 @@ class BranchRepository {
   }
 
   Future<List<Branch>> getBranches({bool includeInactive = false}) async {
-    if (!_useLocalFallback) {
+    try {
+      final body = unwrap(
+        await api.post<dynamic>(
+          'user/getBranches',
+          data: {if (includeInactive) 'include_inactive': true},
+        ),
+      );
+      final parsed = dataList(body)
+          .map(Branch.fromJson)
+          .where((b) => includeInactive || b.isActive)
+          .toList();
+      return _sorted(parsed);
+    } catch (e) {
+      if (!_isMissingEndpointError(e)) rethrow;
+      // Try GET as some deployments expose GET user/getBranches.
       try {
         final body = unwrap(
-          await api.post<dynamic>(
+          await api.get<dynamic>(
             'user/getBranches',
-            data: {if (includeInactive) 'include_inactive': true},
+            queryParameters: {
+              if (includeInactive) 'include_inactive': true,
+            },
           ),
         );
         final parsed = dataList(body)
@@ -178,27 +194,8 @@ class BranchRepository {
             .where((b) => includeInactive || b.isActive)
             .toList();
         return _sorted(parsed);
-      } catch (e) {
-        if (!_isMissingEndpointError(e)) rethrow;
-        // Try GET as some deployments expose GET user/getBranches.
-        try {
-          final body = unwrap(
-            await api.get<dynamic>(
-              'user/getBranches',
-              queryParameters: {
-                if (includeInactive) 'include_inactive': true,
-              },
-            ),
-          );
-          final parsed = dataList(body)
-              .map(Branch.fromJson)
-              .where((b) => includeInactive || b.isActive)
-              .toList();
-          return _sorted(parsed);
-        } catch (getErr) {
-          if (!_isMissingEndpointError(getErr)) rethrow;
-          _useLocalFallback = true;
-        }
+      } catch (getErr) {
+        if (!_isMissingEndpointError(getErr)) rethrow;
       }
     }
 
@@ -215,20 +212,17 @@ class BranchRepository {
       throw const RepositoryException('Branch name already exists');
     }
 
-    if (!_useLocalFallback) {
-      try {
-        final body = unwrap(
-          await api.post<dynamic>('user/createBranch', data: {'name': clean}),
-        );
-        final data = body is Map ? body['data'] : null;
-        if (data is Map) {
-          return Branch.fromJson(Map<String, dynamic>.from(data));
-        }
-        return Branch(id: 0, name: clean, isActive: true);
-      } catch (e) {
-        if (!_isMissingEndpointError(e)) rethrow;
-        _useLocalFallback = true;
+    try {
+      final body = unwrap(
+        await api.post<dynamic>('user/createBranch', data: {'name': clean}),
+      );
+      final data = body is Map ? body['data'] : null;
+      if (data is Map) {
+        return Branch.fromJson(Map<String, dynamic>.from(data));
       }
+      return Branch(id: 0, name: clean, isActive: true);
+    } catch (e) {
+      if (!_isMissingEndpointError(e)) rethrow;
     }
 
     final existing = await _readOrSeedLocal();
@@ -265,19 +259,21 @@ class BranchRepository {
       throw const RepositoryException('Branch name already exists');
     }
 
-    if (!_useLocalFallback) {
+    final payload = <String, dynamic>{
+      'branch_link': id,
+      'id': id,
+      if (clean != null) 'name': clean,
+      if (isActive != null) 'is_active': isActive,
+    };
+    final updateAttempts = <Future<dynamic> Function()>[
+      () async => unwrap(await api.post<dynamic>('user/updateBranch', data: payload)),
+      () async => unwrap(await api.put<dynamic>('user/updateBranch/$id', data: payload)),
+      () async => unwrap(await api.put<dynamic>('user/updateBranch', data: payload)),
+      () async => unwrap(await api.post<dynamic>('user/updateBranch/$id', data: payload)),
+    ];
+    for (final attempt in updateAttempts) {
       try {
-        final body = unwrap(
-          await api.post<dynamic>(
-            'user/updateBranch',
-            data: {
-              'branch_link': id,
-              'id': id,
-              if (clean != null) 'name': clean,
-              if (isActive != null) 'is_active': isActive,
-            },
-          ),
-        );
+        final body = await attempt();
         final data = body is Map ? body['data'] : null;
         if (data is Map) {
           return Branch.fromJson(Map<String, dynamic>.from(data));
@@ -290,7 +286,6 @@ class BranchRepository {
         );
       } catch (e) {
         if (!_isMissingEndpointError(e)) rethrow;
-        _useLocalFallback = true;
       }
     }
 
@@ -316,44 +311,38 @@ class BranchRepository {
   }
 
   Future<Branch> setBranchActive(int id, {required bool isActive}) async {
-    if (!_useLocalFallback) {
-      try {
-        final body = unwrap(
-          await api.post<dynamic>(
-            'user/setBranchActive',
-            data: {'branch_link': id, 'id': id, 'is_active': isActive},
-          ),
-        );
-        final data = body is Map ? body['data'] : null;
-        if (data is Map) {
-          return Branch.fromJson(Map<String, dynamic>.from(data));
-        }
-        final all = await getBranches(includeInactive: true);
-        final match = all.where((b) => b.id == id).firstOrNull;
-        return (match ?? Branch(id: id, name: '')).copyWith(isActive: isActive);
-      } catch (e) {
-        if (!_isMissingEndpointError(e)) rethrow;
-        // Fallback to updateBranch if setBranchActive isn't separately routed.
-        return updateBranch(id, isActive: isActive);
+    try {
+      final body = unwrap(
+        await api.post<dynamic>(
+          'user/setBranchActive',
+          data: {'branch_link': id, 'id': id, 'is_active': isActive},
+        ),
+      );
+      final data = body is Map ? body['data'] : null;
+      if (data is Map) {
+        return Branch.fromJson(Map<String, dynamic>.from(data));
       }
+      final all = await getBranches(includeInactive: true);
+      final match = all.where((b) => b.id == id).firstOrNull;
+      return (match ?? Branch(id: id, name: '')).copyWith(isActive: isActive);
+    } catch (e) {
+      if (!_isMissingEndpointError(e)) rethrow;
+      // Fallback to updateBranch if setBranchActive isn't separately routed.
+      return updateBranch(id, isActive: isActive);
     }
-    return updateBranch(id, isActive: isActive);
   }
 
   Future<void> deleteBranch(int id) async {
-    if (!_useLocalFallback) {
-      try {
-        unwrap(
-          await api.post<dynamic>(
-            'user/deleteBranch',
-            data: {'branch_link': id, 'id': id},
-          ),
-        );
-        return;
-      } catch (e) {
-        if (!_isMissingEndpointError(e)) rethrow;
-        _useLocalFallback = true;
-      }
+    try {
+      unwrap(
+        await api.post<dynamic>(
+          'user/deleteBranch',
+          data: {'branch_link': id, 'id': id},
+        ),
+      );
+      return;
+    } catch (e) {
+      if (!_isMissingEndpointError(e)) rethrow;
     }
     final existing = await _readOrSeedLocal();
     await _writeLocal(existing.where((b) => b.id != id).toList());
