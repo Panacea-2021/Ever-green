@@ -19,10 +19,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 
 class _RecordingAmcRepository implements AmcRepository {
-  _RecordingAmcRepository({this.result, this.error});
+  _RecordingAmcRepository({this.result});
 
   final CompanyUploadResult? result;
-  final Object? error;
+  int uploadCalls = 0;
   Uint8List? uploadedBytes;
   String? uploadedFileName;
 
@@ -32,6 +32,7 @@ class _RecordingAmcRepository implements AmcRepository {
     List<int>? bytes,
     required String fileName,
   }) async {
+    uploadCalls++;
     uploadedFileName = fileName;
     if (bytes != null) {
       uploadedBytes = normalizeCompanyUploadWorkbook(Uint8List.fromList(bytes));
@@ -39,7 +40,6 @@ class _RecordingAmcRepository implements AmcRepository {
       final raw = File(path).readAsBytesSync();
       uploadedBytes = normalizeCompanyUploadWorkbook(raw);
     }
-    if (error != null) throw error!;
     return result ??
         const CompanyUploadResult(
           message: 'Upload complete',
@@ -110,9 +110,83 @@ void main() {
   });
 
   testWidgets(
-      'UploadAmcScreen mirrors Image URL to logo and clearly displays duplicate Email vs Mobile Number from file bytes (web) and file path (mobile)',
+      'UploadAmcScreen mirrors Image URL to logo when clean (web bytes)',
       (tester) async {
-    final sheetBytes = buildXlsxTemplate(
+    final cleanBytes = buildXlsxTemplate(
+      companyTemplateHeaders,
+      rows: [
+        [
+          'Clean Cooling',
+          'hyderabad',
+          'clean-co@alpha.com',
+          '36CLEAN1234F1Z5',
+          'Road 1',
+          'https://cdn.example.com/alpha.png',
+          'Regular',
+          '',
+          '',
+          '',
+          'Ravi',
+          '9876500001',
+          'ravi.clean@alpha.com',
+          'Pass@123',
+        ],
+      ],
+    );
+    final cleanRepo = _RecordingAmcRepository(
+      result: const CompanyUploadResult(
+        message: 'Upload complete',
+        added: 1,
+        skipped: 1,
+        errors: ['Duplicate skipped: Row 2 (Clean Cooling)'],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          amcRepositoryProvider.overrideWithValue(cleanRepo),
+          activeBranchesProvider.overrideWith(
+            (ref) async => const [Branch(id: 1, name: 'Hyderabad', isActive: true)],
+          ),
+          companiesProvider.overrideWith((ref) async => const <Company>[]),
+          usersListProvider.overrideWith((ref) async => const <User>[]),
+        ],
+        child: MaterialApp(
+          home: UploadAmcScreen(
+            pickFileOverride: () async => (
+              name: 'clean.xlsx',
+              path: null,
+              bytes: cleanBytes,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Drop your File here'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit'));
+    await tester.pumpAndSettle();
+
+    expect(cleanRepo.uploadCalls, 1);
+    expect(cleanRepo.uploadedBytes, isNotNull);
+    final uploadedXml = utf8.decode(
+      ZipDecoder()
+          .decodeBytes(cleanRepo.uploadedBytes!)
+          .findFile('xl/worksheets/sheet1.xml')!
+          .readBytes()!,
+    );
+    expect(uploadedXml, contains('>image_url</t>'));
+    expect(uploadedXml, contains('>logo</t>'));
+    expect(uploadedXml, contains('>https://cdn.example.com/alpha.png</t>'));
+    expect(uploadedXml, contains('>Hyderabad</t>'));
+  });
+
+  testWidgets(
+      'UploadAmcScreen blocks existing duplicate Email, Mobile Number, and GST Number before upload (web bytes)',
+      (tester) async {
+    final dupBytes = buildXlsxTemplate(
       companyTemplateHeaders,
       rows: [
         [
@@ -150,23 +224,12 @@ void main() {
       ],
     );
 
-    // 1) Web-style in-memory bytes + vague backend duplicate messages.
-    final repo = _RecordingAmcRepository(
-      result: const CompanyUploadResult(
-        message: 'Upload complete',
-        added: 0,
-        skipped: 2,
-        errors: [
-          'Duplicate skipped: Row 2 (Alpha Cooling)',
-          'Duplicate skipped: Row 3 (Beta Cooling)',
-        ],
-      ),
-    );
+    final blockedRepo = _RecordingAmcRepository();
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          amcRepositoryProvider.overrideWithValue(repo),
+          amcRepositoryProvider.overrideWithValue(blockedRepo),
           activeBranchesProvider.overrideWith(
             (ref) async => const [Branch(id: 1, name: 'Hyderabad', isActive: true)],
           ),
@@ -176,6 +239,7 @@ void main() {
                 id: 10,
                 name: 'Existing Co',
                 email: 'dup-company@alpha.com',
+                gstNumber: '36ABCDE1234F1Z5',
                 managerPhone: '9988776655',
               ),
             ],
@@ -187,7 +251,7 @@ void main() {
             pickFileOverride: () async => (
               name: 'companies.xlsx',
               path: null,
-              bytes: sheetBytes,
+              bytes: dupBytes,
             ),
           ),
         ),
@@ -196,25 +260,16 @@ void main() {
 
     await tester.tap(find.text('Drop your File here'));
     await tester.pumpAndSettle();
-    expect(find.text('companies.xlsx'), findsOneWidget);
-
     await tester.tap(find.text('Submit'));
     await tester.pumpAndSettle();
 
-    expect(repo.uploadedBytes, isNotNull);
-    final uploadedXml = utf8.decode(
-      ZipDecoder()
-          .decodeBytes(repo.uploadedBytes!)
-          .findFile('xl/worksheets/sheet1.xml')!
-          .readBytes()!,
-    );
-    expect(uploadedXml, contains('>image_url</t>'));
-    expect(uploadedXml, contains('>logo</t>'));
-    expect(uploadedXml, contains('>https://cdn.example.com/alpha.png</t>'));
-    expect(uploadedXml, contains('>Hyderabad</t>'));
-
+    expect(blockedRepo.uploadCalls, 0);
     expect(
       find.textContaining('Duplicate Company Email (dup-company@alpha.com)'),
+      findsWidgets,
+    );
+    expect(
+      find.textContaining('Duplicate GST Number (36ABCDE1234F1Z5)'),
       findsWidgets,
     );
     expect(
@@ -224,7 +279,7 @@ void main() {
   });
 
   testWidgets(
-      'UploadAmcScreen mobile file path flow reads bytes, normalizes Image URL + logo, and shows duplicate Mail vs Mobile Number on backend conflict',
+      'UploadAmcScreen mobile file path flow blocks existing duplicate Mail and GST Number before upload',
       (tester) async {
     final sheetBytes = buildXlsxTemplate(
       companyTemplateHeaders,
@@ -269,14 +324,12 @@ void main() {
     final tempFile = File('${tempDir.path}/mobile_companies.xlsx')
       ..writeAsBytesSync(sheetBytes);
 
-    final throwingRepo = _RecordingAmcRepository(
-      error: Exception('Email or phone already exists'),
-    );
+    final blockedRepo = _RecordingAmcRepository();
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          amcRepositoryProvider.overrideWithValue(throwingRepo),
+          amcRepositoryProvider.overrideWithValue(blockedRepo),
           activeBranchesProvider.overrideWith(
             (ref) async => const [Branch(id: 1, name: 'Hyderabad', isActive: true)],
           ),
@@ -286,6 +339,7 @@ void main() {
                 id: 10,
                 name: 'Existing Co',
                 email: 'dup-company@alpha.com',
+                gstNumber: '36ABCDE1234F1Z5',
                 managerPhone: '9988776655',
               ),
             ],
@@ -312,8 +366,13 @@ void main() {
     await tester.tap(find.text('Submit'));
     await tester.pumpAndSettle();
 
+    expect(blockedRepo.uploadCalls, 0);
     expect(
       find.textContaining('Duplicate Company Email (dup-company@alpha.com)'),
+      findsWidgets,
+    );
+    expect(
+      find.textContaining('Duplicate GST Number (36ABCDE1234F1Z5)'),
       findsWidgets,
     );
     expect(

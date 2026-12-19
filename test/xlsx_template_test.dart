@@ -515,6 +515,7 @@ void main() {
       built,
       existingEmails: {'dup-company@acme.com', 'dup-mgr@co.com'},
       existingMobiles: {'9123456789'},
+      existingGsts: {'36ABCDE1234F1Z5'},
     );
     expect(issues.length, 3);
     expect(
@@ -522,6 +523,7 @@ void main() {
       allOf(
         contains('Row 2 (Acme Cooling)'),
         contains('Duplicate Company Email (dup-company@acme.com)'),
+        contains('Duplicate GST Number (36ABCDE1234F1Z5)'),
       ),
     );
     expect(

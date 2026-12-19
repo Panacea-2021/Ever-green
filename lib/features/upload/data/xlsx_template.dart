@@ -571,6 +571,7 @@ class CompanyUploadRow {
   final String companyName;
   final String branchName;
   final String companyEmail;
+  final String gstNumber;
   final String managerEmail;
   final String mobileNumber;
   final String imageUrl;
@@ -580,6 +581,7 @@ class CompanyUploadRow {
     required this.companyName,
     required this.branchName,
     required this.companyEmail,
+    this.gstNumber = '',
     required this.managerEmail,
     required this.mobileNumber,
     required this.imageUrl,
@@ -676,6 +678,7 @@ List<CompanyUploadRow> extractCompanyUploadRows(Uint8List xlsxBytes) {
               companyName: values['company_name'] ?? '',
               branchName: values['branch_name'] ?? '',
               companyEmail: values['company_email'] ?? '',
+              gstNumber: values['gst_number'] ?? '',
               managerEmail: values['admin_email'] ?? '',
               mobileNumber: values['admin_phone'] ?? '',
               imageUrl: values['image_url'] ?? '',
@@ -690,14 +693,15 @@ List<CompanyUploadRow> extractCompanyUploadRows(Uint8List xlsxBytes) {
   }
 }
 
-/// Detects duplicate Company Email, Company Manager Email, and Mobile Number
-/// entries (both against [existingEmails]/[existingMobiles] and within the
-/// uploaded Excel sheet), returning per-row issue descriptions keyed by row
-/// number.
+/// Detects duplicate Company Email, Company Manager Email, Mobile Number, and
+/// GST Number entries (both against [existingEmails]/[existingMobiles]/
+/// [existingGsts] and within the uploaded Excel sheet), returning per-row issue
+/// descriptions keyed by row number.
 Map<int, List<String>> findDuplicateCompanyFieldsByRow(
   List<CompanyUploadRow> rows, {
   Set<String> existingEmails = const {},
   Set<String> existingMobiles = const {},
+  Set<String> existingGsts = const {},
 }) {
   final normalizedExistingEmails = <String>{
     for (final e in existingEmails)
@@ -708,9 +712,14 @@ Map<int, List<String>> findDuplicateCompanyFieldsByRow(
       if (normalizeCompanyPhoneDigits(m).length == 10)
         normalizeCompanyPhoneDigits(m),
   };
+  final normalizedExistingGsts = <String>{
+    for (final g in existingGsts)
+      if (g.trim().isNotEmpty) g.trim().toUpperCase(),
+  };
 
   final seenEmails = <String, ({int rowNumber, String label, String field})>{};
   final seenMobiles = <String, ({int rowNumber, String label})>{};
+  final seenGsts = <String, ({int rowNumber, String label})>{};
   final issuesByRow = <int, List<String>>{};
 
   void addIssue(int rowNumber, String issue) {
@@ -725,6 +734,7 @@ Map<int, List<String>> findDuplicateCompanyFieldsByRow(
     final mgrEmailLower = mgrEmail.toLowerCase();
     final phone = row.mobileNumber.trim();
     final normPhone = normalizeCompanyPhoneDigits(phone);
+    final normGst = row.gstNumber.trim().toUpperCase();
 
     if (companyEmailLower.isNotEmpty &&
         mgrEmailLower.isNotEmpty &&
@@ -802,23 +812,47 @@ Map<int, List<String>> findDuplicateCompanyFieldsByRow(
         }
       }
     }
+
+    if (normGst.isNotEmpty) {
+      if (normalizedExistingGsts.contains(normGst)) {
+        addIssue(
+          row.rowNumber,
+          'Duplicate GST Number ($normGst) already exists',
+        );
+      } else {
+        final prior = seenGsts[normGst];
+        if (prior != null && prior.rowNumber != row.rowNumber) {
+          addIssue(
+            row.rowNumber,
+            'Duplicate GST Number ($normGst) already used in ${prior.label}',
+          );
+        } else {
+          seenGsts[normGst] = (
+            rowNumber: row.rowNumber,
+            label: row.displayLabel,
+          );
+        }
+      }
+    }
   }
   return issuesByRow;
 }
 
 /// Returns human-readable `Duplicate skipped — Row N (Company): ...` lines
 /// identifying whether each duplicate is Company Email, Company Manager Email,
-/// or Mobile Number.
+/// Mobile Number, or GST Number.
 List<String> findDuplicateCompanyIssuesInWorkbook(
   Uint8List xlsxBytes, {
   Set<String> existingEmails = const {},
   Set<String> existingMobiles = const {},
+  Set<String> existingGsts = const {},
 }) {
   final rows = extractCompanyUploadRows(xlsxBytes);
   final byRow = findDuplicateCompanyFieldsByRow(
     rows,
     existingEmails: existingEmails,
     existingMobiles: existingMobiles,
+    existingGsts: existingGsts,
   );
   final out = <String>[];
   for (final row in rows) {
@@ -850,6 +884,7 @@ String _inferDuplicateDetailFromRow(String rawError, CompanyUploadRow row) {
       lower.contains('manager_email') ||
       lower.contains('manager email') ||
       lower.contains('user email');
+  final mentionsGst = lower.contains('gst');
   final mentionsEmail = lower.contains('email') || lower.contains('mail');
 
   final details = <String>[];
@@ -858,6 +893,9 @@ String _inferDuplicateDetailFromRow(String rawError, CompanyUploadRow row) {
     details.add(
       'Duplicate Mobile Number (${phone.isNotEmpty ? phone : row.mobileNumber.trim()})',
     );
+  }
+  if (mentionsGst && row.gstNumber.trim().isNotEmpty) {
+    details.add('Duplicate GST Number (${row.gstNumber.trim().toUpperCase()})');
   }
   if (mentionsCompanyEmail && row.companyEmail.trim().isNotEmpty) {
     details.add('Duplicate Company Email (${row.companyEmail.trim()})');
@@ -913,6 +951,8 @@ CompanyUploadRow? _matchRowForError(
     if (ce.isNotEmpty && lower.contains(ce)) return r;
     final me = r.managerEmail.trim().toLowerCase();
     if (me.isNotEmpty && lower.contains(me)) return r;
+    final gst = r.gstNumber.trim().toLowerCase();
+    if (gst.isNotEmpty && lower.contains(gst)) return r;
   }
   CompanyUploadRow? nameMatch;
   for (final r in rows) {
@@ -942,12 +982,14 @@ CompanyUploadRow? _matchRowForError(
   Uint8List? xlsxBytes,
   Set<String> existingEmails = const {},
   Set<String> existingMobiles = const {},
+  Set<String> existingGsts = const {},
 }) {
   final rows = xlsxBytes == null ? const <CompanyUploadRow>[] : extractCompanyUploadRows(xlsxBytes);
   final detectedByRow = findDuplicateCompanyFieldsByRow(
     rows,
     existingEmails: existingEmails,
     existingMobiles: existingMobiles,
+    existingGsts: existingGsts,
   );
   final enrichedErrors = <String>[];
   final matchedRows = <int>{};
@@ -959,7 +1001,8 @@ CompanyUploadRow? _matchRowForError(
     }
     final alreadySpecific = raw.contains('Company Email (') ||
         raw.contains('Company Manager Email (') ||
-        raw.contains('Mobile Number (');
+        raw.contains('Mobile Number (') ||
+        raw.contains('GST Number (');
     if (alreadySpecific) {
       enrichedErrors.add(raw);
       continue;
@@ -1032,6 +1075,7 @@ String enrichCompanyUploadErrorMessage(
   Uint8List? xlsxBytes,
   Set<String> existingEmails = const {},
   Set<String> existingMobiles = const {},
+  Set<String> existingGsts = const {},
 }) {
   if (xlsxBytes == null || xlsxBytes.isEmpty) return rawError;
   final rows = extractCompanyUploadRows(xlsxBytes);
@@ -1039,9 +1083,11 @@ String enrichCompanyUploadErrorMessage(
     xlsxBytes,
     existingEmails: existingEmails,
     existingMobiles: existingMobiles,
+    existingGsts: existingGsts,
   );
   if (_looksLikeDuplicateError(rawError) ||
       rawError.toLowerCase().contains('email') ||
+      rawError.toLowerCase().contains('gst') ||
       rawError.toLowerCase().contains('phone') ||
       rawError.toLowerCase().contains('mobile')) {
     final row = _matchRowForError(rawError, rows);

@@ -482,6 +482,7 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
     Uint8List? checkBytes = _fileBytes;
     Set<String> existingEmails = const {};
     Set<String> existingMobiles = const {};
+    Set<String> existingGsts = const {};
     try {
       if (checkBytes == null && _filePath != null) {
         try {
@@ -503,18 +504,27 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
       List<Company> companies =
           ref.read(companiesProvider).valueOrNull ?? const [];
       List<User> users = ref.read(usersListProvider).valueOrNull ?? const [];
-      if (companies.isEmpty) {
-        try {
-          companies = await ref.read(companiesProvider.future);
-        } catch (_) {}
+      try {
+        companies = await ref.refresh(companiesProvider.future);
+      } catch (_) {
+        if (companies.isEmpty) {
+          try {
+            companies = await ref.read(companiesProvider.future);
+          } catch (_) {}
+        }
       }
-      if (users.isEmpty) {
-        try {
-          users = await ref.read(usersListProvider.future);
-        } catch (_) {}
+      try {
+        users = await ref.refresh(usersListProvider.future);
+      } catch (_) {
+        if (users.isEmpty) {
+          try {
+            users = await ref.read(usersListProvider.future);
+          } catch (_) {}
+        }
       }
       existingEmails = _collectExistingEmails(companies: companies, users: users);
       existingMobiles = existingMobileNumbers(users: users, companies: companies);
+      existingGsts = _collectExistingGsts(companies: companies);
 
       if (checkBytes != null &&
           activeBranchNames != null &&
@@ -531,6 +541,42 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
               content: Text(
                 'Unknown or inactive branch(es): ${invalidBranches.join(', ')}. Please add or activate them in Branches first.',
               ),
+              backgroundColor: const Color(0xFFD32F2F),
+            ),
+          );
+          return;
+        }
+      }
+
+      if (checkBytes != null) {
+        final rows = extractCompanyUploadRows(checkBytes);
+        final duplicatesByRow = findDuplicateCompanyFieldsByRow(
+          rows,
+          existingEmails: existingEmails,
+          existingMobiles: existingMobiles,
+          existingGsts: existingGsts,
+        );
+        if (duplicatesByRow.isNotEmpty) {
+          final issues = findDuplicateCompanyIssuesInWorkbook(
+            checkBytes,
+            existingEmails: existingEmails,
+            existingMobiles: existingMobiles,
+            existingGsts: existingGsts,
+          );
+          if (!mounted) return;
+          final conflictSummary = issues.first;
+          setState(() {
+            isUploading = false;
+            _result = CompanyUploadResult(
+              message: conflictSummary,
+              added: 0,
+              skipped: duplicatesByRow.length,
+              errors: issues,
+            );
+          });
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(conflictSummary),
               backgroundColor: const Color(0xFFD32F2F),
             ),
           );
@@ -558,6 +604,7 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
         xlsxBytes: checkBytes,
         existingEmails: existingEmails,
         existingMobiles: existingMobiles,
+        existingGsts: existingGsts,
       );
       final result = CompanyUploadResult(
         message: enriched.message,
@@ -604,6 +651,7 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
         xlsxBytes: checkBytes,
         existingEmails: existingEmails,
         existingMobiles: existingMobiles,
+        existingGsts: existingGsts,
       );
       final workbookDupes = checkBytes == null
           ? const <String>[]
@@ -611,6 +659,7 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
               checkBytes,
               existingEmails: existingEmails,
               existingMobiles: existingMobiles,
+              existingGsts: existingGsts,
             );
       setState(() {
         isUploading = false;
@@ -655,6 +704,17 @@ class _UploadAmcScreenState extends ConsumerState<UploadAmcScreen> {
       for (final client in c.clients) {
         addEmail(client['email']);
       }
+    }
+    return result;
+  }
+
+  static Set<String> _collectExistingGsts({required List<Company> companies}) {
+    final result = <String>{};
+    for (final c in companies) {
+      final gst = (c.gstNumber ?? c.raw['gst_number']?.toString() ?? '')
+          .trim()
+          .toUpperCase();
+      if (gst.isNotEmpty) result.add(gst);
     }
     return result;
   }

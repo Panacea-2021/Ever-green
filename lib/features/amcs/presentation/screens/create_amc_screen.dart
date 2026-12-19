@@ -480,6 +480,15 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     if (!_gstPattern.hasMatch(gst)) {
       return 'Please enter a valid GST number';
     }
+    final dupGst = _duplicateGstError();
+    if (dupGst != null) {
+      setState(() {
+        _webErrors
+          ..clear()
+          ..['gst'] = dupGst;
+      });
+      return dupGst;
+    }
     if (address.isEmpty) return 'Please enter company address';
 
     final shouldValidateAmcFields = (_serviceTypeSelected ||
@@ -636,6 +645,39 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       excludeCompanyId: currentCompanyId,
       excludePhone: widget.isEdit ? currentPocPhone : null,
     );
+  }
+
+  String? _duplicateGstError() {
+    final gst = _gstController.text.trim().toUpperCase();
+    if (gst.isEmpty || !_gstPattern.hasMatch(gst)) return null;
+    final currentCompanyId = _company?.id;
+    final companies =
+        ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+    final duplicate = companies.any(
+      (c) =>
+          c.id != currentCompanyId &&
+          (c.gstNumber ?? '').trim().toUpperCase() == gst,
+    );
+    if (!duplicate) return null;
+    return 'GST Number ($gst) already exists. Please enter a different GST Number.';
+  }
+
+  ({Map<String, String> fieldErrors, String displayMessage})?
+      _mapBackendGstError(String raw) {
+    final lower = raw.toLowerCase();
+    final mentionsGst = lower.contains('gst');
+    final mentionsConflict = lower.contains('already') ||
+        lower.contains('exists') ||
+        lower.contains('duplicate') ||
+        lower.contains('unique') ||
+        lower.contains('in use');
+    if (!mentionsGst || !mentionsConflict) return null;
+
+    final gst = _gstController.text.trim().toUpperCase();
+    final fieldMsg = gst.isNotEmpty
+        ? 'GST Number ($gst) is already registered. Please enter a different GST Number.'
+        : raw;
+    return (fieldErrors: {'gst': fieldMsg}, displayMessage: raw);
   }
 
   ({Map<String, String> fieldErrors, String displayMessage})?
@@ -928,6 +970,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       errors['gst'] = 'Please fill GST Number';
     } else if (!_gstPattern.hasMatch(gst)) {
       errors['gst'] = 'Please enter a valid GST Number';
+    } else if (_duplicateGstError() case final dupGst?) {
+      errors['gst'] = dupGst;
     }
     if (address.isEmpty) errors['address'] = 'Please fill Company Address';
     if (companyEmail.isNotEmpty && Validators.email(companyEmail) != null) {
@@ -1176,7 +1220,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       if (mounted) {
         final mappedEmail = _mapBackendEmailError('$e');
         final mappedMobile = _mapBackendMobileError('$e');
-        final mapped = mappedEmail ?? mappedMobile;
+        final mappedGst = _mapBackendGstError('$e');
+        final mapped = mappedEmail ?? mappedMobile ?? mappedGst;
         setState(() {
           _saving = false;
           if (mapped != null) {
