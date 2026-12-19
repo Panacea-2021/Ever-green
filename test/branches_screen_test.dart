@@ -17,6 +17,7 @@ import 'package:evergreen/features/users/data/user_provider.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:evergreen/web/screens/web_companies_screen.dart';
+import 'package:evergreen/web/widgets/web_header_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -277,7 +278,33 @@ void main() {
             child: MaterialApp(
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
-              home: BranchesScreen(isWebOverride: isWeb),
+              home: isWeb
+                  ? Column(
+                      children: [
+                        Consumer(
+                          builder: (_, ref, __) {
+                            final actions =
+                                ref.watch(webHeaderActionsProvider).actions;
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                for (final a in actions)
+                                  FilledButton.icon(
+                                    key: const Key('webHeaderAddBranchButton'),
+                                    onPressed: a.onPressed,
+                                    icon: Icon(a.icon),
+                                    label: Text(a.label),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                        Expanded(
+                          child: BranchesScreen(isWebOverride: isWeb),
+                        ),
+                      ],
+                    )
+                  : BranchesScreen(isWebOverride: isWeb),
             ),
           ),
         );
@@ -286,11 +313,14 @@ void main() {
         expect(find.text('Hyderabad'), findsOneWidget);
         expect(find.text('Bangalore'), findsOneWidget);
         expect(find.text('Chennai'), findsOneWidget);
+        expect(find.byKey(const Key('addBranchWebButton')), findsNothing);
 
         // Create branch + duplicate validation
         await tester.tap(
           find.byKey(
-            Key(isWeb ? 'addBranchWebButton' : 'addBranchMobileButton'),
+            Key(
+              isWeb ? 'webHeaderAddBranchButton' : 'addBranchMobileButton',
+            ),
           ),
         );
         await tester.pumpAndSettle();

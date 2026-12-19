@@ -235,45 +235,15 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: WebSearchBar(
-                          controller: _searchController,
-                          query: _searchQuery,
-                          hintText: 'Search branches...',
-                          onChanged: (v) => setState(() => _searchQuery = v),
-                          onClear: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      FilledButton.icon(
-                        key: const Key('addBranchWebButton'),
-                        onPressed: () => _openBranchDialog(),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _green,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 16,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text(
-                          'Add Branch',
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
+                  WebSearchBar(
+                    controller: _searchController,
+                    query: _searchQuery,
+                    hintText: 'Search branches...',
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                    onClear: () {
+                      _searchController.clear();
+                      setState(() => _searchQuery = '');
+                    },
                   ),
                   const SizedBox(height: 16),
                   WebFilterTiles(
