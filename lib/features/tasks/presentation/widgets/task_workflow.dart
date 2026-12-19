@@ -12,6 +12,7 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/utils/camera_capture.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
 
@@ -421,10 +422,12 @@ class TechnicianChoices extends ConsumerWidget {
   const TechnicianChoices({
     super.key,
     required this.builder,
+    this.task,
     this.emptyText = 'No active Service Engineers available.',
   });
 
   final Widget Function(List<User> techs, List<TechnicianStats> stats) builder;
+  final TaskItem? task;
   final String emptyText;
 
   @override
@@ -459,7 +462,7 @@ class TechnicianChoices extends ConsumerWidget {
         ),
       );
     }
-    final techs = (async.value ?? const <User>[])
+    final rawTechs = (async.value ?? const <User>[])
         .where((u) => u.isActive)
         .where(
           (u) =>
@@ -467,11 +470,57 @@ class TechnicianChoices extends ConsumerWidget {
               (u.role.isTechnicianLevel && u.role != UserRole.seniorTechnician),
         )
         .toList();
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final targetTask = task;
+    final taskBranchKey = targetTask?.resolveBranchKey(
+          knownBranches: knownBranches,
+        ) ??
+        '';
+    final List<User> techs;
+    if (taskBranchKey.isEmpty) {
+      techs = rawTechs;
+    } else {
+      final hasBranchedTech = rawTechs.any(
+        (u) => resolveUserBranchKey(
+          branchName: u.branchName,
+          location: u.location,
+          companyBranches: u.companies.map((c) => c.branchName),
+          knownBranches: knownBranches,
+        ).isNotEmpty,
+      );
+      techs = hasBranchedTech
+          ? rawTechs
+              .where(
+                (u) =>
+                    resolveUserBranchKey(
+                      branchName: u.branchName,
+                      location: u.location,
+                      companyBranches: u.companies.map((c) => c.branchName),
+                      knownBranches: knownBranches,
+                    ) ==
+                    taskBranchKey,
+              )
+              .toList()
+          : rawTechs;
+    }
     if (techs.isEmpty) {
+      final branchLabel = targetTask?.branchName.trim().isNotEmpty == true
+          ? targetTask!.branchName.trim()
+          : taskBranchKey;
+      final effectiveEmptyText = taskBranchKey.isNotEmpty &&
+              emptyText == 'No active Service Engineers available.'
+          ? 'No active Service Engineers available for $branchLabel.'
+          : emptyText;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Text(
-          emptyText,
+          effectiveEmptyText,
           style: const TextStyle(
             fontFamily: 'Montserrat',
             color: Color(0xFF6B6B6B),

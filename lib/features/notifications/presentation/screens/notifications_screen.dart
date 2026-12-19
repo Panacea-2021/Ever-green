@@ -9,6 +9,7 @@ import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../../tasks/data/task_provider.dart';
 import '../../../tasks/domain/models/task_item.dart';
 import '../../data/notifications_provider.dart';
@@ -137,6 +138,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final tasksById = role.isTechnicianLevel
         ? indexTasksById(ref.watch(taskItemsProvider).valueOrNull)
         : const <int, TaskItem>{};
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
     final rawItems = feed?.items ?? const <NotificationEntry>[];
     final visibleItems = [
       for (final entry in rawItems)
@@ -145,6 +153,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           user: user,
           role: role,
           tasksById: tasksById,
+          knownBranches: knownBranches,
         ))
           entry,
     ];

@@ -11,6 +11,7 @@ import '../../../core/models/backend_models.dart' hide TaskStatus;
 import '../../../core/utils/create_confirmation_poll.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../branches/data/branch_provider.dart';
 import '../domain/models/task_event.dart';
 import '../domain/models/task_item.dart';
 
@@ -31,10 +32,24 @@ List<TaskItem> scopeTasksForRoleBoard(
   required UserRole role,
   required int userId,
   bool isWeb = kIsWeb,
+  String? technicianBranch,
+  String? technicianLocation,
+  Iterable<String> technicianCompanyBranches = const [],
+  Iterable<String> knownBranches = const [],
 }) {
   if (isWeb) {
     if (role.isTechnicianLevel) {
-      return all.where((t) => t.visibleToTechnician(userId)).toList();
+      return all
+          .where(
+            (t) => t.visibleToTechnician(
+              userId,
+              technicianBranch: technicianBranch,
+              technicianLocation: technicianLocation,
+              technicianCompanyBranches: technicianCompanyBranches,
+              knownBranches: knownBranches,
+            ),
+          )
+          .toList();
     }
     if (role == UserRole.client) {
       return all
@@ -48,7 +63,15 @@ List<TaskItem> scopeTasksForRoleBoard(
   if (role == UserRole.seniorTechnician) {
     final seen = <String>{};
     scoped = all.where((t) {
-      if (!t.visibleToTechnician(userId)) return false;
+      if (!t.visibleToTechnician(
+        userId,
+        technicianBranch: technicianBranch,
+        technicianLocation: technicianLocation,
+        technicianCompanyBranches: technicianCompanyBranches,
+        knownBranches: knownBranches,
+      )) {
+        return false;
+      }
       final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
       return seen.add(key);
     });
@@ -57,12 +80,44 @@ List<TaskItem> scopeTasksForRoleBoard(
       (t) => t.clientId != null && t.clientId == userId && !t.isDeleted,
     );
   } else if (role == UserRole.coldRoomTechnician ||
-      role == UserRole.clientAdmin ||
       role == UserRole.technician) {
+    scoped = all.where(
+      (t) =>
+          !t.isDeleted &&
+          (t.ownerId == userId ||
+              t.matchesTechnicianBranch(
+                technicianBranch: technicianBranch,
+                technicianLocation: technicianLocation,
+                technicianCompanyBranches: technicianCompanyBranches,
+                knownBranches: knownBranches,
+              )),
+    );
+  } else if (role == UserRole.clientAdmin) {
     scoped = all.where((t) => !t.isDeleted);
   }
   return scoped.toList();
 }
+
+/// Convenience wrapper for [scopeTasksForRoleBoard] that forwards the signed-in
+/// technician's branch/location fields when available.
+List<TaskItem> scopeTasksForUserBoard(
+  Iterable<TaskItem> all, {
+  required User? user,
+  required UserRole role,
+  bool isWeb = kIsWeb,
+  Iterable<String> knownBranches = const [],
+}) =>
+    scopeTasksForRoleBoard(
+      all,
+      role: role,
+      userId: user?.backendId ?? 0,
+      isWeb: isWeb,
+      technicianBranch: user?.branchName,
+      technicianLocation: user?.location,
+      technicianCompanyBranches:
+          user?.companies.map((c) => c.branchName) ?? const [],
+      knownBranches: knownBranches,
+    );
 
 /// Counts [tasks] across every backend [ServiceStatus] bucket so Dashboard and
 /// My Tasks status cards stay identical.
@@ -326,6 +381,7 @@ class TaskActions {
     required IssueType issueType,
     required int clientId,
     String? location,
+    String? branchName,
     TaskPriority? priority,
     DateTime? dueDate,
     List<XFile> imageFiles = const [],
@@ -342,6 +398,7 @@ class TaskActions {
               t.equipment?.id == equipmentId &&
               !TaskItem.fromService(t).isClosed,
         );
+    final trimmedBranch = branchName?.trim() ?? '';
     await _createTaskWithPoll(
       equipmentId: equipmentId,
       alreadyExisted: alreadyExisted,
@@ -353,6 +410,7 @@ class TaskActions {
         'client_link': clientId,
         if (location != null && location.trim().isNotEmpty)
           'location': location.trim(),
+        if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
         'images': images,
         if (priority != null) 'priority': priority.key,
         if (dueDate != null) 'due_date': _date(dueDate),
@@ -364,25 +422,28 @@ class TaskActions {
   }
 
   /// Body of an individual ticket: no equipment link, just the person,
-  /// optional company name, and address the work is for.
+  /// optional company name, optional branch name, and address the work is for.
   static Map<String, dynamic> individualTaskBody({
     required String name,
     required String description,
     IssueType? issueType,
     TaskPriority? priority,
     String? companyName,
+    String? branchName,
     required String contactName,
     required String contactPhone,
     required String address,
     List<String> images = const [],
   }) {
     final trimmedCompany = companyName?.trim() ?? '';
+    final trimmedBranch = branchName?.trim() ?? '';
     return {
       'name': name,
       'description': description,
       if (issueType != null) ...issueTypeBody(issueType),
       if (priority != null) 'priority': priority.key,
       if (trimmedCompany.isNotEmpty) 'company_name': trimmedCompany,
+      if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
       'contact_name': contactName,
       'contact_phone': contactPhone,
       'address': address,
@@ -397,6 +458,7 @@ class TaskActions {
     IssueType? issueType,
     TaskPriority? priority,
     String? companyName,
+    String? branchName,
     required String contactName,
     required String contactPhone,
     required String address,
@@ -421,6 +483,7 @@ class TaskActions {
         issueType: issueType,
         priority: priority,
         companyName: companyName,
+        branchName: branchName,
         contactName: contactName,
         contactPhone: contactPhone,
         address: address,
@@ -442,6 +505,7 @@ class TaskActions {
     IssueType? issueType,
     int? equipmentId,
     String? location,
+    String? branchName,
     TaskPriority? priority,
     DateTime? dueDate,
     String? companyName,
@@ -469,12 +533,14 @@ class TaskActions {
     }
     final existingChanged =
         retainedImages != null && keptImages.length != originalImages.length;
+    final trimmedBranch = branchName?.trim() ?? '';
     await _post('user/updateTask', {
       'task_link': t.taskId,
       if (name != null) 'name': name,
       if (description != null) 'description': description,
       if (issueType != null) ...issueTypeBody(issueType),
       if (location != null) 'location': location.trim(),
+      if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
       if (equipmentId != null) 'equipment_link': equipmentId,
       if (priority != null) 'priority': priority.key,
       if (dueDate != null) 'due_date': _date(dueDate),
@@ -505,6 +571,33 @@ class TaskActions {
         throw const RepositoryException(
           'Inactive users cannot be assigned to tasks.',
         );
+      }
+      if (target != null) {
+        final knownBranches = _ref.exists(branchesProvider)
+            ? [
+                for (final b
+                    in _ref.read(branchesProvider).valueOrNull ?? const <Never>[])
+                  b.name,
+              ]
+            : const <String>[];
+        final matches = t.matchesTechnicianBranch(
+          technicianBranch: target.branchName,
+          technicianLocation: target.location,
+          technicianCompanyBranches: target.companies.map((c) => c.branchName),
+          knownBranches: knownBranches,
+        );
+        if (!matches) {
+          final taskPlace = t.branchName.isNotEmpty
+              ? t.branchName
+              : (t.source?.location ?? t.resolveBranchKey(knownBranches: knownBranches));
+          final techPlace = target.branchName.isNotEmpty
+              ? target.branchName
+              : target.location;
+          throw RepositoryException(
+            'Tasks in $taskPlace can only be assigned to $taskPlace technicians'
+            '${techPlace.isNotEmpty ? ' ($techPlace selected)' : ''}.',
+          );
+        }
       }
     }
     await _post('user/assignTechnician', {

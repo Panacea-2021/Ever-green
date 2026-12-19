@@ -14,6 +14,7 @@ import '../../../../shared/widgets/app_drawer.dart';
 import '../../../../shared/widgets/custom_menu_icon.dart';
 import '../../../../web/theme/web_tokens.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
 import '../widgets/task_action_handler.dart';
@@ -160,6 +161,16 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     final user = ref.watch(currentUserProvider);
     final async = ref.watch(taskItemsProvider);
     final all = async.value ?? const <TaskItem>[];
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final techCompanyBranches = [
+      for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
+    ];
 
     Iterable<TaskItem> scoped = all;
     // Super Admin personal modules ("My Tasks" / "My Service Tasks") apply
@@ -167,7 +178,13 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     bool taskInScope(TaskItem t) {
       if (widget.scope == TaskBoardScope.assignedToMe) {
         if (role.isTechnicianLevel) {
-          return t.visibleToTechnician(user?.backendId ?? 0);
+          return t.visibleToTechnician(
+            user?.backendId ?? 0,
+            technicianBranch: user?.branchName,
+            technicianLocation: user?.location,
+            technicianCompanyBranches: techCompanyBranches,
+            knownBranches: knownBranches,
+          );
         }
         // Website My Tasks for EG Manager is the tickets they raised
         // (client id), not tickets assigned to them as an engineer.
@@ -198,10 +215,11 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         scoped = scoped.where((t) => !t.isDeleted);
       }
     } else {
-      scoped = scopeTasksForRoleBoard(
+      scoped = scopeTasksForUserBoard(
         all,
+        user: user,
         role: role,
-        userId: user?.backendId ?? 0,
+        knownBranches: knownBranches,
       );
     }
 

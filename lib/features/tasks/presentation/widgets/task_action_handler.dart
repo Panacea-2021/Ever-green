@@ -317,6 +317,7 @@ class TaskActionHandler {
   /// Service Engineer picker; busy engineers need a confirmation.
   Future<void> assign(TaskItem t, {bool reassign = false}) async {
     Widget technicianChoices(BuildContext ctx) => TechnicianChoices(
+          task: t,
           builder: (techs, stats) => Column(
             children: [
               for (final tech in techs)

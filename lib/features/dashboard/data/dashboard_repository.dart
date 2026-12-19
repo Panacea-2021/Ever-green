@@ -4,6 +4,7 @@ import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../branches/data/branch_provider.dart';
 import '../../notifications/data/notifications_provider.dart';
 import '../../tasks/data/task_provider.dart';
 import '../../tasks/domain/models/task_item.dart' as ti;
@@ -229,10 +230,18 @@ final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) async {
   final user = ref.watch(currentUserProvider);
   try {
     final serviceTasks = await ref.watch(tasksProvider.future);
-    final scoped = scopeTasksForRoleBoard(
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final scoped = scopeTasksForUserBoard(
       serviceTasks.map(ti.TaskItem.fromService),
+      user: user,
       role: role,
-      userId: user?.backendId ?? 0,
+      knownBranches: knownBranches,
     );
     return TaskCounts(countByServiceStatus(scoped));
   } catch (_) {

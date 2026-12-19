@@ -17,6 +17,7 @@ import '../../../../core/models/backend_models.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../amcs/data/amc_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../../notifications/data/notifications_provider.dart';
 import '../../../tasks/data/task_provider.dart';
 import '../../../tasks/domain/models/task_item.dart' as ti;
@@ -234,6 +235,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final items = ref.watch(taskItemsProvider).valueOrNull;
       if (items == null) return null;
       final uid = user?.backendId ?? 0;
+      final knownBranches = ref.exists(branchesProvider)
+          ? [
+              for (final b
+                  in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+                b.name,
+            ]
+          : const <String>[];
+      final techCompanyBranches = [
+        for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
+      ];
       final seen = <String>{};
       final byStatus = <TaskStatus, int>{
         TaskStatus.open: 0,
@@ -243,7 +254,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         TaskStatus.closed: 0,
       };
       for (final t in items) {
-        if (!t.visibleToTechnician(uid)) continue;
+        if (!t.visibleToTechnician(
+          uid,
+          technicianBranch: user?.branchName,
+          technicianLocation: user?.location,
+          technicianCompanyBranches: techCompanyBranches,
+          knownBranches: knownBranches,
+        )) {
+          continue;
+        }
         final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
         if (!seen.add(key)) continue;
         final status = switch (t.serviceStatus) {

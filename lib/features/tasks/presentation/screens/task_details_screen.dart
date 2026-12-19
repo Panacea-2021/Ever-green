@@ -11,6 +11,7 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../amcs/data/equipment_provider.dart' show equipmentInfoProvider;
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../data/task_provider.dart';
 import '../../../users/data/user_provider.dart' show usersListProvider;
 import '../../domain/models/task_item.dart';
@@ -250,11 +251,27 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
 
     final user = ref.watch(currentUserProvider);
     final role = user?.role ?? UserRole.client;
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final techCompanyBranches = [
+      for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
+    ];
     // Access control: technicians may only open tasks they own or unassigned
-    // open tasks. Block direct navigation to other technicians' tasks.
+    // open tasks matching their branch. Block direct navigation to others.
     if (task != null &&
         role.isTechnicianLevel &&
-        !task.visibleToTechnician(user?.backendId ?? 0)) {
+        !task.visibleToTechnician(
+          user?.backendId ?? 0,
+          technicianBranch: user?.branchName,
+          technicianLocation: user?.location,
+          technicianCompanyBranches: techCompanyBranches,
+          knownBranches: knownBranches,
+        )) {
       return Scaffold(
         backgroundColor: Colors.white,
         body: Center(

@@ -11,6 +11,7 @@ import '../../../../core/router/routes.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
 import '../../../../web/widgets/web_form_kit.dart';
@@ -65,6 +66,7 @@ class _CreateIndividualTaskScreenState
   final _issueTypeController = TextEditingController();
   int? _pendingEditIssueTypeId;
   String? _phoneError;
+  String? _selectedBranch;
   TaskPriority? _priority;
   bool _didPrefillEditTask = false;
 
@@ -94,6 +96,8 @@ class _CreateIndividualTaskScreenState
     _phoneController.text = _prefillPhoneDigits(t.contactPhone);
     _phoneError = _validateMobileInput(_phoneController.text);
     _addressController.text = t.address;
+    final existingBranch = t.branchName.trim();
+    _selectedBranch = existingBranch.isNotEmpty ? existingBranch : null;
     _titleController.text = t.title;
     _descriptionController.text = t.description;
     final issueName = t.source?.issueTypeName?.trim() ?? '';
@@ -184,6 +188,7 @@ class _CreateIndividualTaskScreenState
       _companyNameController.clear();
       _phoneController.clear();
       _phoneError = null;
+      _selectedBranch = null;
       _addressController.clear();
       _issueTypeController.clear();
       _pendingEditIssueTypeId = null;
@@ -264,6 +269,7 @@ class _CreateIndividualTaskScreenState
       if (issueType == null || !mounted) return;
     }
 
+    final branchArg = _resolveBranchName(address);
     if (widget.isEdit) {
       final target = _resolvedEditTask;
       if (target == null) {
@@ -276,6 +282,7 @@ class _CreateIndividualTaskScreenState
               name: title,
               description: _descriptionController.text.trim(),
               issueType: issueType,
+              branchName: branchArg,
               priority: _priority,
               companyName: companyName,
               contactName: name,
@@ -307,6 +314,7 @@ class _CreateIndividualTaskScreenState
             name: title,
             description: _descriptionController.text.trim(),
             issueType: issueType,
+            branchName: branchArg,
             priority: _priority,
             companyName: companyName.isNotEmpty ? companyName : null,
             contactName: name,
@@ -545,6 +553,108 @@ class _CreateIndividualTaskScreenState
         ),
       );
 
+  String? _resolveBranchName(String address) {
+    final selected = _selectedBranch?.trim() ?? '';
+    if (selected.isNotEmpty) return selected;
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.read(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final key = extractKnownBranchKeyFromText(
+      address,
+      knownBranches: knownBranches,
+    );
+    if (key.isEmpty) return null;
+    for (final b in knownBranches) {
+      if (normalizeBranchLocationKey(b) == key) return b;
+    }
+    return '${key[0].toUpperCase()}${key.substring(1)}';
+  }
+
+  Widget _branchField() {
+    final branchItems = (ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+        .where((b) => b.isActive)
+        .map((b) => b.name.trim())
+        .where((n) => n.isNotEmpty)
+        .toList();
+    final current = _selectedBranch?.trim();
+    if (current != null &&
+        current.isNotEmpty &&
+        !branchItems.any((b) => b.toLowerCase() == current.toLowerCase())) {
+      branchItems.insert(0, current);
+    }
+    String? dropdownValue;
+    if (current != null && current.isNotEmpty) {
+      for (final b in branchItems) {
+        if (b.toLowerCase() == current.toLowerCase()) {
+          dropdownValue = b;
+          break;
+        }
+      }
+    }
+    return WebForm.labeledField(
+      'Branch',
+      Container(
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(WebForm.radius(32)),
+          border: Border.all(
+            color: const Color(0xFFB3BEB5).withValues(alpha: 0.7),
+            width: 1,
+          ),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String?>(
+            key: const ValueKey('create-individual-task-branch-field'),
+            isExpanded: true,
+            value: dropdownValue,
+            hint: Text(
+              'Select branch (optional)',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: Colors.black.withValues(alpha: 0.4),
+              ),
+            ),
+            items: [
+              const DropdownMenuItem<String?>(
+                value: null,
+                child: Text(
+                  'Auto from address',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 14,
+                    color: Color(0xFF6B6B6B),
+                  ),
+                ),
+              ),
+              for (final branch in branchItems)
+                DropdownMenuItem<String?>(
+                  value: branch,
+                  child: Text(
+                    branch,
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.black,
+                    ),
+                  ),
+                ),
+            ],
+            onChanged: (v) => setState(() => _selectedBranch = v),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _addressField() => WebForm.labeledField(
         'Address *',
         _buildTextField(
@@ -622,6 +732,8 @@ class _CreateIndividualTaskScreenState
                       _companyNameField(),
                       const SizedBox(height: WebForm.gap),
                       _phoneField(),
+                      const SizedBox(height: WebForm.gap),
+                      _branchField(),
                       const SizedBox(height: WebForm.gap),
                       _addressField(),
                     ],
@@ -985,6 +1097,8 @@ class _CreateIndividualTaskScreenState
           _companyNameField(),
           const SizedBox(height: 16),
           _phoneField(),
+          const SizedBox(height: 16),
+          _branchField(),
           const SizedBox(height: 16),
           _addressField(),
         ],

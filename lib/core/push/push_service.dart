@@ -37,11 +37,15 @@ class ForegroundPushPayload {
   final String title;
   final String body;
   final int? taskId;
+  final String? branchName;
+  final String? location;
 
   const ForegroundPushPayload({
     required this.title,
     required this.body,
     this.taskId,
+    this.branchName,
+    this.location,
   });
 }
 
@@ -65,6 +69,7 @@ class PushService {
   static final _taskTaps = StreamController<int>.broadcast();
   static final _foregroundMessages =
       StreamController<ForegroundPushPayload>.broadcast();
+  static bool Function(ForegroundPushPayload payload)? foregroundFilter;
   static int? _pendingTaskId;
 
   /// Task ids from notifications the user tapped while the app was running.
@@ -300,6 +305,11 @@ class PushService {
       title: title.isEmpty ? 'EverGreen Notification' : title,
       body: body,
       taskId: _taskIdOf(data),
+      branchName: (data['branch_name'] ?? data['branchName'])?.toString().trim(),
+      location:
+          (data['location'] ?? data['city'] ?? data['branch_location'])
+              ?.toString()
+              .trim(),
     );
   }
 
@@ -308,6 +318,8 @@ class PushService {
     if (prefs.getBool('push_notifications_enabled') == false) return;
     final payload = _extractForegroundPayload(message);
     if (payload == null) return;
+    final filter = foregroundFilter;
+    if (filter != null && !filter(payload)) return;
     _foregroundMessages.add(payload);
     await _local.show(
       id: message.hashCode,

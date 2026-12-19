@@ -866,6 +866,7 @@ class ServiceTask {
 
   /// Where on site the work is (free text entered when raising).
   final String? location;
+  final String? branchName;
   final int? issueTypeId;
   final String? issueTypeName;
 
@@ -924,6 +925,7 @@ class ServiceTask {
     this.contactPhone,
     this.address,
     this.location,
+    this.branchName,
     this.issueTypeId,
     this.issueTypeName,
     this.deletedAt,
@@ -1046,6 +1048,18 @@ class ServiceTask {
       contactPhone: _strOrNull(task['contact_phone']),
       address: _strOrNull(task['address']),
       location: _strOrNull(task['location']),
+      branchName: _strOrNull(
+        task['branch_name'] ??
+            task['branchName'] ??
+            json['branch_name'] ??
+            json['branchName'] ??
+            _map(task['company'])?['branch_name'] ??
+            _map(task['company'])?['branchName'] ??
+            _map(json['company'])?['branch_name'] ??
+            _map(json['company'])?['branchName'] ??
+            _map(equipment?['company'])?['branch_name'] ??
+            _map(equipment?['company'])?['branchName'],
+      ),
       issueTypeId: _intOrNull(task['issue_type_link']) ??
           _intOrNull(_map(task['issue_type'])?['id']),
       issueTypeName: _strOrNull(_map(task['issue_type'])?['name']),
@@ -1077,6 +1091,8 @@ class AppNotification {
   final int? taskId;
   final bool isRead;
   final DateTime? createdAt;
+  final String? branchName;
+  final String? location;
 
   const AppNotification({
     required this.id,
@@ -1086,10 +1102,16 @@ class AppNotification {
     this.taskId,
     this.isRead = false,
     this.createdAt,
+    this.branchName,
+    this.location,
   });
 
-  factory AppNotification.fromJson(Map<String, dynamic> json) =>
-      AppNotification(
+  factory AppNotification.fromJson(Map<String, dynamic> json) {
+    final nestedTask = _map(json['task']);
+    final nestedCompany = _map(json['company']) ??
+        _map(nestedTask?['company']) ??
+        _map(_map(nestedTask?['equipment'])?['company']);
+    return AppNotification(
         id: _int(json['id'] ?? json['notification_id'] ?? json['notificationId']),
         title: _str(json['title'] ?? json['subject'] ?? json['name']),
         description: _str(json['description'] ??
@@ -1115,7 +1137,24 @@ class AppNotification {
             json['timestamp'] ??
             json['time'] ??
             json['date'],),
+        branchName: _strOrNull(
+          json['branch_name'] ??
+              json['branchName'] ??
+              nestedTask?['branch_name'] ??
+              nestedTask?['branchName'] ??
+              nestedCompany?['branch_name'] ??
+              nestedCompany?['branchName'],
+        ),
+        location: _strOrNull(
+          json['location'] ??
+              json['branch_location'] ??
+              json['city'] ??
+              nestedTask?['location'] ??
+              nestedTask?['address'] ??
+              nestedCompany?['location'],
+        ),
       );
+  }
 }
 
 /// Extracts the list under `data` (or the body itself when it is a list).

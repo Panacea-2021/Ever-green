@@ -7,6 +7,7 @@ import '../../core/data/evergreen_repository.dart';
 import '../../core/models/backend_models.dart' show ServiceTask;
 import '../../core/router/routes.dart';
 import '../../features/auth/domain/models/user_model.dart';
+import '../../features/branches/data/branch_provider.dart';
 import '../../features/tasks/data/task_provider.dart';
 import '../../features/tasks/domain/models/task_item.dart';
 import '../../features/tasks/presentation/screens/task_board_screen.dart'
@@ -154,12 +155,28 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     final user = ref.watch(currentUserProvider);
     final async = ref.watch(taskItemsProvider);
     final all = async.value ?? const <TaskItem>[];
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final techCompanyBranches = [
+      for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
+    ];
     final deletedAsync = ref.watch(deletedTasksProvider);
     final deletedItems = (deletedAsync.valueOrNull ?? const <ServiceTask>[])
         .where((s) => s.deletedAt != null)
         .map(TaskItem.fromService)
         .where((t) => role.isTechnicianLevel
-            ? t.visibleToTechnician(user?.backendId ?? 0)
+            ? t.visibleToTechnician(
+                user?.backendId ?? 0,
+                technicianBranch: user?.branchName,
+                technicianLocation: user?.location,
+                technicianCompanyBranches: techCompanyBranches,
+                knownBranches: knownBranches,
+              )
             : true)
         .toList();
 
@@ -180,8 +197,17 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     final List<TaskItem> scopedList;
     if (widget.scope == TaskBoardScope.assignedToMe) {
       if (role.isTechnicianLevel) {
-        scopedList =
-            all.where((t) => t.visibleToTechnician(user?.backendId ?? 0)).toList();
+        scopedList = all
+            .where(
+              (t) => t.visibleToTechnician(
+                user?.backendId ?? 0,
+                technicianBranch: user?.branchName,
+                technicianLocation: user?.location,
+                technicianCompanyBranches: techCompanyBranches,
+                knownBranches: knownBranches,
+              ),
+            )
+            .toList();
       } else if (role == UserRole.manager) {
         scopedList = all
             .where((t) => t.clientId != null && t.clientId == user?.backendId)
@@ -196,10 +222,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
           .where((t) => t.clientId != null && t.clientId == user?.backendId)
           .toList();
     } else {
-      scopedList = scopeTasksForRoleBoard(
+      scopedList = scopeTasksForUserBoard(
         all,
+        user: user,
         role: role,
-        userId: user?.backendId ?? 0,
+        knownBranches: knownBranches,
       );
     }
     List<TaskItem> visible = _filter == _BoardFilter.deleted
@@ -2032,6 +2059,7 @@ class _WebAssignmentDialog extends ConsumerWidget {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
                 child: TechnicianChoices(
+                  task: task,
                   builder: (techs, stats) => Column(
                     children: [
                       for (final tech in techs)

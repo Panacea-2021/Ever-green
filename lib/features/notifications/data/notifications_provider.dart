@@ -4,6 +4,7 @@ import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../branches/data/branch_provider.dart';
 import '../../tasks/data/task_provider.dart';
 import '../../tasks/domain/models/task_item.dart';
 
@@ -101,6 +102,8 @@ class NotificationEntry {
         taskId: n.taskId,
         isRead: true,
         createdAt: n.createdAt,
+        branchName: n.branchName,
+        location: n.location,
       ),
       acceptedBy: acceptedBy,
       engineerId: engineerId,
@@ -128,15 +131,28 @@ bool isNotificationVisibleToUser(
   User? user,
   UserRole? role,
   Map<int, TaskItem> tasksById = const {},
+  Iterable<String> knownBranches = const [],
 }) {
   if (role == null || !role.isTechnicianLevel) return true;
   final userId = user?.backendId;
   final userName = user?.name.trim().toLowerCase() ?? '';
+  final techCompanyBranches = [
+    for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
+  ];
 
   final taskId = entry.notification.taskId;
+  TaskItem? matchedTask;
   if (taskId != null && userId != null) {
     final task = tasksById[taskId];
-    if (task != null && !task.visibleToTechnician(userId)) {
+    matchedTask = task;
+    if (task != null &&
+        !task.visibleToTechnician(
+          userId,
+          technicianBranch: user?.branchName,
+          technicianLocation: user?.location,
+          technicianCompanyBranches: techCompanyBranches,
+          knownBranches: knownBranches,
+        )) {
       return false;
     }
   }
@@ -144,6 +160,42 @@ bool isNotificationVisibleToUser(
   final engineerId = entry.engineerId;
   if (engineerId != null && userId != null && engineerId != userId) {
     return false;
+  }
+
+  // Scope unassigned or taskless notifications by branch/location so e.g.
+  // Hyderabad task create/edit triggers only notify Hyderabad technicians.
+  final isDirectlyAssignedToSelf =
+      (matchedTask?.ownerId != null && matchedTask?.ownerId == userId) ||
+          (engineerId != null && userId != null && engineerId == userId);
+  if (!isDirectlyAssignedToSelf) {
+    final techKey = resolveUserBranchKey(
+      branchName: user?.branchName,
+      location: user?.location,
+      companyBranches: techCompanyBranches,
+      knownBranches: knownBranches,
+    );
+    if (techKey.isNotEmpty) {
+      final taskBranchKey =
+          matchedTask?.resolveBranchKey(knownBranches: knownBranches) ?? '';
+      final notifExplicitKey =
+          normalizeBranchLocationKey(entry.notification.branchName);
+      final notifLocKey = extractKnownBranchKeyFromText(
+        entry.notification.location,
+        knownBranches: knownBranches,
+      );
+      final notifTextKey = extractKnownBranchKeyFromText(
+        '${entry.notification.title} ${entry.notification.description}',
+        knownBranches: knownBranches,
+      );
+      final resolvedNotifKey = taskBranchKey.isNotEmpty
+          ? taskBranchKey
+          : (notifExplicitKey.isNotEmpty
+              ? notifExplicitKey
+              : (notifLocKey.isNotEmpty ? notifLocKey : notifTextKey));
+      if (resolvedNotifKey.isNotEmpty && resolvedNotifKey != techKey) {
+        return false;
+      }
+    }
   }
 
   final engineerName = entry.acceptedBy?.trim() ?? '';
@@ -427,6 +479,15 @@ final unreadNotificationsCountProvider = FutureProvider<int>((ref) async {
   cacheFor(ref, listCacheDuration);
   final user = ref.read(currentUserProvider);
   if (user != null && !user.isActive) return 0;
+  final role = ref.watch(currentUserRoleProvider);
+  if (role.isTechnicianLevel) {
+    try {
+      final feed = await ref.watch(notificationsControllerProvider.future);
+      if (feed.filteredByRole) {
+        return feed.items.where((e) => !e.notification.isRead).length;
+      }
+    } catch (_) {}
+  }
   try {
     return await ref.watch(notificationsRepositoryProvider).getUnreadCount();
   } catch (_) {
@@ -442,6 +503,13 @@ class NotificationsController extends AsyncNotifier<NotificationsFeed> {
     final role = ref.read(currentUserRoleProvider);
     if (!role.isTechnicianLevel) return raw;
     final tasksById = indexTasksById(ref.read(taskItemsProvider).valueOrNull);
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.read(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
     return [
       for (final entry in raw)
         if (isNotificationVisibleToUser(
@@ -449,6 +517,7 @@ class NotificationsController extends AsyncNotifier<NotificationsFeed> {
           user: user,
           role: role,
           tasksById: tasksById,
+          knownBranches: knownBranches,
         ))
           entry,
     ];
@@ -457,7 +526,7 @@ class NotificationsController extends AsyncNotifier<NotificationsFeed> {
   @override
   Future<NotificationsFeed> build() async {
     final user = ref.watch(currentUserProvider);
-    ref.watch(currentUserRoleProvider);
+    final role = ref.watch(currentUserRoleProvider);
     if (user != null && !user.isActive) {
       return const NotificationsFeed(
         items: [],
@@ -465,6 +534,9 @@ class NotificationsController extends AsyncNotifier<NotificationsFeed> {
         hasMore: false,
         totalCount: 0,
       );
+    }
+    if (role.isTechnicianLevel) {
+      ref.watch(taskItemsProvider.select((value) => value.valueOrNull));
     }
     final (items, hasMore, total) =
         await ref.watch(notificationsRepositoryProvider).getPage(1);

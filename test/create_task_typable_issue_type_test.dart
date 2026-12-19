@@ -49,6 +49,7 @@ class _RecordingTaskActions extends TaskActions {
     required backend.IssueType issueType,
     required int clientId,
     String? location,
+    String? branchName,
     TaskPriority? priority,
     DateTime? dueDate,
     List imageFiles = const [],

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import 'core/auth/permissions.dart';
 import 'core/data/evergreen_repository.dart';
+import 'core/models/backend_models.dart' show AppNotification;
 import 'core/push/notification_permission.dart';
 import 'core/push/push_service.dart';
 import 'core/router/app_router.dart';
@@ -18,6 +19,7 @@ import 'shared/providers/auth_state_provider.dart';
 import 'shared/widgets/global_scroll_to_top.dart';
 import 'shared/widgets/notification_popup_host.dart';
 import 'features/auth/domain/models/user_model.dart';
+import 'features/branches/data/branch_provider.dart';
 import 'features/settings/data/settings_preferences.dart';
 import 'features/announcements/data/announcement_provider.dart';
 import 'features/notifications/data/notifications_provider.dart';
@@ -86,6 +88,39 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
       _openPendingTask();
     });
     _foregroundSub = PushService.foregroundMessages.listen(_onForegroundPush);
+    PushService.foregroundFilter = _isForegroundPushAllowed;
+  }
+
+  bool _isForegroundPushAllowed(ForegroundPushPayload payload) {
+    if (!mounted) return false;
+    final currentUser = ref.read(currentUserProvider);
+    if (currentUser == null || !currentUser.isActive) return false;
+    final role = ref.read(currentUserRoleProvider);
+    if (!role.isTechnicianLevel) return true;
+    final tasksById = indexTasksById(ref.read(taskItemsProvider).valueOrNull);
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.read(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    return isNotificationVisibleToUser(
+      NotificationEntry(
+        AppNotification(
+          id: 0,
+          title: payload.title,
+          description: payload.body,
+          taskId: payload.taskId,
+          branchName: payload.branchName,
+          location: payload.location,
+        ),
+      ),
+      user: currentUser,
+      role: role,
+      tasksById: tasksById,
+      knownBranches: knownBranches,
+    );
   }
 
   static String _fingerprint(String title, String body) =>
@@ -110,6 +145,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     final currentUser = ref.read(currentUserProvider);
     if (currentUser == null || !currentUser.isActive) return;
     if (!ref.read(pushNotificationsEnabledProvider)) return;
+    if (!_isForegroundPushAllowed(payload)) return;
     void openTarget() {
       if (payload.taskId != null) {
         _router?.push('${Routes.taskDetails}/${payload.taskId}');
@@ -191,9 +227,6 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
         _baselineLoaded = true;
       } else {
         final role = ref.read(currentUserRoleProvider);
-        final tasksById = role.isTechnicianLevel
-            ? indexTasksById(ref.read(taskItemsProvider).valueOrNull)
-            : const <int, TaskItem>{};
         final unseen = items
             .where((e) => !_seenNotificationKeys.contains(_notificationKey(e)))
             .toList();
@@ -201,6 +234,23 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
           for (final e in unseen) {
             _seenNotificationKeys.add(_notificationKey(e));
           }
+          if (role.isTechnicianLevel &&
+              unseen.any((e) => e.notification.taskId != null)) {
+            try {
+              ref.invalidate(tasksProvider);
+              await ref.read(tasksProvider.future);
+            } catch (_) {}
+          }
+          final tasksById = role.isTechnicianLevel
+              ? indexTasksById(ref.read(taskItemsProvider).valueOrNull)
+              : const <int, TaskItem>{};
+          final knownBranches = ref.exists(branchesProvider)
+              ? [
+                  for (final b in ref.read(branchesProvider).valueOrNull ??
+                      const <Never>[])
+                    b.name,
+                ]
+              : const <String>[];
           ref.invalidate(unreadNotificationsCountProvider);
           ref.invalidate(notificationsControllerProvider);
           final visibleUnseen = [
@@ -210,6 +260,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
                 user: currentUser,
                 role: role,
                 tasksById: tasksById,
+                knownBranches: knownBranches,
               ))
                 entry,
           ];
@@ -318,6 +369,9 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
 
   @override
   void dispose() {
+    if (identical(PushService.foregroundFilter, _isForegroundPushAllowed)) {
+      PushService.foregroundFilter = null;
+    }
     _tapSub?.cancel();
     _notificationWatcher?.stop();
     _foregroundSub?.cancel();

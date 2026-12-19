@@ -13,6 +13,7 @@ import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_form_kit.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../../pickers/presentation/screens/location_picker_screen.dart';
 import '../../domain/models/amc_contract.dart';
 import '../../../pickers/presentation/screens/company_picker_screen.dart';
@@ -546,6 +547,35 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
     final actions = ref.read(taskActionsProvider);
     final description = _descriptionController.text.trim();
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.read(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final companyBranch = _selectedCompany?.branchName.trim() ??
+        editing?.branchName.trim() ??
+        '';
+    final locBranchKey = extractKnownBranchKeyFromText(
+      location,
+      knownBranches: knownBranches,
+    );
+    var resolvedBranch = companyBranch;
+    if (locBranchKey.isNotEmpty) {
+      final companyBranchKey = normalizeBranchLocationKey(companyBranch);
+      if (companyBranchKey.isEmpty || companyBranchKey != locBranchKey) {
+        resolvedBranch = location.trim();
+        for (final b in knownBranches) {
+          if (normalizeBranchLocationKey(b) == locBranchKey) {
+            resolvedBranch = b;
+            break;
+          }
+        }
+      }
+    }
+    final branchArg = resolvedBranch.trim().isEmpty ? null : resolvedBranch.trim();
+
     final bool ok;
     if (_isEdit) {
       if (editing == null) return _snack(l10n?.taskNoLongerAvailable ?? 'This task is no longer available');
@@ -558,6 +588,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           issueType: issueType,
           equipmentId: editing.equipmentId ?? _equipmentId,
           location: location,
+          branchName: branchArg,
           imageFiles: List.of(_selectedImages),
           retainedImages: List.of(_existingImages),
         ),
@@ -575,6 +606,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           issueType: issueType,
           clientId: user.backendId,
           location: location,
+          branchName: branchArg,
           imageFiles: List.of(_selectedImages),
         ),
         success: l10n?.taskCreatedSuccessfully ?? 'Task created successfully',

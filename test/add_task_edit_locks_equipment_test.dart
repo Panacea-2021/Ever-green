@@ -26,6 +26,7 @@ class _RecordingTaskActions extends TaskActions {
     backend.IssueType? issueType,
     int? equipmentId,
     String? location,
+    String? branchName,
     TaskPriority? priority,
     DateTime? dueDate,
     String? companyName,
