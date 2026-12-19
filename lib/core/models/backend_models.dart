@@ -729,7 +729,18 @@ class Equipment {
       egSerialNumber: _str(json['eg_serial_number'] ?? json['egSerialNumber'] ?? json['serial'] ?? json['asset_number']),
       serialNumber: _strOrNull(json['serial_number'] ?? json['serialNumber']),
       specifications: _strOrNull(json['specifications']),
-      imageUrl: _strOrNull(json['image_url'] ?? json['imageUrl'] ?? json['photo'] ?? json['image']),
+      imageUrl: () {
+        final extracted = _extractImageUrls([
+          json['image_url'],
+          json['imageUrl'],
+          json['image_urls'],
+          json['imageUrls'],
+          json['photo'],
+          json['image'],
+          json['images'],
+        ]);
+        return extracted.isNotEmpty ? extracted.first : null;
+      }(),
       manufacturerDate:
           _date(json['manufacturer_date'] ?? json['manufacturerDate']),
       location: _strOrNull(json['location'] ?? json['address'] ?? json['company_address'] ?? json['site'] ?? json['site_address']),
