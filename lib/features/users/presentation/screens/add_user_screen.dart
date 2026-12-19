@@ -1,16 +1,19 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart' as repo;
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/camera_capture.dart';
 import '../../../../core/utils/create_confirmation_poll.dart';
 import '../../../../core/utils/password_generator.dart';
 import '../../../../core/utils/validators.dart';
@@ -51,6 +54,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   bool _sendCredentials = true;
   bool _isSaving = false;
   String? _mobileDuplicateError;
+  XFile? _pickedAvatar;
+  bool _uploadingAvatar = false;
 
   String? _duplicateMobileError(
     String phone, {
@@ -860,6 +865,14 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         canContinue: () => mounted && !resolved,
         onTimerChanged: (t) => _pollTimer = t,
         submit: () async {
+          String? avatarUrl;
+          if (_pickedAvatar != null) {
+            avatarUrl = await ref.read(repo.evergreenRepositoryProvider).uploadFile(
+                  _pickedAvatar!,
+                  folderName: 'avatar',
+                  fromBytes: !kIsWeb,
+                );
+          }
           final res = await ref.read(usersRepositoryProvider).createUser(
                 name: _nameController.text.trim(),
                 phone: _mobileController.text.trim(),
@@ -874,6 +887,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     : const [],
                 sendCredentials: _sendCredentials,
                 designation: null,
+                avatarUrl: avatarUrl,
               );
           return res.fold(
             (failure) => throw repo.FailureException(failure),
@@ -1148,6 +1162,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                       ),
                     ],
                   ),
+                  const SizedBox(height: 18),
+                  Center(child: _buildAvatarPicker(size: 84)),
                   const SizedBox(height: 18),
                   if (twoColNameMobile)
                     Row(
@@ -1866,6 +1882,172 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     );
   }
 
+  Future<void> _pickAvatar() async {
+    if (_isSaving || _uploadingAvatar) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Profile picture',
+          style: TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt, color: _green),
+              title: const Text('Take photo', style: TextStyle(fontFamily: 'Montserrat')),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library, color: _green),
+              title: const Text(
+                'Choose from gallery',
+                style: TextStyle(fontFamily: 'Montserrat'),
+              ),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+            if (_pickedAvatar != null)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text(
+                  'Remove photo',
+                  style: TextStyle(fontFamily: 'Montserrat'),
+                ),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null) return;
+    if (choice == 'remove') {
+      setState(() => _pickedAvatar = null);
+      return;
+    }
+    final source =
+        choice == 'camera' ? ImageSource.camera : ImageSource.gallery;
+    setState(() => _uploadingAvatar = true);
+    try {
+      final XFile? file;
+      if (kIsWeb && source == ImageSource.camera) {
+        file = await captureWebPhoto(context);
+      } else {
+        file = await ImagePicker().pickImage(
+          source: source,
+          maxWidth: 800,
+          imageQuality: 80,
+        );
+      }
+      if (!mounted) return;
+      if (file != null) setState(() => _pickedAvatar = file);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not open ${source.name}: $e'),
+          backgroundColor: Colors.red.shade400,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
+  }
+
+  Widget _buildAvatarPicker({double size = 88}) {
+    final preview = _pickedAvatar == null
+        ? null
+        : kIsWeb
+            ? Image.network(
+                _pickedAvatar!.path,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+              )
+            : Image.file(
+                File(_pickedAvatar!.path),
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+              );
+    return Column(
+      children: [
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _pickAvatar,
+                borderRadius: BorderRadius.circular(size / 2),
+                child: Container(
+                  width: size,
+                  height: size,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xFFF2F7F3),
+                    border: Border.all(
+                      color: _green.withValues(alpha: 0.35),
+                      width: 2,
+                    ),
+                  ),
+                  child: ClipOval(
+                    child: preview ??
+                        Icon(
+                          Icons.person_outline,
+                          size: size * 0.45,
+                          color: _green,
+                        ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: 0,
+              right: 0,
+              child: Material(
+                color: _green,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: _pickAvatar,
+                  child: SizedBox(
+                    width: 30,
+                    height: 30,
+                    child: _uploadingAvatar
+                        ? const Padding(
+                            padding: EdgeInsets.all(7),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.camera_alt,
+                            color: Colors.white,
+                            size: 15,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _pickedAvatar == null ? 'Add profile picture' : 'Change photo',
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: Colors.grey.shade600,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildFormCard() {
     final actorRole = ref.watch(currentUserRoleProvider);
     final user = ref.watch(currentUserProvider);
@@ -1945,6 +2127,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                   ),
                 ],
               ),
+              const SizedBox(height: 20),
+              Center(child: _buildAvatarPicker()),
               const SizedBox(height: 20),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

@@ -24,6 +24,8 @@ void main() {
     'serial_number': 'SN-777',
     'eg_serial_number': 'EG-0042',
     'location': 'Radiology',
+    'floor': '3rd Floor',
+    'description': 'Whole body MRI',
     'company': {'id': 1, 'name': 'Apollo Hospitals', 'branch_name': ''},
   });
 
@@ -123,6 +125,8 @@ void main() {
       'sn-777',
       'eg-0042',
       'radiology',
+      '3rd',
+      'whole',
       'apollo',
     ]) {
       test('match "$q"', () {

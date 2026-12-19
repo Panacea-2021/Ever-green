@@ -38,15 +38,19 @@ class _RecordingRepo implements EvergreenRepository {
 class _RecordingTaskActions extends TaskActions {
   _RecordingTaskActions(super.ref, this.onCreate);
 
-  final Future<void> Function(backend.IssueType issueType, String name)
-      onCreate;
+  final Future<void> Function({
+    backend.IssueType? issueType,
+    String? issueTypeName,
+    required String name,
+  }) onCreate;
 
   @override
   Future<void> create({
     required int equipmentId,
     required String name,
     required String description,
-    required backend.IssueType issueType,
+    backend.IssueType? issueType,
+    String? issueTypeName,
     required int clientId,
     String? location,
     String? branchName,
@@ -54,7 +58,11 @@ class _RecordingTaskActions extends TaskActions {
     DateTime? dueDate,
     List imageFiles = const [],
   }) =>
-      onCreate(issueType, name);
+      onCreate(
+        issueType: issueType,
+        issueTypeName: issueTypeName,
+        name: name,
+      );
 }
 
 void main() {
@@ -74,7 +82,7 @@ void main() {
     backend.IssueType(id: 7, name: 'Wire Fail'),
   ];
 
-  Future<({backend.IssueType? issueType, String? name}) Function()> pumpCreateTask(
+  Future<({String? issueTypeName, String? name}) Function()> pumpCreateTask(
     WidgetTester tester, {
     required bool isWeb,
     required _RecordingRepo repo,
@@ -84,7 +92,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    backend.IssueType? lastIssueType;
+    String? lastIssueTypeName;
     String? lastName;
     final router = GoRouter(
       initialLocation: '/',
@@ -123,13 +131,16 @@ void main() {
               .overrideWith((ref) async => const <backend.ServiceTask>[]),
           activeTaskForEquipmentProvider(42).overrideWith((ref) async => null),
           taskActionsProvider.overrideWith((ref) {
-            return _RecordingTaskActions(ref, (issueType, name) async {
-              lastIssueType = issueType;
-              lastName = name;
-              if (stayAfterCreate) {
-                throw const RepositoryException('Recorded in test');
-              }
-            });
+            return _RecordingTaskActions(
+              ref,
+              ({issueType, issueTypeName, required name}) async {
+                lastIssueTypeName = issueTypeName;
+                lastName = name;
+                if (stayAfterCreate) {
+                  throw const RepositoryException('Recorded in test');
+                }
+              },
+            );
           }),
         ],
         child: MaterialApp.router(
@@ -140,10 +151,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    return () => (issueType: lastIssueType, name: lastName);
+    return () => (issueTypeName: lastIssueTypeName, name: lastName);
   }
 
-  testWidgets('mobile Create Task uses typable Issue Type and creates new type',
+  testWidgets(
+      'mobile Create Task sends free-text issue_type_name without createIssueType',
       (tester) async {
     final repo = _RecordingRepo(existingIssueTypes);
     final result = await pumpCreateTask(tester, isWeb: false, repo: repo);
@@ -169,13 +181,13 @@ void main() {
     await tester.tap(createBtn);
     await tester.pumpAndSettle();
 
-    expect(repo.createdIssueTypes, ['Compressor Fan Noise']);
-    expect(result().issueType?.id, 99);
-    expect(result().issueType?.name, 'Compressor Fan Noise');
+    // Client/admin roles must not hit the admin-only createIssueType API.
+    expect(repo.createdIssueTypes, isEmpty);
+    expect(result().issueTypeName, 'Compressor Fan Noise');
     expect(result().name, 'Fan vibrating');
   });
 
-  testWidgets('web Create Task uses typable Issue Type and matches existing',
+  testWidgets('web Create Task sends typed issue type as issue_type_name',
       (tester) async {
     final repo = _RecordingRepo(existingIssueTypes);
     final result = await pumpCreateTask(
@@ -204,8 +216,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repo.createdIssueTypes, isEmpty);
-    expect(result().issueType?.id, 7);
-    expect(result().issueType?.name, 'Wire Fail');
+    expect(result().issueTypeName, 'wire fail');
     expect(result().name, 'Loose cable');
   });
 
@@ -223,7 +234,7 @@ void main() {
     await tester.tap(createBtn);
     await tester.pumpAndSettle();
 
-    expect(result().issueType, isNull);
+    expect(result().issueTypeName, isNull);
     expect(find.text('Please enter issue type'), findsOneWidget);
   });
 

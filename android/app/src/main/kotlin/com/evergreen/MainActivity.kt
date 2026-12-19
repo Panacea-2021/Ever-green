@@ -2,7 +2,9 @@ package com.evergreen
 
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -16,10 +18,29 @@ import java.io.FileOutputStream
 class MainActivity : FlutterActivity() {
     companion object {
         private const val DOWNLOADS_CHANNEL = "com.evergreen/downloads"
+        private const val DEVICE_CHANNEL = "com.evergreen/device"
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEVICE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getRingerMode" -> {
+                        try {
+                            result.success(currentRingerMode())
+                        } catch (e: Exception) {
+                            result.error(
+                                "RINGER_MODE_FAILED",
+                                e.message ?: "Could not read ringer mode",
+                                null,
+                            )
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOADS_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -79,6 +100,16 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /** `normal` | `vibrate` | `silent` — used to suppress in-app notification chimes. */
+    private fun currentRingerMode(): String {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        return when (am.ringerMode) {
+            AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+            AudioManager.RINGER_MODE_SILENT -> "silent"
+            else -> "normal"
+        }
     }
 
     private fun saveFileToDownloads(

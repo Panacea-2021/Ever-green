@@ -249,6 +249,9 @@ class AppDrawer extends ConsumerWidget {
                             svgIcon: 'assets/images/menu_add.svg',
                             title: l10n?.createTask ?? 'Create Task',
                             onTap: () {
+                              // Warm form deps so Create Task paints instantly.
+                              ref.read(companiesProvider.future);
+                              ref.read(issueTypesProvider.future);
                               Navigator.pop(context);
                               context.push('${Routes.addTask}/new');
                             },

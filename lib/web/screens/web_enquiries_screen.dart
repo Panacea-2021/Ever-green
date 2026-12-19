@@ -1312,7 +1312,12 @@ class _EnquiryDetailsDialogState extends ConsumerState<_EnquiryDetailsDialog> {
   }
 
   Future<void> _updateStatus(EnquiryStatus newStatus) async {
-    if (newStatus == _e.status) return;
+    if (newStatus == _e.status) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Status is already ${newStatus.label}')),
+      );
+      return;
+    }
     setState(() => _updating = true);
     try {
       final repo = ref.read(enquiriesRepositoryProvider);
@@ -1321,14 +1326,24 @@ class _EnquiryDetailsDialogState extends ConsumerState<_EnquiryDetailsDialog> {
       } else {
         await repo.updateFreeEstimateStatus(widget.enquiry.tokenId, newStatus);
       }
-      if (mounted) {
-        Navigator.pop(context);
-        widget.onRefresh();
-      }
+      if (!mounted) return;
+      setState(() {
+        _loaded = _e.copyWith(status: newStatus);
+        _updating = false;
+      });
+      widget.onRefresh();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Status updated to ${newStatus.label}'),
+          backgroundColor: _green,
+        ),
+      );
     } catch (err) {
       if (mounted) {
         setState(() => _updating = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Update failed: $err')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Update failed: $err')),
+        );
       }
     }
   }

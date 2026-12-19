@@ -71,6 +71,7 @@ class _RecordingUsersRepo implements UsersRepository {
     List<int> companyIds = const [],
     bool sendCredentials = true,
     String? designation,
+    String? avatarUrl,
   }) async {
     createCalls++;
     lastRole = role;

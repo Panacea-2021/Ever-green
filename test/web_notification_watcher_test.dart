@@ -1,9 +1,11 @@
 import 'package:evergreen/core/models/backend_models.dart';
+import 'package:evergreen/core/push/push_service.dart';
 import 'package:evergreen/features/notifications/data/notifications_provider.dart';
 import 'package:evergreen/features/notifications/data/web_notification_watcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeNotificationsRepository implements NotificationsRepository {
   /// Newest first, like the real endpoint.
@@ -27,6 +29,7 @@ NotificationEntry _entry(
   String? description,
   int? taskId,
   bool isRead = false,
+  DateTime? createdAt,
 }) =>
     NotificationEntry(
       AppNotification(
@@ -35,6 +38,7 @@ NotificationEntry _entry(
         description: description ?? 'Description $id',
         taskId: taskId,
         isRead: isRead,
+        createdAt: createdAt,
       ),
     );
 
@@ -55,6 +59,9 @@ void main() {
     WidgetTester tester, {
     required bool popupEnabled,
   }) async {
+    // checkNow clears muted-at via SharedPreferences (non-web key exists even
+    // with no signed-in user). Without a mock the channel call hangs/fails in CI.
+    SharedPreferences.setMockInitialValues({});
     repo = _FakeNotificationsRepository();
     popups = [];
     await tester.pumpWidget(
@@ -165,6 +172,63 @@ void main() {
 
     expect(popups.map((p) => p.title), ['Title 2', 'Title 3', 'Title 4']);
     expect(await listedIds(), [6, 5, 4, 3, 2, 1]);
+  });
+
+  testWidgets(
+      'push re-enabled: replays unread alerts from the muted window',
+      (tester) async {
+    // Start with popups off so priming does not wipe muted_at.
+    final mutedWatcher = await arrange(tester, popupEnabled: false);
+    final mutedSince =
+        DateTime.now().subtract(const Duration(minutes: 5));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(
+      'push_notifications_enabled_muted_at_ms',
+      mutedSince.millisecondsSinceEpoch,
+    );
+
+    repo.items = [
+      _entry(1, createdAt: mutedSince.subtract(const Duration(hours: 1))),
+    ];
+    await mutedWatcher.checkNow(force: true);
+    expect(popups, isEmpty);
+    // Mute window must survive priming while push is still off.
+    expect(
+      prefs.getInt('push_notifications_enabled_muted_at_ms'),
+      mutedSince.millisecondsSinceEpoch,
+    );
+
+    // Arrival while muted — still no popup.
+    repo.items = [
+      _entry(
+        2,
+        title: 'While muted',
+        description: 'Should replay on enable',
+        createdAt: mutedSince.add(const Duration(minutes: 1)),
+      ),
+      ..._itemsOf(repo),
+    ];
+    await mutedWatcher.checkNow(force: true);
+    expect(popups, isEmpty);
+
+    // Turn push back on and bump catch-up epoch (same as Settings toggle).
+    final onWatcher = WebNotificationWatcher(
+      ref,
+      popupEnabled: () async => true,
+      showPopup: (title, body, tag, taskId) =>
+          popups.add(_Popup(title, body, tag, taskId)),
+    );
+    ref.read(pushCatchupEpochProvider.notifier).state++;
+    // checkNow awaits a 700ms stagger between catch-up popups; advance the
+    // fake async clock or the test hangs waiting on Future.delayed.
+    final catchup = onWatcher.checkNow(force: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    await catchup;
+
+    expect(popups, hasLength(1));
+    expect(popups.single.title, 'While muted');
+    expect(popups.single.body, 'Should replay on enable');
   });
 }
 

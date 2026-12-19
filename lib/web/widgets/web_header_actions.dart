@@ -34,13 +34,17 @@ class WebHeaderActionsNotifier extends ChangeNotifier {
   String? get pageTitle => _pageTitle;
 
   void setActions(List<WebHeaderAction> actions, {String? pageKey}) {
-    _actions = actions;
+    // Avoid notifyListeners on every page build — Create Task / form screens
+    // register header actions from build(), and a no-op notify caused a
+    // rebuild loop that made the module feel slow to open.
+    if (pageKey == _pageKey && _sameActions(_actions, actions)) return;
+    _actions = List<WebHeaderAction>.unmodifiable(actions);
     _pageKey = pageKey;
     notifyListeners();
   }
 
   void setTitle(String? title, {String? pageKey}) {
-    final changed = _pageTitle != title;
+    final changed = _pageTitle != title || (pageKey != null && pageKey != _pageKey);
     _pageTitle = title;
     if (pageKey != null) _pageKey = pageKey;
     if (changed) notifyListeners();
@@ -55,10 +59,27 @@ class WebHeaderActionsNotifier extends ChangeNotifier {
     if (pageKey != null && _pageKey != pageKey) {
       return;
     }
+    if (_actions.isEmpty && _pageTitle == null && _pageKey == null) return;
     _actions = const [];
     _pageTitle = null;
     _pageKey = null;
     notifyListeners();
+  }
+
+  static bool _sameActions(
+    List<WebHeaderAction> a,
+    List<WebHeaderAction> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].label != b[i].label ||
+          a[i].icon != b[i].icon ||
+          a[i].isPrimary != b[i].isPrimary) {
+        return false;
+      }
+    }
+    return true;
   }
 }
 

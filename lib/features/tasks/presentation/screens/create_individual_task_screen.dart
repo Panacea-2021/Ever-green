@@ -100,7 +100,7 @@ class _CreateIndividualTaskScreenState
     _selectedBranch = existingBranch.isNotEmpty ? existingBranch : null;
     _titleController.text = t.title;
     _descriptionController.text = t.description;
-    final issueName = t.source?.issueTypeName?.trim() ?? '';
+    final issueName = t.source?.issueTypeLabel ?? '';
     if (issueName.isNotEmpty) {
       _issueTypeController.text = issueName;
       _pendingEditIssueTypeId = null;
@@ -139,10 +139,12 @@ class _CreateIndividualTaskScreenState
   }
 
   // Persistent key so the priority dropdown overlay always anchors to THIS
-  // field's render box.
+  // field's render box (a GlobalKey created inside build() changes identity on
+  // every rebuild and lets the anchor go stale).
   final GlobalKey _priorityKey = GlobalKey();
 
-  // LayerLink for robust overlay anchoring.
+  // LayerLink for robust overlay anchoring (CompositedTransformFollower
+  // converts coordinates automatically, avoiding manual global->overlay math).
   final LayerLink _priorityLink = LayerLink();
 
   /// Existing server images retained when editing a raised task.
@@ -261,6 +263,9 @@ class _CreateIndividualTaskScreenState
     setState(() => _phoneError = phoneError);
     if (phoneError != null) return _snack(phoneError);
     if (address.isEmpty) return _snack('Please enter the address');
+    if (issueTypeText.length > 60) {
+      return _snack('Issue type must be at most 60 characters');
+    }
     IssueType? issueType;
     if (issueTypeText.isNotEmpty) {
       final cachedTypes =
@@ -295,7 +300,8 @@ class _CreateIndividualTaskScreenState
       );
       if (ok && mounted) {
         ref.invalidate(tasksProvider);
-        if (GoRouter.maybeOf(context) != null) {
+        final router = GoRouter.maybeOf(context);
+        if (router != null) {
           if (context.canPop()) {
             context.pop(true);
           } else {
@@ -326,7 +332,9 @@ class _CreateIndividualTaskScreenState
     );
     if (ok && mounted) {
       ref.invalidate(tasksProvider);
-      if (GoRouter.maybeOf(context) != null) {
+      // Sidebar opens this page with go(), so pop often no-ops — leave to Task Board.
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
         context.go(Routes.tasks);
       } else {
         await Navigator.of(context).maybePop();
@@ -383,6 +391,7 @@ class _CreateIndividualTaskScreenState
         controller: _issueTypeController,
         hintText: 'Enter issue type',
         textCapitalization: TextCapitalization.words,
+        inputFormatters: [LengthLimitingTextInputFormatter(60)],
       );
 
   Widget _webPriorityField() {
@@ -741,7 +750,7 @@ class _CreateIndividualTaskScreenState
                   _individualTaskSection(
                     children: [
                       WebForm.row(
-                        WebForm.labeledField('Issue Type', _issueTypeTextField()),
+                        WebForm.labeledField('Issue Type *', _issueTypeTextField()),
                         WebForm.labeledField('Priority', _webPriorityField()),
                       ),
                       const SizedBox(height: WebForm.gap),
@@ -967,7 +976,7 @@ class _CreateIndividualTaskScreenState
                       children: [
                         _buildContactCard(),
                         const SizedBox(height: 16),
-                        WebForm.labeledField('Issue Type', _issueTypeTextField()),
+                        WebForm.labeledField('Issue Type *', _issueTypeTextField()),
                         const SizedBox(height: 16),
                         WebForm.labeledField('Priority', _webPriorityField()),
                         const SizedBox(height: 16),

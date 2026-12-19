@@ -78,6 +78,8 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   final Set<String> _seenAnnouncementIds = <String>{};
   final Map<String, DateTime> _recentForegroundFingerprints =
       <String, DateTime>{};
+  int _handledCatchupEpoch = 0;
+  static const _maxCatchupPopups = 8;
 
   @override
   void initState() {
@@ -148,6 +150,8 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     if (!_isForegroundPushAllowed(payload)) return;
     void openTarget() {
       if (payload.taskId != null) {
+        // Drop the stale tasks cache so Task Details can load a just-updated ticket.
+        ref.invalidate(tasksProvider);
         _router?.push('${Routes.taskDetails}/${payload.taskId}');
       } else {
         _router?.push(Routes.notifications);
@@ -195,6 +199,19 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
       _seenNotificationKeys.clear();
       _seenAnnouncementIds.clear();
     }
+    final catchupEpoch = ref.read(pushCatchupEpochProvider);
+    if (catchupEpoch != _handledCatchupEpoch) {
+      // Push was just re-enabled: re-prime and deliver muted-window alerts.
+      _handledCatchupEpoch = catchupEpoch;
+      _baselineLoaded = false;
+      _announcementsBaselineLoaded = false;
+      _seenNotificationKeys.clear();
+      _seenAnnouncementIds.clear();
+      unawaited(_checkForNewNotifications(catchUpMuted: true));
+      if (kIsWeb) {
+        unawaited(_notificationWatcher?.checkNow(force: true) ?? Future.value());
+      }
+    }
     if (_pollTimer != null) return;
     // Capture the baseline right away and poll periodically for all new
     // notifications and announcements while the user is opted in.
@@ -211,7 +228,63 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     return 'raw:${n.title}|${n.description}|${n.createdAt?.millisecondsSinceEpoch ?? 0}';
   }
 
-  Future<void> _checkForNewNotifications() async {
+  void _presentNotificationEntry(NotificationEntry entry) {
+    final n = entry.notification;
+    final title =
+        n.title.trim().isEmpty ? 'New Notification' : n.title.trim();
+    final body = n.description.trim();
+    void openTarget() {
+      if (n.taskId != null) {
+        ref.invalidate(tasksProvider);
+        _router?.push('${Routes.taskDetails}/${n.taskId}');
+      } else {
+        _router?.push(Routes.notifications);
+      }
+    }
+
+    if (_wasRecentlyShown(title, body)) return;
+    _recordShown(title, body);
+    showNotificationPopup(title: title, body: body, onTap: openTarget);
+    if (kIsWeb) {
+      showBrowserNotification(title, body: body, onClick: openTarget);
+    }
+  }
+
+  /// After push is turned back on, popup + chime for unread alerts created
+  /// while notifications were muted.
+  Future<void> _deliverMutedCatchup(List<NotificationEntry> items) async {
+    final user = ref.read(currentUserProvider);
+    final mutedAtMs = await readPushMutedAtMs(user);
+    // Keep muted_at if push is still off / we unmounted — catch-up must survive.
+    if (!mounted || !ref.read(pushNotificationsEnabledProvider)) return;
+
+    // No mute window recorded → nothing to catch up (e.g. first-time enable).
+    if (mutedAtMs == null) return;
+    await clearPushMutedAt(user);
+    final catchup = items.where((e) {
+      final n = e.notification;
+      if (n.isRead) return false;
+      final created = n.createdAt?.millisecondsSinceEpoch;
+      // Missing timestamps still count — better to surface than drop.
+      if (created == null) return true;
+      return created >= mutedAtMs;
+    }).toList();
+    if (catchup.isEmpty) return;
+
+    ref.invalidate(unreadNotificationsCountProvider);
+    ref.invalidate(notificationsControllerProvider);
+
+    // Oldest first so the newest ends on top of the popup stack / sound.
+    final toShow = catchup.reversed.take(_maxCatchupPopups).toList();
+    for (final entry in toShow) {
+      _presentNotificationEntry(entry);
+      // Brief stagger so each catch-up alert gets its own chime/card.
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (!mounted || !ref.read(pushNotificationsEnabledProvider)) return;
+    }
+  }
+
+  Future<void> _checkForNewNotifications({bool catchUpMuted = false}) async {
     if (!mounted || _checkingNotifications) return;
     if (!ref.read(authStateProvider).isAuthenticated) return;
     final currentUser = ref.read(currentUserProvider);
@@ -225,6 +298,12 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
       if (!_baselineLoaded) {
         _seenNotificationKeys.addAll(items.map(_notificationKey));
         _baselineLoaded = true;
+        if (catchUpMuted) {
+          await _deliverMutedCatchup(items);
+        } else {
+          // Cold start with push already on: existing rows are history, not popups.
+          await clearPushMutedAt(ref.read(currentUserProvider));
+        }
       } else {
         final role = ref.read(currentUserRoleProvider);
         final unseen = items
@@ -266,24 +345,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
           ];
           // Show every new notification (oldest-to-newest so newest is on top).
           for (final entry in visibleUnseen.reversed) {
-            final n = entry.notification;
-            final title =
-                n.title.trim().isEmpty ? 'New Notification' : n.title.trim();
-            final body = n.description.trim();
-            void openTarget() {
-              if (n.taskId != null) {
-                _router?.push('${Routes.taskDetails}/${n.taskId}');
-              } else {
-                _router?.push(Routes.notifications);
-              }
-            }
-
-            if (_wasRecentlyShown(title, body)) continue;
-            _recordShown(title, body);
-            showNotificationPopup(title: title, body: body, onTap: openTarget);
-            if (kIsWeb) {
-              showBrowserNotification(title, body: body, onClick: openTarget);
-            }
+            _presentNotificationEntry(entry);
           }
         }
       }
@@ -364,6 +426,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     final path = router.routerDelegate.currentConfiguration.uri.path;
     if (_entryPaths.contains(path)) return;
     _pendingTaskId = null;
+    ref.invalidate(tasksProvider);
     router.push('${Routes.taskDetails}/$id');
   }
 
@@ -395,6 +458,8 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
     final isActiveUser = currentUser?.isActive ?? true;
     final activeNotificationAuth = isAuth && isActiveUser;
     final pushEnabled = ref.watch(pushNotificationsEnabledProvider);
+    // Rebuild when catch-up is requested after push is re-enabled.
+    ref.watch(pushCatchupEpochProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (isAuth && currentUser != null && !currentUser.isActive) {

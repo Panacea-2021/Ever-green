@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _RecordingApi implements ApiClient {
   final List<(String path, Map<String, dynamic> data)> posts = [];
@@ -150,7 +151,13 @@ const _blrSpellingTech = User(
 );
 
 void main() {
-  setUpAll(() => EnvironmentConfig.initialize(Environment.dev));
+  setUpAll(() {
+    EnvironmentConfig.initialize(Environment.dev);
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
 
   group('Branch & location normalization', () {
     test('normalizes Hyderabad and Bangalore variants identically', () {

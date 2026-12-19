@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -79,6 +80,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   /// Selected branch (backend company id).
   int? _companyId;
   int? _equipmentId;
+  /// Kept locally so Create Task does not need to watch the full company
+  /// equipment list just to show the selected unit.
+  Equipment? _pickedEquipment;
   final _issueTypeController = TextEditingController();
   final _locationController = TextEditingController();
 
@@ -123,6 +127,16 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   void initState() {
     super.initState();
     _companyId = int.tryParse(widget.companyId);
+    // Warm reference data in the background; the form paints immediately.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(companiesProvider.future);
+      ref.read(issueTypesProvider.future);
+      final companyId = _companyId;
+      if (companyId != null) {
+        ref.read(equipmentsProvider(companyId).future);
+      }
+    });
   }
 
   @override
@@ -375,6 +389,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       _locationEdited = false;
       if (!_isEdit) {
         _equipmentId = null;
+        _pickedEquipment = null;
+        _preselectedEquipment = false;
       }
       _issueTypeController.clear();
       _pendingEditIssueTypeId = null;
@@ -423,56 +439,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       if (company.id == _companyId) return !company.hasActiveStatus;
     }
     return false;
-  }
-
-  IssueType? _matchIssueType(List<IssueType> types, String normalizedName) {
-    for (final it in types) {
-      if (it.name.trim().toLowerCase() == normalizedName) {
-        return it;
-      }
-    }
-    return null;
-  }
-
-  Future<IssueType?> _resolveTypedIssueType(
-    String rawText,
-    List<IssueType> cachedIssueTypes,
-  ) async {
-    final name = rawText.trim();
-    final normalized = name.toLowerCase();
-    final cachedMatch = _matchIssueType(cachedIssueTypes, normalized);
-    if (cachedMatch != null) return cachedMatch;
-
-    final repo = ref.read(evergreenRepositoryProvider);
-    try {
-      final created = await repo.createIssueType(name);
-      ref.invalidate(issueTypesProvider);
-      ref.invalidate(allIssueTypesProvider);
-      if (created != null && created.id > 0) {
-        return created;
-      }
-      final refreshed = await repo.getIssueTypes();
-      final matched = _matchIssueType(refreshed, normalized);
-      if (matched != null) return matched;
-      final allRefreshed = await repo.getIssueTypes(includeInactive: true);
-      final inactiveMatch = _matchIssueType(allRefreshed, normalized);
-      if (inactiveMatch != null) return inactiveMatch;
-      if (mounted) {
-        _snack('Could not resolve issue type "$name". Please try again.');
-      }
-      return null;
-    } catch (e) {
-      try {
-        final existing = await repo.getIssueTypes();
-        final match = _matchIssueType(existing, normalized);
-        if (match != null) return match;
-        final allExisting = await repo.getIssueTypes(includeInactive: true);
-        final inactiveMatch = _matchIssueType(allExisting, normalized);
-        if (inactiveMatch != null) return inactiveMatch;
-      } catch (_) {}
-      if (mounted) _snack('$e');
-      return null;
-    }
   }
 
   Future<void> _saveTask(
@@ -540,9 +506,13 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (issueTypeText.isEmpty) {
       return _snack(l10n?.pleaseChooseIssueType ?? 'Please enter issue type');
     }
+    if (issueTypeText.length > 60) {
+      return _snack('Issue type must be at most 60 characters');
+    }
     if (subject.isEmpty) return _snack(l10n?.pleaseEnterSubject ?? 'Please enter a subject');
-    final issueType = await _resolveTypedIssueType(issueTypeText, issueTypes);
-    if (!mounted || issueType == null) return;
+    // Free-text issue type for every role (incl. company manager / POC).
+    // Backend find-or-creates via issue_type_name — do not call createIssueType
+    // (that endpoint is admin-only and caused the permission toast).
     final location = _locationController.text.trim();
 
     final actions = ref.read(taskActionsProvider);
@@ -585,7 +555,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           editing,
           name: subject,
           description: description,
-          issueType: issueType,
+          issueTypeName: issueTypeText,
           equipmentId: editing.equipmentId ?? _equipmentId,
           location: location,
           branchName: branchArg,
@@ -603,7 +573,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           equipmentId: _equipmentId!,
           name: subject,
           description: description,
-          issueType: issueType,
+          issueTypeName: issueTypeText,
           clientId: user.backendId,
           location: location,
           branchName: branchArg,
@@ -620,6 +590,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         final raisedOn = _equipmentId;
         setState(() {
           _equipmentId = null;
+          _pickedEquipment = null;
           _preselectedEquipment = false;
           _issueTypeController.clear();
           _selectedImages.clear();
@@ -717,13 +688,21 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       _companyName ??= selectedCompany.name;
     }
 
-    final equipments =
-        _companyId == null ? null : ref.watch(equipmentsProvider(_companyId));
+    // Do not watch the company equipment list on every Create Task open —
+    // that network call made the module feel slow. Resolve a preselect only
+    // when needed; otherwise the picked unit is kept locally.
+    final needsEquipmentResolve = _companyId != null &&
+        !_preselectedEquipment &&
+        _pickedEquipment == null &&
+        (widget.preselectEquipmentId != null ||
+            (widget.preselectEquipment?.trim().isNotEmpty ?? false) ||
+            (_isEdit && _equipmentId != null));
+    final equipments = needsEquipmentResolve
+        ? ref.watch(equipmentsProvider(_companyId))
+        : null;
     final equipmentList = equipments?.valueOrNull ?? const <Equipment>[];
-    if (!_preselectedEquipment &&
-        _equipmentId == null &&
-        equipmentList.isNotEmpty) {
-      final byId = widget.preselectEquipmentId;
+    if (needsEquipmentResolve && equipmentList.isNotEmpty) {
+      final byId = widget.preselectEquipmentId ?? (_isEdit ? _equipmentId : null);
       final preName = widget.preselectEquipment?.trim().toLowerCase() ?? '';
       final specs = widget.preselectEquipmentSpecs ?? const <String, String>{};
       final preEg = (specs['egSerialNumber'] ?? '').trim().toLowerCase();
@@ -731,9 +710,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
       Equipment? match;
       if (byId != null) {
-        // Id was passed (equipment details / QR). Never fall back to name —
-        // a stale list can miss a brand-new unit and wrongly bind an older
-        // same-name machine that already has an open ticket.
         for (final e in equipmentList) {
           if (e.id == byId) {
             match = e;
@@ -749,7 +725,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           });
         }
       } else if (preName.isNotEmpty) {
-        // Legacy callers without an id: prefer EG / serial, then newest id.
         final candidates = [
           for (final e in equipmentList)
             if (e.name.toLowerCase() == preName) e,
@@ -777,17 +752,24 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       if (match != null) {
         _preselectedEquipment = true;
         _equipmentId = match.id;
+        _pickedEquipment = match;
       }
     }
-    Equipment? selectedEquipment;
-    for (final e in equipmentList) {
-      if (e.id == _equipmentId) selectedEquipment = e;
+    Equipment? selectedEquipment = _pickedEquipment;
+    if (selectedEquipment == null && _equipmentId != null) {
+      for (final e in equipmentList) {
+        if (e.id == _equipmentId) {
+          selectedEquipment = e;
+          break;
+        }
+      }
     }
     if (_isEdit &&
         selectedEquipment == null &&
         editing?.source?.equipment != null) {
       selectedEquipment = editing!.source!.equipment;
     }
+    if (selectedEquipment != null) _pickedEquipment = selectedEquipment;
     if (!_locationEdited) {
       final loc = (selectedEquipment?.location ?? '').isNotEmpty
           ? selectedEquipment!.location!
@@ -886,7 +868,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                               const SizedBox(height: 16),
 
                               WebForm.labeledField(
-                                l10n?.issueType ?? 'Issue Type',
+                                '${l10n?.issueType ?? 'Issue Type'} *',
                                 _buildTextField(
                                   key: const ValueKey(
                                     'create-task-issue-type-field',
@@ -894,6 +876,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                   label: l10n?.issueType ?? 'Issue Type',
                                   controller: _issueTypeController,
                                   hintText: 'Enter issue type',
+                                  textCapitalization:
+                                      TextCapitalization.sentences,
+                                  inputFormatters: [
+                                    LengthLimitingTextInputFormatter(60),
+                                  ],
                                 ),
                               ),
 
@@ -1058,7 +1045,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                               _webSection(
                                 children: [
                                   _webLabelled(
-                                    l10n?.issueType ?? 'Issue Type',
+                                    '${l10n?.issueType ?? 'Issue Type'} *',
                                     _buildTextField(
                                       key: const ValueKey(
                                         'create-task-issue-type-field',
@@ -1066,6 +1053,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                       label: l10n?.issueType ?? 'Issue Type',
                                       controller: _issueTypeController,
                                       hintText: 'Enter issue type',
+                                      textCapitalization:
+                                          TextCapitalization.sentences,
+                                      inputFormatters: [
+                                        LengthLimitingTextInputFormatter(60),
+                                      ],
                                     ),
                                     Icons.sell_outlined,
                                   ),
@@ -1292,13 +1284,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   Set<int>? _allowedCompanyIds;
 
   Widget _companyField(AsyncValue<List<Company>> companies, bool locked) {
-    if (!companies.hasValue) {
+    // Always paint the company field immediately — never block the module
+    // open behind "Loading companies…". Retry stays available on error.
+    if (companies.hasError && !companies.hasValue) {
       return _statusField(
-        companies.hasError
-            ? 'Couldn\'t load companies — tap to retry'
-            : 'Loading companies…',
-        onTap:
-            companies.hasError ? () => ref.invalidate(companiesProvider) : null,
+        'Couldn\'t load companies — tap to retry',
+        onTap: () => ref.invalidate(companiesProvider),
       );
     }
     return _pickerField(
@@ -1322,7 +1313,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       _companyName = picked.name;
       _companyId = picked.id;
       _equipmentId = null;
+      _pickedEquipment = null;
+      _preselectedEquipment = false;
     });
+    // Warm the company equipment cache so Select Equipment opens instantly.
+    ref.read(equipmentsProvider(picked.id).future);
   }
 
   Future<void> _pickLocation() async {
@@ -1340,10 +1335,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (_isEdit) return;
     final companyId = _companyId;
     if (companyId == null) return;
-    // Open the picker immediately on both web and mobile instead of blocking
-    // the tap on a network round-trip; PickerScaffold renders cached items
-    // immediately while any background refresh completes.
-    ref.invalidate(equipmentsProvider(companyId));
+    // Use the cached company equipment list — do not invalidate on open
+    // (that forced a full network reload every time and made the picker slow).
+    // PickerScaffold still shows cached items immediately.
     final picked = await EquipmentPickerScreen.open(
       context,
       companyId: companyId,
@@ -1354,10 +1348,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     // active-task banner while the fresh check is in flight.
     setState(() {
       _equipmentId = picked.id;
+      _pickedEquipment = picked;
       _preselectedEquipment = true;
     });
     ref.invalidate(activeTaskForEquipmentProvider(picked.id));
-    ref.invalidate(tasksProvider);
   }
 
   /// A pill field that opens a full-page picker; greyed out when [onTap] is
@@ -1448,10 +1442,19 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       ],
       onChanged: branchLocked || _companyName == null
           ? null
-          : (value) => setState(() {
-                if (value != _companyId) _equipmentId = null;
+          : (value) {
+              setState(() {
+                if (value != _companyId) {
+                  _equipmentId = null;
+                  _pickedEquipment = null;
+                  _preselectedEquipment = false;
+                }
                 _companyId = value;
-              }),
+              });
+              if (value != null) {
+                ref.read(equipmentsProvider(value).future);
+              }
+            },
     );
   }
   
@@ -1494,7 +1497,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     AsyncValue<List<Equipment>>? equipments,
     Equipment? selected,
   ) {
-    final e = selected;
+    final e = selected ?? _pickedEquipment;
     if (_isEdit) {
       return _pickerField(
         key: const ValueKey('task-equipment-field'),
@@ -1508,7 +1511,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         locked: true,
       );
     }
-    if (equipments == null) {
+    if (_companyId == null) {
       return _pickerField(
         key: const ValueKey('task-equipment-field'),
         label: 'Equipment (select a company first)',
@@ -1516,7 +1519,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         onTap: null,
       );
     }
-    if (equipments.hasError && !equipments.hasValue) {
+    // Equipment list is loaded by the picker itself — do not block this
+    // field on equipmentsProvider.
+    if (equipments != null &&
+        equipments.hasError &&
+        !equipments.hasValue &&
+        selected == null) {
       return _statusField(
         'Couldn\'t load equipment — tap to retry',
         onTap: () => ref.invalidate(equipmentsProvider),
@@ -1983,6 +1991,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     required TextEditingController controller,
     String? hintText,
     int maxLines = 1,
+    TextCapitalization textCapitalization = TextCapitalization.none,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     final radius = _isWebLayout ? 12.0 : (maxLines > 1 ? 24.0 : 32.0);
     return Material(
@@ -1994,6 +2004,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         key: key,
         controller: controller,
         maxLines: maxLines,
+        textCapitalization: textCapitalization,
+        inputFormatters: inputFormatters,
         cursorColor: const Color(0xFF106220),
         style: const TextStyle(
           fontFamily: 'Montserrat',

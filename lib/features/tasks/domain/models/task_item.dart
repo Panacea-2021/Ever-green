@@ -213,7 +213,8 @@ class TaskItem {
   final String managerName; // manager overseeing the task
   final String clientName;
   final DateTime createdAt;
-  final DateTime? updatedAt;
+  /// Last status / assignment change time (falls back to [createdAt]).
+  final DateTime updatedAt;
   final DateTime? assignedAt; // when a technician was assigned
   final DateTime? acceptedAt; // when that technician accepted/claimed it
   final DateTime? dueDate;
@@ -260,7 +261,7 @@ class TaskItem {
     this.managerName = '',
     this.clientName = '',
     required this.createdAt,
-    this.updatedAt,
+    DateTime? updatedAt,
     this.assignedAt,
     this.acceptedAt,
     this.dueDate,
@@ -284,7 +285,7 @@ class TaskItem {
     this.raisedByPhone,
     this.assignedByName,
     this.source,
-  });
+  }) : updatedAt = updatedAt ?? createdAt;
 
   factory TaskItem.fromService(backend.ServiceTask t) {
     final images = t.images.map(mediaUrl).where((u) => u.isNotEmpty).toList();
@@ -317,7 +318,9 @@ class TaskItem {
       clientName: t.client?.name ?? '',
       createdAt:
           t.createdAt ?? t.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
-      updatedAt: t.updatedAt,
+      updatedAt: t.updatedAt ??
+          t.createdAt ??
+          DateTime.fromMillisecondsSinceEpoch(0),
       assignedAt: hasTech ? t.assignedAt : null,
       acceptedAt: hasTech ? t.acceptedAt : null,
       dueDate: t.dueDate,
@@ -766,9 +769,9 @@ class TaskItem {
 
   /// Latest update timestamp across creation, task edits, assignments, holds,
   /// work start, resolution, and closing.
-  DateTime? get lastUpdated {
+  DateTime get lastUpdated {
     final candidates = <DateTime>[
-      if (updatedAt != null) updatedAt!,
+      updatedAt,
       if (source?.updatedAt != null) source!.updatedAt!,
       if (source?.taskUpdatedAt != null) source!.taskUpdatedAt!,
       if (source?.createdAt != null) source!.createdAt!,
@@ -783,7 +786,6 @@ class TaskItem {
         if (h.updatedAt != null) h.updatedAt!,
       ],
     ];
-    if (candidates.isEmpty) return null;
     candidates.sort((a, b) => a.compareTo(b));
     return candidates.last;
   }
@@ -833,7 +835,6 @@ class TaskItem {
     bool clearResolvedAt = false,
     bool clearResolutionNotes = false,
     bool clearClosedAt = false,
-    bool clearUpdatedAt = false,
   }) {
     return TaskItem(
       id: id,
@@ -848,7 +849,7 @@ class TaskItem {
       managerName: managerName ?? this.managerName,
       clientName: clientName ?? this.clientName,
       createdAt: createdAt ?? this.createdAt,
-      updatedAt: clearUpdatedAt ? null : (updatedAt ?? this.updatedAt),
+      updatedAt: updatedAt ?? this.updatedAt,
       assignedAt: clearAssignedAt ? null : (assignedAt ?? this.assignedAt),
       acceptedAt: clearAcceptedAt ? null : (acceptedAt ?? this.acceptedAt),
       dueDate: dueDate ?? this.dueDate,
@@ -890,7 +891,7 @@ class TaskItem {
         'managerName': managerName,
         'clientName': clientName,
         'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt?.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
         'assignedAt': assignedAt?.toIso8601String(),
         'acceptedAt': acceptedAt?.toIso8601String(),
         'dueDate': dueDate?.toIso8601String(),
@@ -918,6 +919,8 @@ class TaskItem {
   factory TaskItem.fromJson(Map<String, dynamic> json) {
     DateTime? date(String key) =>
         json[key] == null ? null : DateTime.tryParse(json[key] as String);
+    final created =
+        date('createdAt') ?? DateTime.fromMillisecondsSinceEpoch(0);
     return TaskItem(
       id: json['id'] as String,
       title: json['title'] as String? ?? '',
@@ -930,8 +933,8 @@ class TaskItem {
       assignee: json['assignee'] as String? ?? '-',
       managerName: json['managerName'] as String? ?? '',
       clientName: json['clientName'] as String? ?? '',
-      createdAt: date('createdAt') ?? DateTime.fromMillisecondsSinceEpoch(0),
-      updatedAt: date('updatedAt'),
+      createdAt: created,
+      updatedAt: date('updatedAt') ?? created,
       assignedAt: date('assignedAt'),
       acceptedAt: date('acceptedAt'),
       dueDate: date('dueDate'),

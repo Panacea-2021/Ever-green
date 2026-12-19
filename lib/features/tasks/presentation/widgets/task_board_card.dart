@@ -4,9 +4,9 @@ import '../../domain/models/task_item.dart';
 import 'task_workflow.dart' show showTaskImageViewer, taskImage;
 
 /// Task Board card from the new design: large image, title,
-/// location / status row, Equipment / Company / Ticket ID rows, Created At, and
-/// the Report + Assign buttons. Individual tickets show the contact in place
-/// of the company and the address in place of the equipment.
+/// location / status row, Equipment / Company / Ticket ID rows, Created At,
+/// Updated At, and the Report + Assign buttons. Individual tickets show the
+/// contact in place of the company and the address in place of the equipment.
 class TaskBoardCard extends StatelessWidget {
   const TaskBoardCard({
     super.key,
@@ -37,6 +37,17 @@ class TaskBoardCard extends StatelessWidget {
     final dd = d.day.toString().padLeft(2, '0');
     final mm = d.month.toString().padLeft(2, '0');
     return '$dd-$mm-${d.year}';
+  }
+
+  /// Date + time, matching the website Task Board Updated column.
+  static String formatDateTime(DateTime date) {
+    final d = date.toLocal();
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final ampm = d.hour < 12 ? 'AM' : 'PM';
+    final min = d.minute.toString().padLeft(2, '0');
+    return '$dd-$mm-${d.year}, ${h.toString().padLeft(2, '0')}:$min $ampm';
   }
 
   @override
@@ -194,6 +205,26 @@ class TaskBoardCard extends StatelessWidget {
                   ),
                   TextSpan(
                     text: formatDate(t.createdAt),
+                    style: const TextStyle(color: Colors.black),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            RichText(
+              text: TextSpan(
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+                children: [
+                  TextSpan(
+                    text: 'Updated At : ',
+                    style: TextStyle(color: Colors.black.withValues(alpha: 0.4)),
+                  ),
+                  TextSpan(
+                    text: formatDateTime(t.lastUpdated),
                     style: const TextStyle(color: Colors.black),
                   ),
                 ],

@@ -88,6 +88,10 @@ Future<ProviderContainer> _mount(
         (ref) => _AuthenticatedStateNotifier(ref, role),
       ),
       unreadNotificationsCountProvider.overrideWith((ref) async => 0),
+      // WebModuleFrame warms these; override without cacheFor so tests do not
+      // leave Riverpod keep-alive Timers pending.
+      companiesProvider.overrideWith((ref) async => const <model.Company>[]),
+      issueTypesProvider.overrideWith((ref) async => const <model.IssueType>[]),
       ...extraOverrides,
     ],
   );

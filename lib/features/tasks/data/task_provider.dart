@@ -25,6 +25,52 @@ final taskItemsProvider =
       .whenData((tasks) => tasks.map(TaskItem.fromService).toList());
 });
 
+/// Match a ticket by backend `tasks.id` (route `/task-details/:taskId`).
+TaskItem? findTaskItemById(Iterable<TaskItem> tasks, String taskId) {
+  final id = taskId.trim();
+  if (id.isEmpty) return null;
+  for (final t in tasks) {
+    if (t.id == id || '${t.taskId}' == id) return t;
+  }
+  return null;
+}
+
+/// Resolves one ticket for Task Details / notification deep-links.
+///
+/// Prefers [taskItemsProvider] (including test overrides), then the shared
+/// [tasksProvider] cache; on a miss (common right after a push creates or
+/// updates a ticket while the 5-minute list cache is stale) fetches a fresh
+/// `getAllTasks` so the page is not left empty.
+final taskByIdProvider =
+    FutureProvider.autoDispose.family<TaskItem?, String>((ref, taskId) async {
+  final id = taskId.trim();
+  if (id.isEmpty) return null;
+
+  final fromItems = findTaskItemById(
+    ref.watch(taskItemsProvider).valueOrNull ?? const [],
+    id,
+  );
+  if (fromItems != null) return fromItems;
+
+  TaskItem? lookup(List<ServiceTask> rows) =>
+      findTaskItemById(rows.map(TaskItem.fromService), id);
+
+  try {
+    final cached = await ref.watch(tasksProvider.future);
+    final hit = lookup(cached);
+    if (hit != null) return hit;
+  } catch (_) {
+    // Fall through to a direct fetch when the shared list failed.
+  }
+
+  try {
+    // Miss against the keep-alive cache (new ticket from a push, etc.).
+    return lookup(await ref.read(evergreenRepositoryProvider).getTasks());
+  } catch (_) {
+    return null;
+  }
+});
+
 /// Scopes [all] tasks to match the exact task list shown on the signed-in
 /// role's primary Tasks / My Tasks / My Service Tasks board.
 List<TaskItem> scopeTasksForRoleBoard(
@@ -374,11 +420,16 @@ class TaskActions {
 
   /// Creates a ticket; the backend generates the ticket number and refuses
   /// equipment that already has an active ticket.
+  ///
+  /// Prefer [issueTypeName] for free-text issue types (client admin / POC can
+  /// type any value). The backend find-or-creates the `issue_type` row — no
+  /// admin `createIssueType` call is needed.
   Future<void> create({
     required int equipmentId,
     required String name,
     required String description,
-    required IssueType issueType,
+    IssueType? issueType,
+    String? issueTypeName,
     required int clientId,
     String? location,
     String? branchName,
@@ -391,6 +442,7 @@ class TaskActions {
     }
     final images = await _upload(imageFiles, 'tasks');
     final normalizedName = name.trim().toLowerCase();
+    final typedIssue = issueTypeName?.trim() ?? '';
     final existing = _ref.read(tasksProvider).valueOrNull;
     final alreadyExisted = existing != null &&
         existing.any(
@@ -406,7 +458,9 @@ class TaskActions {
         'equipment_link': equipmentId,
         'name': name,
         'description': description,
-        ...issueTypeBody(issueType),
+        if (issueType != null) ...issueTypeBody(issueType),
+        if (issueType == null && typedIssue.isNotEmpty)
+          'issue_type_name': typedIssue,
         'client_link': clientId,
         if (location != null && location.trim().isNotEmpty)
           'location': location.trim(),
@@ -419,6 +473,9 @@ class TaskActions {
           t.equipment?.id == equipmentId &&
           t.name.trim().toLowerCase() == normalizedName,
     );
+    if (typedIssue.isNotEmpty) {
+      _ref.invalidate(issueTypesProvider);
+    }
   }
 
   /// Body of an individual ticket: no equipment link, just the person,
@@ -427,6 +484,7 @@ class TaskActions {
     required String name,
     required String description,
     IssueType? issueType,
+    String? issueTypeName,
     TaskPriority? priority,
     String? companyName,
     String? branchName,
@@ -437,10 +495,14 @@ class TaskActions {
   }) {
     final trimmedCompany = companyName?.trim() ?? '';
     final trimmedBranch = branchName?.trim() ?? '';
+    final typedIssue = issueTypeName?.trim() ?? '';
     return {
       'name': name,
       'description': description,
       if (issueType != null) ...issueTypeBody(issueType),
+      // Free-text issue type for individual tasks (backend find-or-creates).
+      if (issueType == null && typedIssue.isNotEmpty)
+        'issue_type_name': typedIssue,
       if (priority != null) 'priority': priority.key,
       if (trimmedCompany.isNotEmpty) 'company_name': trimmedCompany,
       if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
@@ -456,6 +518,7 @@ class TaskActions {
     required String name,
     required String description,
     IssueType? issueType,
+    String? issueTypeName,
     TaskPriority? priority,
     String? companyName,
     String? branchName,
@@ -471,16 +534,15 @@ class TaskActions {
     final normalizedName = name.trim().toLowerCase();
     final normalizedContactName = contactName.trim().toLowerCase();
     final normalizedPhone = contactPhone.trim();
-    // Individual tickets can legitimately share subject/contact across new tickets
-    // when distinct by baselineIds, so pass alreadyExisted only when there is no
-    // baseline (to avoid matching older tickets on cold cache without baselineIds).
-    final existing = _ref.read(tasksProvider).valueOrNull;
+    // Always enable confirmation poll. baselineIds (or the startedAt window when
+    // the task list is cold) keep older same-contact tickets from matching.
     await _createTaskWithPoll(
-      alreadyExisted: existing == null,
+      alreadyExisted: false,
       body: individualTaskBody(
         name: name,
         description: description,
         issueType: issueType,
+        issueTypeName: issueTypeName,
         priority: priority,
         companyName: companyName,
         branchName: branchName,
@@ -490,12 +552,15 @@ class TaskActions {
         images: images,
       ),
       matchesCreated: (t) =>
-          t.equipment == null &&
+          t.isIndividual &&
           t.name.trim().toLowerCase() == normalizedName &&
           ((t.contactPhone ?? '').trim() == normalizedPhone ||
               (t.contactName ?? '').trim().toLowerCase() ==
                   normalizedContactName),
     );
+    if ((issueTypeName ?? '').trim().isNotEmpty) {
+      _ref.invalidate(issueTypesProvider);
+    }
   }
 
   Future<void> update(
@@ -503,6 +568,7 @@ class TaskActions {
     String? name,
     String? description,
     IssueType? issueType,
+    String? issueTypeName,
     int? equipmentId,
     String? location,
     String? branchName,
@@ -534,11 +600,14 @@ class TaskActions {
     final existingChanged =
         retainedImages != null && keptImages.length != originalImages.length;
     final trimmedBranch = branchName?.trim() ?? '';
+    final typedIssue = issueTypeName?.trim() ?? '';
     await _post('user/updateTask', {
       'task_link': t.taskId,
       if (name != null) 'name': name,
       if (description != null) 'description': description,
       if (issueType != null) ...issueTypeBody(issueType),
+      if (issueType == null && typedIssue.isNotEmpty)
+        'issue_type_name': typedIssue,
       if (location != null) 'location': location.trim(),
       if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
       if (equipmentId != null) 'equipment_link': equipmentId,
@@ -550,6 +619,9 @@ class TaskActions {
       if (address != null) 'address': address,
       if (uploaded.isNotEmpty || existingChanged) 'images': mergedImages,
     });
+    if (typedIssue.isNotEmpty) {
+      _ref.invalidate(issueTypesProvider);
+    }
   }
 
   /// Soft-deletes an open ticket; [reason] is required by the backend.

@@ -204,7 +204,7 @@ enum EnquiryStatus {
   confirmed('confirmed', 'Confirmed'),
   rejected('rejected', 'Rejected'),
   completed('completed', 'Completed'),
-  contacted('Contacted', 'Contacted'),
+  contacted('contacted', 'Contacted'),
   cancelled('cancelled', 'Cancelled');
 
   const EnquiryStatus(this.key, this.label);
@@ -224,9 +224,10 @@ enum EnquiryStatus {
       case 'confirmed':
         return EnquiryStatus.confirmed;
       case 'rejected':
+        return EnquiryStatus.rejected;
       case 'cancelled':
       case 'canceled':
-        return s == 'cancelled' || s == 'canceled' ? EnquiryStatus.cancelled : EnquiryStatus.rejected;
+        return EnquiryStatus.cancelled;
       case 'completed':
       case 'done':
         return EnquiryStatus.completed;

@@ -98,12 +98,15 @@ class TaskTimelineCard extends ConsumerWidget {
                 ),
               ],
             ),
-            data: (events) => events.isEmpty
-                ? const Text(
-                    'No history recorded yet.',
-                    style: TextStyle(fontSize: 13, color: _muted),
-                  )
-                : TaskTimelineView(events: events),
+            data: (events) {
+              final visible = visibleTimelineEvents(events);
+              return visible.isEmpty
+                  ? const Text(
+                      'No history recorded yet.',
+                      style: TextStyle(fontSize: 13, color: _muted),
+                    )
+                  : TaskTimelineView(events: visible);
+            },
           ),
         ],
       ),

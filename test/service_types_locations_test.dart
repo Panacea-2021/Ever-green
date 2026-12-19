@@ -111,11 +111,12 @@ void main() {
       await tester.pumpWidget(scaffold(['Block B']));
       expect(find.text('use Block C'), findsNothing);
       await tester.enterText(find.byType(TextField), 'Block C');
-      await tester.pump();
+      // PickerScaffold debounces query updates (~120ms).
+      await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('use Block C'), findsOneWidget);
       expect(find.text('No matches'), findsNothing);
       await tester.enterText(find.byType(TextField), 'block');
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('use block'), findsOneWidget);
       expect(find.text('item Block B'), findsOneWidget);
     });
@@ -124,7 +125,7 @@ void main() {
       await tester.pumpWidget(scaffold([]));
       expect(find.text('Nothing'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'Roof');
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('use Roof'), findsOneWidget);
     });
   });

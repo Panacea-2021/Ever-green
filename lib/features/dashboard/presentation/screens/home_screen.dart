@@ -422,10 +422,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       videoAsset: 'assets/videos/landing_hero.mp4',
       // ~15% taller than the previous default (230 -> 265).
       contentHeight: 265,
-      fallbackImageAssets: const [
-        'assets/images/home_banner.png',
-        'assets/images/login_bg.png',
-      ],
       overlay: SafeArea(
         bottom: false,
         child: Column(

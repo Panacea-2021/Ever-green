@@ -80,6 +80,7 @@ class _RecordingTaskActions extends TaskActions {
     String? name,
     String? description,
     backend.IssueType? issueType,
+    String? issueTypeName,
     int? equipmentId,
     String? location,
     String? branchName,
@@ -107,6 +108,7 @@ class _RecordingTaskActions extends TaskActions {
     required String name,
     required String description,
     backend.IssueType? issueType,
+    String? issueTypeName,
     TaskPriority? priority,
     String? companyName,
     String? branchName,
@@ -157,6 +159,7 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserRoleProvider.overrideWithValue(UserRole.manager),
+          evergreenRepositoryProvider.overrideWithValue(_FakeRepo()),
           issueTypesProvider.overrideWith(
             (ref) async => const [backend.IssueType(id: 2, name: 'Cooling')],
           ),
@@ -184,7 +187,8 @@ void main() {
     expect(find.text('Company Name'), findsOneWidget);
     expect(find.text('Mobile Number *'), findsOneWidget);
     expect(find.text('Address *'), findsOneWidget);
-    expect(find.text('Issue Type'), findsOneWidget);
+    expect(find.text('Issue Type *'), findsOneWidget);
+    expect(find.text('Cooling'), findsOneWidget);
     expect(find.text('Priority'), findsOneWidget);
     expect(find.text('Task Title *'), findsOneWidget);
     expect(find.text('Description'), findsOneWidget);
@@ -239,6 +243,7 @@ void main() {
       ProviderScope(
         overrides: [
           currentUserRoleProvider.overrideWithValue(UserRole.manager),
+          evergreenRepositoryProvider.overrideWithValue(_FakeRepo()),
           issueTypesProvider.overrideWith(
             (ref) async => const [backend.IssueType(id: 2, name: 'Cooling')],
           ),
@@ -275,6 +280,10 @@ void main() {
     await tester.enterText(
       find.widgetWithText(TextField, 'Enter task title'),
       'Chiller compressor issue',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Enter issue type'),
+      'Compressor fault',
     );
     await tester.pump();
 

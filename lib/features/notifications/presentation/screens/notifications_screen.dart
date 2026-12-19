@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/data/evergreen_repository.dart' show tasksProvider;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -72,6 +73,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
     if (!mounted) return;
     if (notification.taskId != null) {
+      ref.invalidate(tasksProvider);
       context.push('${Routes.taskDetails}/${notification.taskId}');
     } else {
       final showServiceEngineer =
@@ -255,11 +257,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     ),
                     if (feed != null)
                       SliverToBoxAdapter(
-                        child: _buildMobileFilters(
-                          totalLabel: totalLabel,
-                          unreadLabel: unreadLabel,
-                          readLabel: readLabel,
-                        ),
+                        child: _buildMobileFilters(),
                       ),
                     if (feed?.loadMoreError != null)
                       SliverToBoxAdapter(
@@ -474,6 +472,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     icon: Icons.layers_rounded,
                     value: totalLabel,
                     label: 'Total',
+                    selected: _webFilter == 'all',
+                    onTap: () => setState(() => _webFilter = 'all'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -482,6 +482,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     icon: Icons.circle,
                     value: unreadLabel,
                     label: 'Unread',
+                    selected: _webFilter == 'unread',
+                    onTap: () => setState(() => _webFilter = 'unread'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -490,6 +492,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     icon: Icons.check,
                     value: readLabel,
                     label: 'Read',
+                    selected: _webFilter == 'read',
+                    onTap: () {
+                      setState(() => _webFilter = 'read');
+                      unawaited(_ensureReadNotificationsLoaded());
+                    },
                   ),
                 ),
               ],
@@ -541,57 +548,68 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     required IconData icon,
     required String value,
     required String label,
+    required bool selected,
+    required VoidCallback onTap,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF9FBF9),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFEEF1EE)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: const BoxDecoration(
-              color: Color(0xFFE9F4EB),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 14, color: _green),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 15,
-                    height: 1.1,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF17201A),
-                  ),
-                ),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 10.5,
-                    color: Color(0xFF68716B),
-                  ),
-                ),
-              ],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFFE9F4EB) : const Color(0xFFF9FBF9),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? _green : const Color(0xFFEEF1EE),
             ),
           ),
-        ],
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFE9F4EB),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 14, color: _green),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 15,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF17201A),
+                      ),
+                    ),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 10.5,
+                        color: Color(0xFF68716B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -663,91 +681,36 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
-  Widget _buildMobileFilters({
-    required String totalLabel,
-    required String unreadLabel,
-    required String readLabel,
-  }) {
+  Widget _buildMobileFilters() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(child: _mobileFilterChip('all', 'All', totalLabel)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _mobileFilterChip('unread', 'Unread', unreadLabel),
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: _mobileFilterChip('read', 'Read', readLabel)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 44,
-            child: TextField(
-              key: const ValueKey('notifications-search-mobile'),
-              onChanged: (value) => setState(() => _webSearch = value),
-              style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13.5),
-              decoration: InputDecoration(
-                hintText: 'Search notifications...',
-                hintStyle: const TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 13.5,
-                  color: Color(0xFF89918B),
-                ),
-                prefixIcon: const Icon(Icons.search, color: _green, size: 20),
-                filled: true,
-                fillColor: Colors.white,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: Color(0xFFDCE8DE)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: _green, width: 1.4),
-                ),
-              ),
+      child: SizedBox(
+        height: 44,
+        child: TextField(
+          key: const ValueKey('notifications-search-mobile'),
+          onChanged: (value) => setState(() => _webSearch = value),
+          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13.5),
+          decoration: InputDecoration(
+            hintText: 'Search notifications...',
+            hintStyle: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 13.5,
+              color: Color(0xFF89918B),
+            ),
+            prefixIcon: const Icon(Icons.search, color: _green, size: 20),
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xFFDCE8DE)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: _green, width: 1.4),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _mobileFilterChip(String filter, String label, String count) {
-    final selected = _webFilter == filter;
-    return OutlinedButton(
-      key: ValueKey('notifications-filter-mobile-$filter'),
-      onPressed: () {
-        setState(() => _webFilter = filter);
-        if (filter == 'read') {
-          unawaited(_ensureReadNotificationsLoaded());
-        }
-      },
-      style: OutlinedButton.styleFrom(
-        foregroundColor: selected ? Colors.white : const Color(0xFF29332B),
-        backgroundColor: selected ? _green : Colors.white,
-        side: BorderSide(
-          color: selected ? _green : const Color(0xFFDCE5DE),
-          width: 1.2,
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-        minimumSize: const Size(0, 38),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: const StadiumBorder(),
-        textStyle: const TextStyle(
-          fontFamily: 'Montserrat',
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text('$label ($count)', maxLines: 1),
       ),
     );
   }
@@ -2296,9 +2259,13 @@ class NotificationDetailScreen extends StatelessWidget {
                                     if (notification.taskId != null) ...[
                                       const SizedBox(height: 16),
                                       GestureDetector(
-                                        onTap: () => context.push(
-                                          '${Routes.taskDetails}/${notification.taskId}',
-                                        ),
+                                        onTap: () {
+                                          ProviderScope.containerOf(context)
+                                              .invalidate(tasksProvider);
+                                          context.push(
+                                            '${Routes.taskDetails}/${notification.taskId}',
+                                          );
+                                        },
                                         child: Container(
                                           height: 40,
                                           width: double.infinity,
