@@ -201,6 +201,7 @@ class AuditLogEntry {
   /// True only when this audit entry was performed by [user].
   bool isOwnedByUser(User? user) {
     if (user == null) return false;
+    if (!_matchesUserRole(user.role)) return false;
     final userBackendId = user.backendId;
     if (actorId != null && actorId! > 0 && userBackendId > 0) {
       return actorId == userBackendId;
@@ -274,8 +275,6 @@ class AuditLogEntry {
       actorId: parseInt(
         json['actor_id'] ??
             json['actor_link'] ??
-            json['user_id'] ??
-            json['user_link'] ??
             actorMap?['id'],
       ),
       actorName: actorName.isEmpty ? 'Unknown' : actorName,
@@ -284,12 +283,10 @@ class AuditLogEntry {
       actorPhone: str(
         json['actor_phone'] ??
             json['actor_mobile'] ??
-            json['user_phone'] ??
             actorMap?['phone'],
       ),
       actorEmail: str(
         json['actor_email'] ??
-            json['user_email'] ??
             actorMap?['email'],
       ),
       action: AuditActionX.fromBackend(json['action']),

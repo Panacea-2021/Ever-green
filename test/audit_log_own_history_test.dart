@@ -88,6 +88,57 @@ void main() {
   });
 
   test(
+      'Company Manager does not see EG Manager logs even when target user_id/phone/email match Company Manager',
+      () {
+    const companyManager = User(
+      id: '42',
+      email: 'cm@client.com',
+      phone: '9876501234',
+      name: 'Ramesh CM',
+      role: UserRole.clientAdmin,
+    );
+
+    final egManagerTargetingCm = AuditLogEntry.fromBackend({
+      'id': '91',
+      'actor_name': 'Ajay EG',
+      'actor_role': 'eg_admin',
+      'user_id': 42,
+      'user_phone': '9876501234',
+      'user_email': 'cm@client.com',
+      'action': 'updated',
+      'entity': 'user',
+      'entity_name': 'Ramesh CM',
+      'created_at': '2026-12-19T10:00:00Z',
+    });
+
+    final egManagerWithSameActorIdBug = AuditLogEntry.fromBackend({
+      'id': '92',
+      'actor_id': 42,
+      'actor_name': 'Ajay EG',
+      'actor_role': 'eg_admin',
+      'action': 'created',
+      'entity': 'task',
+      'entity_name': 'Task for Client',
+      'created_at': '2026-12-19T10:05:00Z',
+    });
+
+    final companyManagerOwn = AuditLogEntry.fromBackend({
+      'id': '93',
+      'actor_id': 42,
+      'actor_name': 'Ramesh CM',
+      'actor_role': 'client_admin',
+      'action': 'created',
+      'entity': 'task',
+      'entity_name': 'Own CM Ticket',
+      'created_at': '2026-12-19T10:10:00Z',
+    });
+
+    expect(egManagerTargetingCm.isOwnedByUser(companyManager), isFalse);
+    expect(egManagerWithSameActorIdBug.isOwnedByUser(companyManager), isFalse);
+    expect(companyManagerOwn.isOwnedByUser(companyManager), isTrue);
+  });
+
+  test(
       'AuditLogController backfills across pages until signed-in user own logs are found',
       () async {
     final otherPage1 = List.generate(
