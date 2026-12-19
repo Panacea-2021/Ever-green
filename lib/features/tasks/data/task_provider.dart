@@ -127,9 +127,18 @@ List<TaskItem> scopeTasksForRoleBoard(
     );
   } else if (role == UserRole.coldRoomTechnician ||
       role == UserRole.technician) {
-    // Same rule as the API / web board: own tickets + open unassigned pool.
+    // Same rule as the API / web board: own tickets + open unassigned pool
+    // in this technician's branch.
     scoped = all.where(
-      (t) => !t.isDeleted && t.visibleToTechnician(userId),
+      (t) =>
+          !t.isDeleted &&
+          t.visibleToTechnician(
+            userId,
+            technicianBranch: technicianBranch,
+            technicianLocation: technicianLocation,
+            technicianCompanyBranches: technicianCompanyBranches,
+            knownBranches: knownBranches,
+          ),
     );
   } else if (role == UserRole.clientAdmin) {
     scoped = all.where((t) => !t.isDeleted);
