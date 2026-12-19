@@ -252,8 +252,13 @@ const Map<String, String> companyUploadHeaderAliases = {
   'image': 'image_url',
   'company_image': 'image_url',
   'company_image_url': 'image_url',
+  'imageurl': 'image_url',
   'logo': 'image_url',
   'logo_url': 'image_url',
+  'logourl': 'image_url',
+  'company_logo': 'image_url',
+  'company_logo_url': 'image_url',
+  'photo': 'image_url',
   'service_type': 'service_type',
   'amc_category': 'amc_type',
   'amc_type': 'amc_type',
@@ -299,32 +304,134 @@ List<String> _parseSharedStrings(String xml) {
   ];
 }
 
+String? _extractHyperlinkFormulaUrl(String inner) {
+  final fMatch = RegExp(r'<f\b[^>]*>(.*?)</f>', dotAll: true).firstMatch(inner);
+  if (fMatch == null) return null;
+  final formula = _unescapeXml(fMatch.group(1) ?? '').trim();
+  final m = RegExp(
+    r'''^=?HYPERLINK\(\s*["']([^"']+)["']''',
+    caseSensitive: false,
+  ).firstMatch(formula);
+  final url = m?.group(1)?.trim();
+  return (url == null || url.isEmpty) ? null : url;
+}
+
+bool _looksLikeMediaPathOrUrl(String value) {
+  final lower = value.trim().toLowerCase();
+  return lower.startsWith('http://') ||
+      lower.startsWith('https://') ||
+      lower.startsWith('uploads/');
+}
+
+int _colNameToIndex(String col) {
+  var result = 0;
+  for (final code in col.toUpperCase().codeUnits) {
+    if (code < 65 || code > 90) continue;
+    result = result * 26 + (code - 64);
+  }
+  return result;
+}
+
+String _indexToColName(int index) {
+  var n = index;
+  var s = '';
+  while (n > 0) {
+    final r = (n - 1) % 26;
+    s = String.fromCharCode(65 + r) + s;
+    n = (n - 1) ~/ 26;
+  }
+  return s;
+}
+
+Map<String, String> _readWorksheetHyperlinks(
+  Archive archive,
+  String sheetPath,
+  String sheetXml,
+) {
+  final result = <String, String>{};
+  final fileName = sheetPath.split('/').last;
+  final relPath = 'xl/worksheets/_rels/$fileName.rels';
+  final rIdToTarget = <String, String>{};
+  for (final f in archive) {
+    if (f.isFile && f.name == relPath) {
+      final raw = f.readBytes();
+      if (raw != null) {
+        final relXml = utf8.decode(raw);
+        final relRe = RegExp(r'<Relationship\b([^>]+)/?>', dotAll: true);
+        final idRe = RegExp(r'''\bId="([^"]+)"''');
+        final targetRe = RegExp(r'''\bTarget="([^"]+)"''');
+        for (final m in relRe.allMatches(relXml)) {
+          final attrs = m.group(1) ?? '';
+          final id = idRe.firstMatch(attrs)?.group(1);
+          final target = targetRe.firstMatch(attrs)?.group(1);
+          if (id != null && target != null && target.trim().isNotEmpty) {
+            rIdToTarget[id] = _unescapeXml(target).trim();
+          }
+        }
+      }
+      break;
+    }
+  }
+  if (rIdToTarget.isEmpty) return result;
+  final linkRe = RegExp(r'<hyperlink\b([^>]+)/?>', dotAll: true);
+  final refRe = RegExp(r'''\bref="([^"]+)"''');
+  final rIdRe = RegExp(r'''\br:id="([^"]+)"''');
+  for (final m in linkRe.allMatches(sheetXml)) {
+    final attrs = m.group(1) ?? '';
+    final ref = refRe.firstMatch(attrs)?.group(1);
+    final rId = rIdRe.firstMatch(attrs)?.group(1);
+    if (ref != null && rId != null && rIdToTarget.containsKey(rId)) {
+      result[ref] = rIdToTarget[rId]!;
+    }
+  }
+  return result;
+}
+
 String? _readCellText(
   String attrs,
   String inner,
-  List<String> sharedStrings,
-) {
+  List<String> sharedStrings, {
+  String? cellRef,
+  Map<String, String> sheetHyperlinks = const {},
+  bool resolveUrl = false,
+}) {
   final typeMatch = RegExp(r'''\bt="([^"]+)"''').firstMatch(attrs);
   final type = typeMatch?.group(1);
+  String? baseText;
   if (type == 'inlineStr') {
     final tRe = RegExp(r'<t\b[^>]*>(.*?)</t>', dotAll: true);
     final parts = [
       for (final m in tRe.allMatches(inner)) _unescapeXml(m.group(1) ?? ''),
     ];
-    return parts.join();
+    baseText = parts.join();
+  } else {
+    final vMatch = RegExp(r'<v\b[^>]*>(.*?)</v>', dotAll: true).firstMatch(inner);
+    if (vMatch != null) {
+      final rawVal = vMatch.group(1) ?? '';
+      if (type == 's') {
+        final idx = int.tryParse(rawVal.trim());
+        if (idx != null && idx >= 0 && idx < sharedStrings.length) {
+          baseText = sharedStrings[idx];
+        }
+      } else if (type == 'str' || type == null) {
+        baseText = _unescapeXml(rawVal);
+      }
+    }
   }
-  final vMatch = RegExp(r'<v\b[^>]*>(.*?)</v>', dotAll: true).firstMatch(inner);
-  if (vMatch == null) return null;
-  final rawVal = vMatch.group(1) ?? '';
-  if (type == 's') {
-    final idx = int.tryParse(rawVal.trim());
-    if (idx == null || idx < 0 || idx >= sharedStrings.length) return null;
-    return sharedStrings[idx];
+  if (resolveUrl) {
+    final trimmed = baseText?.trim() ?? '';
+    if (_looksLikeMediaPathOrUrl(trimmed)) return trimmed;
+    final formulaUrl = _extractHyperlinkFormulaUrl(inner);
+    if (formulaUrl != null && formulaUrl.isNotEmpty) return formulaUrl;
+    final linkTarget = cellRef == null ? null : sheetHyperlinks[cellRef];
+    if (linkTarget != null && _looksLikeMediaPathOrUrl(linkTarget)) {
+      return linkTarget.trim();
+    }
+    if (trimmed.isNotEmpty) return trimmed;
+    return linkTarget?.trim();
   }
-  if (type == 'str' || type == null) {
-    return _unescapeXml(rawVal);
-  }
-  return null;
+  if (baseText != null) return baseText;
+  return _extractHyperlinkFormulaUrl(inner);
 }
 
 /// Maps website/mobile Service Engineer Excel headers (lowercased, punctuation
@@ -404,9 +511,11 @@ const Map<String, String> equipmentUploadHeaderAliases = {
 /// Create Company UI (e.g. `Company Address`, `AMC Category`, `Manager Name`,
 /// `Mobile Number`, `Manager Email`, `Password`, `Image URL`) and UI values
 /// (`Non-AMC`, `C-AMC`, `NC-AMC`) are converted to the backend
-/// `uploadCompanyData` keys, while removing any legacy `admin_location` column.
-/// When [activeBranches] is provided, matching `branch_name` cells are
-/// normalized to their canonical active branch casing.
+/// `uploadCompanyData` keys, resolves Excel hyperlinks/formulas in `image_url`,
+/// mirrors `image_url` to a companion `logo` column so both backend field names
+/// work, and strips any legacy `admin_location` column. When [activeBranches]
+/// is provided, matching `branch_name` cells are normalized to their canonical
+/// active branch casing.
 Uint8List normalizeCompanyUploadWorkbook(
   Uint8List xlsxBytes, {
   Iterable<String>? activeBranches,
@@ -419,6 +528,8 @@ Uint8List normalizeCompanyUploadWorkbook(
     xlsxBytes,
     headerAliases: companyUploadHeaderAliases,
     removedHeaderKeys: const {'admin_location'},
+    companionHeaderDuplicates: const {'image_url': 'logo'},
+    urlHeaders: const {'image_url', 'logo'},
     valueMapper: (mappedHeader, normalizedValue) {
       if (mappedHeader == 'branch_name' && canonicalBranches.isNotEmpty) {
         final rawKey = normalizedValue.replaceAll('_', ' ').trim();
@@ -442,6 +553,509 @@ Uint8List normalizeCompanyUploadWorkbook(
       return null;
     },
   );
+}
+
+/// Normalizes a phone string to its comparable 10-digit Indian mobile number
+/// (taking the trailing 10 digits when prefixes like `+91` or `0` are present).
+String normalizeCompanyPhoneDigits(String raw) {
+  final digits = raw.replaceAll(RegExp(r'\D'), '');
+  if (digits.length > 10) {
+    return digits.substring(digits.length - 10);
+  }
+  return digits;
+}
+
+/// Parsed company row from an uploaded company `.xlsx` workbook.
+class CompanyUploadRow {
+  final int rowNumber;
+  final String companyName;
+  final String branchName;
+  final String companyEmail;
+  final String managerEmail;
+  final String mobileNumber;
+  final String imageUrl;
+
+  const CompanyUploadRow({
+    required this.rowNumber,
+    required this.companyName,
+    required this.branchName,
+    required this.companyEmail,
+    required this.managerEmail,
+    required this.mobileNumber,
+    required this.imageUrl,
+  });
+
+  String get displayLabel => companyName.trim().isNotEmpty
+      ? 'Row $rowNumber (${companyName.trim()})'
+      : 'Row $rowNumber';
+}
+
+/// Reads row 2+ of an uploaded company `.xlsx` workbook into typed
+/// [CompanyUploadRow] records for pre-upload validation and error enrichment.
+List<CompanyUploadRow> extractCompanyUploadRows(Uint8List xlsxBytes) {
+  if (xlsxBytes.isEmpty) return const [];
+  try {
+    final archive = ZipDecoder().decodeBytes(xlsxBytes);
+    var sharedStrings = const <String>[];
+    for (final f in archive) {
+      if (f.isFile && f.name == 'xl/sharedStrings.xml') {
+        final raw = f.readBytes();
+        if (raw != null) {
+          sharedStrings = _parseSharedStrings(utf8.decode(raw));
+        }
+        break;
+      }
+    }
+    final rowRe = RegExp(
+      r'<row\b[^>]*\br="(\d+)"[^>]*>(.*?)</row>',
+      dotAll: true,
+    );
+    final cellRe = RegExp(
+      r'<c\b([^>]*)>(.*?)</c>|<c\b([^/>]*)\s*/>',
+      dotAll: true,
+    );
+    final refRe = RegExp(r'''\br="([A-Z]+)\d+"''');
+    final fullRefRe = RegExp(r'''\br="([^"]+)"''');
+
+    final rows = <CompanyUploadRow>[];
+    for (final f in archive) {
+      if (!f.isFile ||
+          !f.name.startsWith('xl/worksheets/sheet') ||
+          !f.name.endsWith('.xml')) {
+        continue;
+      }
+      final rawBytes = f.readBytes();
+      if (rawBytes == null) continue;
+      final xml = utf8.decode(rawBytes);
+      final sheetHyperlinks = _readWorksheetHyperlinks(archive, f.name, xml);
+      final colToField = <String, String>{};
+
+      for (final rowMatch in rowRe.allMatches(xml)) {
+        final rowNum = int.tryParse(rowMatch.group(1) ?? '') ?? 0;
+        final rowBody = rowMatch.group(2) ?? '';
+        final values = <String, String>{};
+        for (final cellMatch in cellRe.allMatches(rowBody)) {
+          final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
+          final inner = cellMatch.group(2);
+          if (inner == null) continue;
+          final col = refRe.firstMatch(attrs)?.group(1);
+          final fullRef = fullRefRe.firstMatch(attrs)?.group(1);
+          if (col == null) continue;
+          if (rowNum == 1) {
+            final text = _readCellText(attrs, inner, sharedStrings);
+            if (text == null) continue;
+            final key = text
+                .trim()
+                .replaceAll('*', '')
+                .trim()
+                .toLowerCase()
+                .replaceAll(RegExp(r'[\s\-_]+'), '_');
+            final mapped = companyUploadHeaderAliases[key];
+            if (mapped != null) {
+              colToField[col] = mapped;
+            }
+          } else if (rowNum > 1 && colToField.containsKey(col)) {
+            final field = colToField[col]!;
+            final text = _readCellText(
+              attrs,
+              inner,
+              sharedStrings,
+              cellRef: fullRef,
+              sheetHyperlinks: sheetHyperlinks,
+              resolveUrl: field == 'image_url',
+            );
+            if (text != null && text.trim().isNotEmpty) {
+              values[field] = text.trim();
+            }
+          }
+        }
+        if (rowNum > 1 && values.isNotEmpty) {
+          rows.add(
+            CompanyUploadRow(
+              rowNumber: rowNum,
+              companyName: values['company_name'] ?? '',
+              branchName: values['branch_name'] ?? '',
+              companyEmail: values['company_email'] ?? '',
+              managerEmail: values['admin_email'] ?? '',
+              mobileNumber: values['admin_phone'] ?? '',
+              imageUrl: values['image_url'] ?? '',
+            ),
+          );
+        }
+      }
+    }
+    return rows;
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// Detects duplicate Company Email, Company Manager Email, and Mobile Number
+/// entries (both against [existingEmails]/[existingMobiles] and within the
+/// uploaded Excel sheet), returning per-row issue descriptions keyed by row
+/// number.
+Map<int, List<String>> findDuplicateCompanyFieldsByRow(
+  List<CompanyUploadRow> rows, {
+  Set<String> existingEmails = const {},
+  Set<String> existingMobiles = const {},
+}) {
+  final normalizedExistingEmails = <String>{
+    for (final e in existingEmails)
+      if (e.trim().isNotEmpty) e.trim().toLowerCase(),
+  };
+  final normalizedExistingMobiles = <String>{
+    for (final m in existingMobiles)
+      if (normalizeCompanyPhoneDigits(m).length == 10)
+        normalizeCompanyPhoneDigits(m),
+  };
+
+  final seenEmails = <String, ({int rowNumber, String label, String field})>{};
+  final seenMobiles = <String, ({int rowNumber, String label})>{};
+  final issuesByRow = <int, List<String>>{};
+
+  void addIssue(int rowNumber, String issue) {
+    final list = issuesByRow.putIfAbsent(rowNumber, () => []);
+    if (!list.contains(issue)) list.add(issue);
+  }
+
+  for (final row in rows) {
+    final companyEmail = row.companyEmail.trim();
+    final companyEmailLower = companyEmail.toLowerCase();
+    final mgrEmail = row.managerEmail.trim();
+    final mgrEmailLower = mgrEmail.toLowerCase();
+    final phone = row.mobileNumber.trim();
+    final normPhone = normalizeCompanyPhoneDigits(phone);
+
+    if (companyEmailLower.isNotEmpty &&
+        mgrEmailLower.isNotEmpty &&
+        companyEmailLower == mgrEmailLower) {
+      addIssue(
+        row.rowNumber,
+        'Company Email and Company Manager Email are both the same ($companyEmail)',
+      );
+    }
+
+    if (companyEmailLower.isNotEmpty) {
+      if (normalizedExistingEmails.contains(companyEmailLower)) {
+        addIssue(
+          row.rowNumber,
+          'Duplicate Company Email ($companyEmail) already exists',
+        );
+      } else {
+        final prior = seenEmails[companyEmailLower];
+        if (prior != null && prior.rowNumber != row.rowNumber) {
+          addIssue(
+            row.rowNumber,
+            'Duplicate Company Email ($companyEmail) already used as ${prior.field} in ${prior.label}',
+          );
+        } else {
+          seenEmails[companyEmailLower] = (
+            rowNumber: row.rowNumber,
+            label: row.displayLabel,
+            field: 'Company Email',
+          );
+        }
+      }
+    }
+
+    if (mgrEmailLower.isNotEmpty && mgrEmailLower != companyEmailLower) {
+      if (normalizedExistingEmails.contains(mgrEmailLower)) {
+        addIssue(
+          row.rowNumber,
+          'Duplicate Company Manager Email ($mgrEmail) already exists',
+        );
+      } else {
+        final prior = seenEmails[mgrEmailLower];
+        if (prior != null && prior.rowNumber != row.rowNumber) {
+          addIssue(
+            row.rowNumber,
+            'Duplicate Company Manager Email ($mgrEmail) already used as ${prior.field} in ${prior.label}',
+          );
+        } else {
+          seenEmails[mgrEmailLower] = (
+            rowNumber: row.rowNumber,
+            label: row.displayLabel,
+            field: 'Company Manager Email',
+          );
+        }
+      }
+    }
+
+    if (normPhone.length == 10) {
+      if (normalizedExistingMobiles.contains(normPhone)) {
+        addIssue(
+          row.rowNumber,
+          'Duplicate Mobile Number ($normPhone) already exists',
+        );
+      } else {
+        final prior = seenMobiles[normPhone];
+        if (prior != null && prior.rowNumber != row.rowNumber) {
+          addIssue(
+            row.rowNumber,
+            'Duplicate Mobile Number ($normPhone) already used in ${prior.label}',
+          );
+        } else {
+          seenMobiles[normPhone] = (
+            rowNumber: row.rowNumber,
+            label: row.displayLabel,
+          );
+        }
+      }
+    }
+  }
+  return issuesByRow;
+}
+
+/// Returns human-readable `Duplicate skipped — Row N (Company): ...` lines
+/// identifying whether each duplicate is Company Email, Company Manager Email,
+/// or Mobile Number.
+List<String> findDuplicateCompanyIssuesInWorkbook(
+  Uint8List xlsxBytes, {
+  Set<String> existingEmails = const {},
+  Set<String> existingMobiles = const {},
+}) {
+  final rows = extractCompanyUploadRows(xlsxBytes);
+  final byRow = findDuplicateCompanyFieldsByRow(
+    rows,
+    existingEmails: existingEmails,
+    existingMobiles: existingMobiles,
+  );
+  final out = <String>[];
+  for (final row in rows) {
+    final issues = byRow[row.rowNumber];
+    if (issues == null || issues.isEmpty) continue;
+    out.add('Duplicate skipped — ${row.displayLabel}: ${issues.join('; ')}');
+  }
+  return out;
+}
+
+bool _looksLikeDuplicateError(String msg) {
+  final lower = msg.toLowerCase();
+  return lower.contains('duplicate') ||
+      lower.contains('already exists') ||
+      lower.contains('already registered') ||
+      lower.contains('already in use') ||
+      lower.contains('skipped');
+}
+
+String _inferDuplicateDetailFromRow(String rawError, CompanyUploadRow row) {
+  final lower = rawError.toLowerCase();
+  final mentionsPhone = lower.contains('phone') ||
+      lower.contains('mobile') ||
+      lower.contains('contact') ||
+      lower.contains('number');
+  final mentionsCompanyEmail = lower.contains('company_email') ||
+      lower.contains('company email');
+  final mentionsManagerEmail = lower.contains('admin_email') ||
+      lower.contains('manager_email') ||
+      lower.contains('manager email') ||
+      lower.contains('user email');
+  final mentionsEmail = lower.contains('email') || lower.contains('mail');
+
+  final details = <String>[];
+  final phone = normalizeCompanyPhoneDigits(row.mobileNumber);
+  if (mentionsPhone && row.mobileNumber.trim().isNotEmpty) {
+    details.add(
+      'Duplicate Mobile Number (${phone.isNotEmpty ? phone : row.mobileNumber.trim()})',
+    );
+  }
+  if (mentionsCompanyEmail && row.companyEmail.trim().isNotEmpty) {
+    details.add('Duplicate Company Email (${row.companyEmail.trim()})');
+  }
+  if (mentionsManagerEmail && row.managerEmail.trim().isNotEmpty) {
+    details.add(
+      'Duplicate Company Manager Email (${row.managerEmail.trim()})',
+    );
+  }
+  if (mentionsEmail &&
+      !mentionsCompanyEmail &&
+      !mentionsManagerEmail) {
+    final ce = row.companyEmail.trim();
+    final me = row.managerEmail.trim();
+    if (ce.isNotEmpty && me.isNotEmpty && ce.toLowerCase() == me.toLowerCase()) {
+      details.add(
+        'Company Email and Company Manager Email are both the same ($ce)',
+      );
+    } else if (ce.isNotEmpty && me.isNotEmpty) {
+      details.add(
+        'Duplicate Email — check Company Email ($ce) or Company Manager Email ($me)',
+      );
+    } else if (ce.isNotEmpty) {
+      details.add('Duplicate Company Email ($ce)');
+    } else if (me.isNotEmpty) {
+      details.add('Duplicate Company Manager Email ($me)');
+    }
+  }
+  return details.join('; ');
+}
+
+CompanyUploadRow? _matchRowForError(
+  String rawError,
+  List<CompanyUploadRow> rows,
+) {
+  final lower = rawError.toLowerCase();
+  final rowMatch = RegExp(
+    r'\b(?:row|line)\s*#?\s*(\d+)\b',
+    caseSensitive: false,
+  ).firstMatch(rawError);
+  if (rowMatch != null) {
+    final rowNum = int.tryParse(rowMatch.group(1) ?? '');
+    if (rowNum != null) {
+      for (final r in rows) {
+        if (r.rowNumber == rowNum) return r;
+      }
+    }
+  }
+  for (final r in rows) {
+    final phone = normalizeCompanyPhoneDigits(r.mobileNumber);
+    if (phone.length == 10 && rawError.contains(phone)) return r;
+    final ce = r.companyEmail.trim().toLowerCase();
+    if (ce.isNotEmpty && lower.contains(ce)) return r;
+    final me = r.managerEmail.trim().toLowerCase();
+    if (me.isNotEmpty && lower.contains(me)) return r;
+  }
+  CompanyUploadRow? nameMatch;
+  for (final r in rows) {
+    final name = r.companyName.trim().toLowerCase();
+    if (name.isEmpty) continue;
+    if (lower.contains(name)) {
+      if (nameMatch != null) return null; // ambiguous across multiple rows
+      nameMatch = r;
+    }
+  }
+  return nameMatch;
+}
+
+/// Enriches backend `uploadCompanyData` duplicate/conflict messages with exact
+/// field identification (**Company Email**, **Company Manager Email**, and/or
+/// **Mobile Number**) from [xlsxBytes] and loaded caches.
+({
+  String message,
+  int added,
+  int skipped,
+  List<String> errors,
+}) enrichCompanyUploadOutcome({
+  required String message,
+  required int added,
+  required int skipped,
+  required List<String> errors,
+  Uint8List? xlsxBytes,
+  Set<String> existingEmails = const {},
+  Set<String> existingMobiles = const {},
+}) {
+  final rows = xlsxBytes == null ? const <CompanyUploadRow>[] : extractCompanyUploadRows(xlsxBytes);
+  final detectedByRow = findDuplicateCompanyFieldsByRow(
+    rows,
+    existingEmails: existingEmails,
+    existingMobiles: existingMobiles,
+  );
+  final enrichedErrors = <String>[];
+  final matchedRows = <int>{};
+
+  for (final raw in errors) {
+    if (!_looksLikeDuplicateError(raw)) {
+      enrichedErrors.add(raw);
+      continue;
+    }
+    final alreadySpecific = raw.contains('Company Email (') ||
+        raw.contains('Company Manager Email (') ||
+        raw.contains('Mobile Number (');
+    if (alreadySpecific) {
+      enrichedErrors.add(raw);
+      continue;
+    }
+    final row = _matchRowForError(raw, rows);
+    if (row != null) {
+      matchedRows.add(row.rowNumber);
+      final known = detectedByRow[row.rowNumber];
+      final detail = (known != null && known.isNotEmpty)
+          ? known.join('; ')
+          : _inferDuplicateDetailFromRow(raw, row);
+      if (detail.isNotEmpty) {
+        enrichedErrors.add('Duplicate skipped — ${row.displayLabel}: $detail');
+        continue;
+      }
+    }
+    // No single row matched; if message omits whether email vs phone conflicted,
+    // keep raw message plus any overall workbook duplicate matches if unambiguous.
+    final fallbackDetails = <String>[
+      for (final r in rows)
+        if ((detectedByRow[r.rowNumber] ?? const []).isNotEmpty)
+          '${r.displayLabel}: ${detectedByRow[r.rowNumber]!.join('; ')}',
+    ];
+    if (fallbackDetails.isNotEmpty &&
+        !raw.toLowerCase().contains('company email') &&
+        !raw.toLowerCase().contains('mobile number')) {
+      enrichedErrors.add('Duplicate skipped — ${fallbackDetails.join(' | ')}');
+    } else {
+      enrichedErrors.add(raw);
+    }
+  }
+
+  for (final r in rows) {
+    if (matchedRows.contains(r.rowNumber)) continue;
+    final issues = detectedByRow[r.rowNumber];
+    if (issues == null || issues.isEmpty) continue;
+    if (skipped > 0 || enrichedErrors.isEmpty && skipped > 0) {
+      enrichedErrors.add(
+        'Duplicate skipped — ${r.displayLabel}: ${issues.join('; ')}',
+      );
+    }
+  }
+
+  if (enrichedErrors.isEmpty && skipped > 0) {
+    for (final r in rows) {
+      final issues = detectedByRow[r.rowNumber];
+      if (issues != null && issues.isNotEmpty) {
+        enrichedErrors.add(
+          'Duplicate skipped — ${r.displayLabel}: ${issues.join('; ')}',
+        );
+      }
+    }
+  }
+
+  final outMessage = (skipped > 0 && enrichedErrors.isNotEmpty)
+      ? enrichedErrors.first
+      : message;
+  return (
+    message: outMessage,
+    added: added,
+    skipped: skipped,
+    errors: enrichedErrors,
+  );
+}
+
+/// Enriches a thrown upload exception when the backend rejects a bulk company
+/// sheet due to duplicate email or mobile number without naming which field.
+String enrichCompanyUploadErrorMessage(
+  String rawError, {
+  Uint8List? xlsxBytes,
+  Set<String> existingEmails = const {},
+  Set<String> existingMobiles = const {},
+}) {
+  if (xlsxBytes == null || xlsxBytes.isEmpty) return rawError;
+  final rows = extractCompanyUploadRows(xlsxBytes);
+  final detected = findDuplicateCompanyIssuesInWorkbook(
+    xlsxBytes,
+    existingEmails: existingEmails,
+    existingMobiles: existingMobiles,
+  );
+  if (_looksLikeDuplicateError(rawError) ||
+      rawError.toLowerCase().contains('email') ||
+      rawError.toLowerCase().contains('phone') ||
+      rawError.toLowerCase().contains('mobile')) {
+    final row = _matchRowForError(rawError, rows);
+    if (row != null) {
+      final inferred = _inferDuplicateDetailFromRow(rawError, row);
+      if (inferred.isNotEmpty) {
+        return '${row.displayLabel}: $inferred ($rawError)';
+      }
+    }
+    if (detected.isNotEmpty) {
+      return '${detected.join('\n')}\n($rawError)';
+    }
+  }
+  return rawError;
 }
 
 /// Returns the distinct non-empty branch names in row 2+ of an uploaded
@@ -561,6 +1175,8 @@ Uint8List _normalizeWorkbook(
   Uint8List xlsxBytes, {
   required Map<String, String> headerAliases,
   Set<String> removedHeaderKeys = const {},
+  Map<String, String> companionHeaderDuplicates = const {},
+  Set<String> urlHeaders = const {},
   String? Function(String mappedHeader, String normalizedValue)? valueMapper,
 }) {
   if (xlsxBytes.isEmpty) return xlsxBytes;
@@ -588,6 +1204,7 @@ Uint8List _normalizeWorkbook(
     final refRe = RegExp(r'''\br="([A-Z]+)\d+"''');
     final fullRefRe = RegExp(r'''\br="([^"]+)"''');
     final styleRe = RegExp(r'''\bs="([^"]+)"''');
+    final dimRe = RegExp(r'''(<dimension\b[^>]*\bref="[A-Z]+\d+:)([A-Z]+)(\d+"[^>]*/>)''');
 
     var anyModified = false;
     final updatedFiles = <String, Uint8List>{};
@@ -601,18 +1218,75 @@ Uint8List _normalizeWorkbook(
       final rawBytes = f.readBytes();
       if (rawBytes == null) continue;
       final xml = utf8.decode(rawBytes);
+      final sheetHyperlinks = _readWorksheetHyperlinks(archive, f.name, xml);
       var sheetModified = false;
       final colToMappedHeader = <String, String>{};
       final removedCols = <String>{};
 
-      final rewritten = xml.replaceAllMapped(rowRe, (rowMatch) {
+      // Inspect row 1 upfront so we know which headers exist (e.g. both
+      // `image_url` and companion `logo`) and the highest column index.
+      final existingNormalizedHeaders = <String>{};
+      final mappedHeadersPresent = <String>{};
+      var maxColIndex = 0;
+      for (final rowMatch in rowRe.allMatches(xml)) {
+        final rowNum = int.tryParse(rowMatch.group(2) ?? '') ?? 0;
+        if (rowNum != 1) continue;
+        final rowBody = rowMatch.group(3)!;
+        for (final cellMatch in cellRe.allMatches(rowBody)) {
+          final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
+          final colLetter = refRe.firstMatch(attrs)?.group(1);
+          if (colLetter != null) {
+            final idx = _colNameToIndex(colLetter);
+            if (idx > maxColIndex) maxColIndex = idx;
+          }
+          final inner = cellMatch.group(2);
+          if (inner == null) continue;
+          final text = _readCellText(attrs, inner, sharedStrings);
+          if (text == null) continue;
+          final normalizedKey = text
+              .trim()
+              .replaceAll('*', '')
+              .trim()
+              .toLowerCase()
+              .replaceAll(RegExp(r'[\s\-_]+'), '_');
+          if (!removedHeaderKeys.contains(normalizedKey)) {
+            existingNormalizedHeaders.add(normalizedKey);
+            final mapped = headerAliases[normalizedKey];
+            if (mapped != null) mappedHeadersPresent.add(mapped);
+          }
+        }
+        break;
+      }
+
+      // Compute any missing companion columns (e.g. add `logo` next to `image_url`).
+      // Source mapped header -> companion column letter + companion header name.
+      final companionsToAdd =
+          <String, ({String colLetter, String headerName})>{};
+      final preserveExactHeaders = <String>{};
+      for (final entry in companionHeaderDuplicates.entries) {
+        final srcMapped = entry.key;
+        final companionHeader = entry.value;
+        if (mappedHeadersPresent.contains(srcMapped)) {
+          if (existingNormalizedHeaders.contains(companionHeader)) {
+            preserveExactHeaders.add(companionHeader);
+          } else {
+            maxColIndex += 1;
+            companionsToAdd[srcMapped] = (
+              colLetter: _indexToColName(maxColIndex),
+              headerName: companionHeader,
+            );
+          }
+        }
+      }
+
+      var rewritten = xml.replaceAllMapped(rowRe, (rowMatch) {
         final rowOpen = rowMatch.group(1)!;
         final rowNum = int.tryParse(rowMatch.group(2) ?? '') ?? 0;
         final rowBody = rowMatch.group(3)!;
         final rowClose = rowMatch.group(4)!;
 
         if (rowNum == 1) {
-          final newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
+          var newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
             final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
             final inner = cellMatch.group(2);
             if (inner == null) return cellMatch.group(0)!;
@@ -630,10 +1304,19 @@ Uint8List _normalizeWorkbook(
               sheetModified = true;
               return '';
             }
+            if (preserveExactHeaders.contains(normalizedKey)) {
+              if (colLetter != null) {
+                colToMappedHeader[colLetter] = normalizedKey;
+              }
+              return cellMatch.group(0)!;
+            }
             final mapped = headerAliases[normalizedKey];
             if (mapped == null) return cellMatch.group(0)!;
 
-            if (colLetter != null && valueMapper != null) {
+            if (colLetter != null &&
+                (valueMapper != null ||
+                    urlHeaders.contains(mapped) ||
+                    companionsToAdd.containsKey(mapped))) {
               colToMappedHeader[colLetter] = mapped;
             }
 
@@ -646,26 +1329,67 @@ Uint8List _normalizeWorkbook(
             return '<c$rAttr$sAttr t="inlineStr">'
                 '<is><t xml:space="preserve">${_escapeXml(mapped)}</t></is></c>';
           });
+          if (companionsToAdd.isNotEmpty) {
+            sheetModified = true;
+            final extraCells = [
+              for (final c in companionsToAdd.values)
+                '<c r="${c.colLetter}1" t="inlineStr">'
+                    '<is><t xml:space="preserve">${_escapeXml(c.headerName)}</t></is></c>',
+            ].join();
+            newBody = '$newBody$extraCells';
+          }
           return '$rowOpen$newBody$rowClose';
         }
 
         if (rowNum > 1 &&
             (colToMappedHeader.isNotEmpty || removedCols.isNotEmpty)) {
-          final newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
+          final companionValues = <String, String>{};
+          var newBody = rowBody.replaceAllMapped(cellRe, (cellMatch) {
             final attrs = cellMatch.group(1) ?? cellMatch.group(3) ?? '';
             final colLetter = refRe.firstMatch(attrs)?.group(1);
             if (colLetter != null && removedCols.contains(colLetter)) {
               sheetModified = true;
               return '';
             }
-            if (valueMapper == null) return cellMatch.group(0)!;
             final inner = cellMatch.group(2);
             if (inner == null) return cellMatch.group(0)!;
             final mappedHeader =
                 colLetter != null ? colToMappedHeader[colLetter] : null;
             if (mappedHeader == null) return cellMatch.group(0)!;
-            final text = _readCellText(attrs, inner, sharedStrings);
+            final fullRef = fullRefRe.firstMatch(attrs)?.group(1);
+            final isUrlCol = urlHeaders.contains(mappedHeader);
+            final text = _readCellText(
+              attrs,
+              inner,
+              sharedStrings,
+              cellRef: fullRef,
+              sheetHyperlinks: sheetHyperlinks,
+              resolveUrl: isUrlCol,
+            );
             if (text == null) return cellMatch.group(0)!;
+
+            if (isUrlCol) {
+              final cleaned = text.trim();
+              final companion = companionsToAdd[mappedHeader];
+              if (companion != null && cleaned.isNotEmpty) {
+                companionValues[companion.colLetter] = cleaned;
+              }
+              final hadFormula = inner.contains('<f');
+              final rawPlain =
+                  _readCellText(attrs, inner, sharedStrings) ?? '';
+              if (cleaned.isNotEmpty &&
+                  (hadFormula || cleaned != rawPlain || cleaned != text)) {
+                sheetModified = true;
+                final style = styleRe.firstMatch(attrs)?.group(1);
+                final rAttr = fullRef != null ? ' r="$fullRef"' : '';
+                final sAttr = style != null ? ' s="$style"' : '';
+                return '<c$rAttr$sAttr t="inlineStr">'
+                    '<is><t xml:space="preserve">${_escapeXml(cleaned)}</t></is></c>';
+              }
+              return cellMatch.group(0)!;
+            }
+
+            if (valueMapper == null) return cellMatch.group(0)!;
             final key = text
                 .trim()
                 .toLowerCase()
@@ -675,18 +1399,35 @@ Uint8List _normalizeWorkbook(
               return cellMatch.group(0)!;
             }
             sheetModified = true;
-            final fullRef = fullRefRe.firstMatch(attrs)?.group(1);
             final style = styleRe.firstMatch(attrs)?.group(1);
             final rAttr = fullRef != null ? ' r="$fullRef"' : '';
             final sAttr = style != null ? ' s="$style"' : '';
             return '<c$rAttr$sAttr t="inlineStr">'
                 '<is><t xml:space="preserve">${_escapeXml(mappedValue)}</t></is></c>';
           });
+          if (companionValues.isNotEmpty) {
+            sheetModified = true;
+            final extraCells = [
+              for (final entry in companionValues.entries)
+                '<c r="${entry.key}$rowNum" t="inlineStr">'
+                    '<is><t xml:space="preserve">${_escapeXml(entry.value)}</t></is></c>',
+            ].join();
+            newBody = '$newBody$extraCells';
+          }
           return '$rowOpen$newBody$rowClose';
         }
 
         return cellMatchFallback(rowMatch);
       });
+
+      if (companionsToAdd.isNotEmpty) {
+        final maxColLetter = _indexToColName(maxColIndex);
+        rewritten = rewritten.replaceFirstMapped(dimRe, (m) {
+          final existingEnd = _colNameToIndex(m.group(2)!);
+          if (existingEnd >= maxColIndex) return m.group(0)!;
+          return '${m.group(1)}$maxColLetter${m.group(3)}';
+        });
+      }
 
       if (sheetModified) {
         anyModified = true;

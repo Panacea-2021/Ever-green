@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/data/evergreen_repository.dart';
 import '../../core/models/backend_models.dart';
 import '../../core/router/routes.dart';
+import '../../features/amcs/domain/models/amc_contract.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/users/data/user_provider.dart';
 import '../theme/web_tokens.dart';
@@ -137,7 +138,7 @@ class WebCompanyDetailsScreen extends ConsumerWidget {
                 _Banner(
                   name: name,
                   place: place,
-                  imageUrl: mediaUrl(company?.imageUrl),
+                  imageUrl: mediaUrl(company?.imageUrl ?? company?.logo),
                 ),
                 const SizedBox(height: 22),
                 LayoutBuilder(

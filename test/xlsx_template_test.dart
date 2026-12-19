@@ -396,6 +396,170 @@ void main() {
     expect(sheetXml, isNot(contains('Legacy Spec')));
   });
 
+  test(
+      'normalizeCompanyUploadWorkbook mirrors Image URL to companion logo, resolves hyperlinks/formulas, and is idempotent',
+      () {
+    const relsXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://cdn.example.com/linked.png" TargetMode="External"/>'
+        '</Relationships>';
+    const sheetXml = '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<dimension ref="A1:D3"/>'
+        '<sheetData>'
+        '<row r="1">'
+        '<c r="A1" t="inlineStr"><is><t>Company Name</t></is></c>'
+        '<c r="B1" t="inlineStr"><is><t>Branch Name</t></is></c>'
+        '<c r="C1" t="inlineStr"><is><t>Image URL</t></is></c>'
+        '<c r="D1" t="inlineStr"><is><t>Mobile Number</t></is></c>'
+        '</row>'
+        '<row r="2">'
+        '<c r="A2" t="inlineStr"><is><t>Acme</t></is></c>'
+        '<c r="B2" t="inlineStr"><is><t>Hyderabad</t></is></c>'
+        '<c r="C2" t="str"><f>HYPERLINK("https://cdn.example.com/formula.png", "View Logo")</f><v>View Logo</v></c>'
+        '<c r="D2" t="inlineStr"><is><t>9876543210</t></is></c>'
+        '</row>'
+        '<row r="3">'
+        '<c r="A3" t="inlineStr"><is><t>Beta</t></is></c>'
+        '<c r="B3" t="inlineStr"><is><t>Chennai</t></is></c>'
+        '<c r="C3" t="inlineStr"><is><t>Click Logo</t></is></c>'
+        '<c r="D3" t="inlineStr"><is><t>9123456789</t></is></c>'
+        '</row>'
+        '</sheetData>'
+        '<hyperlinks><hyperlink ref="C3" r:id="rId1"/></hyperlinks>'
+        '</worksheet>';
+    final src = Archive()
+      ..addFile(ArchiveFile.string('xl/worksheets/sheet1.xml', sheetXml))
+      ..addFile(
+        ArchiveFile.string('xl/worksheets/_rels/sheet1.xml.rels', relsXml),
+      );
+    final inputBytes = Uint8List.fromList(ZipEncoder().encode(src));
+
+    final firstPass = normalizeCompanyUploadWorkbook(inputBytes);
+    final secondPass = normalizeCompanyUploadWorkbook(firstPass);
+
+    final outArchive = ZipDecoder().decodeBytes(secondPass);
+    final outXml = utf8.decode(
+      outArchive.findFile('xl/worksheets/sheet1.xml')!.readBytes()!,
+    );
+    expect(outXml, contains('ref="A1:E3"'));
+    expect(outXml, contains('<c r="C1" t="inlineStr"><is><t xml:space="preserve">image_url</t></is></c>'));
+    expect(outXml, contains('<c r="E1" t="inlineStr"><is><t xml:space="preserve">logo</t></is></c>'));
+    expect(outXml, contains('<c r="C2" t="inlineStr"><is><t xml:space="preserve">https://cdn.example.com/formula.png</t></is></c>'));
+    expect(outXml, contains('<c r="E2" t="inlineStr"><is><t xml:space="preserve">https://cdn.example.com/formula.png</t></is></c>'));
+    expect(outXml, contains('<c r="C3" t="inlineStr"><is><t xml:space="preserve">https://cdn.example.com/linked.png</t></is></c>'));
+    expect(outXml, contains('<c r="E3" t="inlineStr"><is><t xml:space="preserve">https://cdn.example.com/linked.png</t></is></c>'));
+    expect(outXml, isNot(contains('<f>')));
+    expect(outXml, isNot(contains('>F1<')));
+  });
+
+  test(
+      'findDuplicateCompanyIssuesInWorkbook & enrichCompanyUploadOutcome identify Company Email, Manager Email, and Mobile Number duplicates',
+      () {
+    final built = buildXlsxTemplate(
+      companyTemplateHeaders,
+      rows: [
+        [
+          'Acme Cooling',
+          'Hyderabad',
+          'dup-company@acme.com',
+          '36ABCDE1234F1Z5',
+          'Road 1',
+          'https://cdn.example.com/acme.png',
+          'AMC',
+          'C-AMC',
+          '2026-01-01',
+          '2027-01-01',
+          'Ravi',
+          '9876543210',
+          'fresh-mgr@acme.com',
+          'Pass@123',
+        ],
+        [
+          'Beta Cold',
+          'Bangalore',
+          'beta@co.com',
+          '36ABCDE1234F1Z6',
+          'Road 2',
+          '',
+          'Regular',
+          '',
+          '',
+          '',
+          'Anita',
+          '9123456789',
+          'dup-mgr@co.com',
+          'Pass@123',
+        ],
+        [
+          'Gamma Chill',
+          'Chennai',
+          'same@gamma.com',
+          '36ABCDE1234F1Z7',
+          'Road 3',
+          '',
+          'Regular',
+          '',
+          '',
+          '',
+          'Sita',
+          '9876543210',
+          'same@gamma.com',
+          'Pass@123',
+        ],
+      ],
+    );
+
+    final issues = findDuplicateCompanyIssuesInWorkbook(
+      built,
+      existingEmails: {'dup-company@acme.com', 'dup-mgr@co.com'},
+      existingMobiles: {'9123456789'},
+    );
+    expect(issues.length, 3);
+    expect(
+      issues[0],
+      allOf(
+        contains('Row 2 (Acme Cooling)'),
+        contains('Duplicate Company Email (dup-company@acme.com)'),
+      ),
+    );
+    expect(
+      issues[1],
+      allOf(
+        contains('Row 3 (Beta Cold)'),
+        contains('Duplicate Company Manager Email (dup-mgr@co.com)'),
+        contains('Duplicate Mobile Number (9123456789)'),
+      ),
+    );
+    expect(
+      issues[2],
+      allOf(
+        contains('Row 4 (Gamma Chill)'),
+        contains('Company Email and Company Manager Email are both the same (same@gamma.com)'),
+        contains('Duplicate Mobile Number (9876543210)'),
+      ),
+    );
+
+    final enriched = enrichCompanyUploadOutcome(
+      message: 'Upload complete',
+      added: 0,
+      skipped: 2,
+      errors: ['Duplicate skipped: Row 2 (Acme Cooling)', 'Duplicate skipped: Beta Cold'],
+      xlsxBytes: built,
+      existingEmails: {'dup-company@acme.com', 'dup-mgr@co.com'},
+      existingMobiles: {'9123456789'},
+    );
+    expect(enriched.errors.first, contains('Duplicate Company Email (dup-company@acme.com)'));
+    expect(
+      enriched.errors[1],
+      allOf(
+        contains('Duplicate Company Manager Email (dup-mgr@co.com)'),
+        contains('Duplicate Mobile Number (9123456789)'),
+      ),
+    );
+  });
+
   // XLSX_TEMPLATE_OUT=<dir> writes the samples for checking with ExcelJS.
   test('writes samples when asked', () {
     final out = Platform.environment['XLSX_TEMPLATE_OUT'];

@@ -223,9 +223,10 @@ class EvergreenRepository {
 /// Turns a stored image/file value (Cloudinary URL or `uploads/...` path)
 /// into a loadable URL.
 String mediaUrl(String? value) {
-  if (value == null || value.isEmpty) return '';
-  if (value.startsWith('http://') || value.startsWith('https://')) return value;
-  final path = value.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+  final v = value?.trim();
+  if (v == null || v.isEmpty) return '';
+  if (v.startsWith('http://') || v.startsWith('https://')) return v;
+  final path = v.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
   return '${EnvironmentConfig.backendUrl}$path';
 }
 
