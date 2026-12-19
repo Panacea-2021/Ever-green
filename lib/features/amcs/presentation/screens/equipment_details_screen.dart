@@ -147,6 +147,7 @@ class _EquipmentDetailsScreenState
       var events = const <TaskEvent>[];
       if (item.taskId > 0) {
         try {
+          ref.invalidate(taskTimelineProvider(item.taskId));
           events = await ref.read(taskTimelineProvider(item.taskId).future);
         } catch (_) {}
       }

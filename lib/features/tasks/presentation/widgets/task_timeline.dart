@@ -373,6 +373,7 @@ class _TimelineStep extends StatelessWidget {
       };
 
   static String _fmt(DateTime d) {
+    final local = d.toLocal();
     const months = [
       'Jan',
       'Feb',
@@ -387,9 +388,9 @@ class _TimelineStep extends StatelessWidget {
       'Nov',
       'Dec',
     ];
-    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-    final ampm = d.hour < 12 ? 'AM' : 'PM';
-    return '${d.day.toString().padLeft(2, '0')} ${months[d.month - 1]} ${d.year}, '
-        '${h.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')} $ampm';
+    final h = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final ampm = local.hour < 12 ? 'AM' : 'PM';
+    return '${local.day.toString().padLeft(2, '0')} ${months[local.month - 1]} ${local.year}, '
+        '${h.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')} $ampm';
   }
 }

@@ -148,6 +148,48 @@ void main() {
       expect(e.title, 'Updated');
       expect(e.actorLabel, 'Automatic assignment');
     });
+
+    test(
+        'parses UTC-naive SQL/ISO timestamps, alternate keys, and epoch values into local time',
+        () {
+      final expected = DateTime.utc(2026, 10, 1, 9, 15).toLocal();
+      expect(
+        TaskEvent.fromJson({
+          'id': 1,
+          'event': 'raised',
+          'actor_name': 'A',
+          'created_at': '2026-10-01T09:15:00',
+        }).at,
+        expected,
+      );
+      expect(
+        TaskEvent.fromJson({
+          'id': 2,
+          'event': 'started',
+          'actor_name': 'A',
+          'created_at': '2026-10-01 09:15:00',
+        }).at,
+        expected,
+      );
+      expect(
+        TaskEvent.fromJson({
+          'id': 3,
+          'event': 'completed',
+          'actor_name': 'A',
+          'createdAt': '2026-10-01 09:15:00 UTC',
+        }).at,
+        expected,
+      );
+      expect(
+        TaskEvent.fromJson({
+          'id': 4,
+          'event': 'closed',
+          'actor_name': 'A',
+          'timestamp': expected.toUtc().millisecondsSinceEpoch,
+        }).at,
+        expected,
+      );
+    });
   });
 
   group('durations', () {

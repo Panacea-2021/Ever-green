@@ -4,6 +4,8 @@
 
 import 'dart:convert' show jsonDecode;
 
+import '../utils/date_parse.dart';
+
 int _int(dynamic v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
 int? _intOrNull(dynamic v) =>
     v == null ? null : (v is num ? v.toInt() : int.tryParse('$v'));
@@ -14,8 +16,7 @@ String? _strOrNull(dynamic v) {
   return s.isEmpty ? null : s;
 }
 
-DateTime? _date(dynamic v) =>
-    v == null ? null : DateTime.tryParse('$v')?.toLocal();
+DateTime? _date(dynamic v) => parseBackendDateTime(v);
 bool? _boolOrNull(dynamic v) => v is bool ? v : null;
 Map<String, dynamic>? _map(dynamic v) => v is Map<String, dynamic> ? v : null;
 
@@ -1057,11 +1058,36 @@ class ServiceTask {
       dueDate: _date(task['due_date']),
       escalated: task['escalated'] == true,
       escalationReason: _strOrNull(task['escalation_reason']),
-      assignedAt: _date(task['assigned_at']),
-      acceptedAt: _date(task['accepted_at']),
-      startedAt: _date(task['started_at']),
-      resolvedAt: _date(task['resolved_at']),
-      closedAt: _date(task['closed_at']),
+      assignedAt: _date(
+        task['assigned_at'] ??
+            json['assigned_at'] ??
+            task['assignedAt'] ??
+            json['assignedAt'],
+      ),
+      acceptedAt: _date(
+        task['accepted_at'] ??
+            json['accepted_at'] ??
+            task['acceptedAt'] ??
+            json['acceptedAt'],
+      ),
+      startedAt: _date(
+        task['started_at'] ??
+            json['started_at'] ??
+            task['startedAt'] ??
+            json['startedAt'],
+      ),
+      resolvedAt: _date(
+        task['resolved_at'] ??
+            json['resolved_at'] ??
+            task['resolvedAt'] ??
+            json['resolvedAt'],
+      ),
+      closedAt: _date(
+        task['closed_at'] ??
+            json['closed_at'] ??
+            task['closedAt'] ??
+            json['closedAt'],
+      ),
       resolutionNotes: _strOrNull(task['resolution_notes']),
       rejectionReason: _strOrNull(task['rejection_reason']),
       companyId: _intOrNull(task['company_link']) ??

@@ -5,6 +5,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../../core/data/evergreen_repository.dart' show mediaUrl;
+import '../../../core/utils/date_parse.dart';
 import '../domain/models/task_event.dart';
 import '../domain/models/task_item.dart';
 
@@ -686,46 +687,166 @@ class ServiceReportService {
     );
   }
 
-  /// Raised, assigned / accepted, work started, completed and closed. From
-  /// [timeline] when available, else from the ticket's timestamps.
+  /// All visible timeline steps in chronological order (matching Task Details)
+  /// when [timeline] is available, else derived from the ticket's timestamps.
+  /// Unaccepted assignments that were later unassigned without any engineer
+  /// activity are omitted so cancelled drafts do not clutter the report.
   static pw.Widget _timeline(TaskItem t, List<TaskEvent> timeline) {
     final events = timeline.isNotEmpty
         ? [
-            for (final (at, title, detail) in reportSteps(timeline))
-              (title, at as DateTime?, detail),
+            for (final e in _reportTimelineEvents(timeline))
+              (e.title, e.at as DateTime?, _eventDetail(e)),
           ]
         : _timestampSteps(t);
     return _timelineList(events);
   }
 
-  static List<(String, DateTime?, String)> _timestampSteps(TaskItem t) {
-    return <(String, DateTime?, String)>[
-      ('Task created', t.source?.createdAt, 'Ticket ${t.displayTicketNo} was raised.'),
-      if (t.hasAssignee)
-        (
-          'Service Engineer assigned',
-          t.assignedAt,
-          '${t.assignee} ${t.acceptedAt != null ? 'accepted this task' : 'was assigned'}.'
-        ),
-      if (t.startedAt != null)
-        ('Work started', t.startedAt, 'Service Engineer started work on-site.'),
-      if (t.escalated)
-        (
-          'Escalated',
-          t.source?.updatedAt,
-          t.escalationReason != null && t.escalationReason!.trim().isNotEmpty
-              ? 'Reason: ${t.escalationReason!.trim()}'
-              : 'Ticket escalated.'
-        ),
-      if (t.resolvedAt != null)
-        (
-          'Work completed',
-          t.resolvedAt,
-          t.resolutionNotes ?? 'Work completed.'
-        ),
-      if (t.serviceStatus == ServiceStatus.closed)
-        ('Closed', t.closedAt, 'Ticket closed.'),
+  static List<TaskEvent> _reportTimelineEvents(List<TaskEvent> timeline) {
+    final sorted = visibleTimelineEvents(timeline);
+    String? engineerKey(int? id, String? name) {
+      if (id != null && id > 0) return 'id:$id';
+      final clean = (name ?? '').trim().toLowerCase();
+      return clean.isEmpty ? null : 'name:$clean';
+    }
+
+    const workTypes = {
+      TaskEventType.accepted,
+      TaskEventType.started,
+      TaskEventType.resumed,
+      TaskEventType.hold,
+      TaskEventType.completed,
+    };
+
+    // Track whether a given engineer key performed work during an assignment
+    // span ending in `unassigned`; if not, omit that span's assign/unassign.
+    final activeSpanStart = <String, int>{};
+    final spanHasWork = <String, bool>{};
+    final droppedIndices = <int>{};
+
+    for (var i = 0; i < sorted.length; i++) {
+      final e = sorted[i];
+      if (e.type == TaskEventType.assigned ||
+          e.type == TaskEventType.reassigned) {
+        final key = engineerKey(e.targetId, e.targetName);
+        if (key != null) {
+          activeSpanStart[key] = i;
+          spanHasWork[key] = false;
+        }
+      } else if (workTypes.contains(e.type)) {
+        final key = engineerKey(e.actorId, e.actorName);
+        if (key != null && activeSpanStart.containsKey(key)) {
+          spanHasWork[key] = true;
+        }
+      } else if (e.type == TaskEventType.unassigned) {
+        final key = engineerKey(e.targetId, e.targetName);
+        if (key != null && spanHasWork[key] == false) {
+          final startIdx = activeSpanStart.remove(key);
+          if (startIdx != null) droppedIndices.add(startIdx);
+          droppedIndices.add(i);
+          spanHasWork.remove(key);
+        }
+      }
+    }
+
+    return [
+      for (var i = 0; i < sorted.length; i++)
+        if (!droppedIndices.contains(i)) sorted[i],
     ];
+  }
+
+  static String _eventDetail(TaskEvent e) {
+    final base = 'By ${e.actorLabel}';
+    final note = e.note?.trim();
+    if (note == null || note.isEmpty) return base;
+    final prefix = switch (e.type) {
+      TaskEventType.raised => 'Issue: ',
+      TaskEventType.hold ||
+      TaskEventType.rejected ||
+      TaskEventType.escalated ||
+      TaskEventType.deescalated ||
+      TaskEventType.deleted =>
+        'Reason: ',
+      _ => 'Note: ',
+    };
+    return '$base · $prefix$note';
+  }
+
+  static DateTime? _taskCreatedAt(TaskItem t) {
+    if (t.source?.createdAt != null) return t.source!.createdAt;
+    return t.createdAt.millisecondsSinceEpoch > 0 ? t.createdAt : null;
+  }
+
+  static List<(String, DateTime?, String)> _timestampSteps(TaskItem t) {
+    final acceptedName = (t.acceptedByName ?? '').trim().isNotEmpty
+        ? t.acceptedByName!.trim()
+        : t.assignee;
+    final escalatedAt = parseBackendDateTime(
+      t.source?.raw['escalated_at'] ?? t.source?.raw['escalatedAt'],
+    );
+    final rawSteps = <(String, DateTime?, String, int)>[];
+    void add(String title, DateTime? at, String detail) {
+      rawSteps.add((title, at, detail, rawSteps.length));
+    }
+
+    add(
+      'Task created',
+      _taskCreatedAt(t),
+      'Ticket ${t.displayTicketNo} was raised.',
+    );
+    if (t.hasAssignee) {
+      if (t.assignedAt != null) {
+        add('Assigned', t.assignedAt, 'To ${t.assignee}.');
+      }
+      if (t.acceptedAt != null) {
+        add('Accepted', t.acceptedAt, 'By $acceptedName.');
+      }
+      if (t.assignedAt == null && t.acceptedAt == null) {
+        add('Service Engineer assigned', null, '${t.assignee} was assigned.');
+      }
+    }
+    if (t.startedAt != null) {
+      add('Work started', t.startedAt, 'Service Engineer started work on-site.');
+    }
+    for (final h in t.source?.holdReasons ?? const []) {
+      final reason = h.reason.trim();
+      add(
+        'Put on hold',
+        h.createdAt ?? h.updatedAt,
+        reason.isNotEmpty ? 'Reason: $reason' : 'Reason: ${h.hold.label}',
+      );
+    }
+    if (t.escalated) {
+      add(
+        'Escalated',
+        escalatedAt,
+        t.escalationReason != null && t.escalationReason!.trim().isNotEmpty
+            ? 'Reason: ${t.escalationReason!.trim()}'
+            : 'Ticket escalated.',
+      );
+    }
+    if (t.resolvedAt != null) {
+      add(
+        'Work completed',
+        t.resolvedAt,
+        t.resolutionNotes ?? 'Work completed.',
+      );
+    }
+    if (t.serviceStatus == ServiceStatus.closed) {
+      add('Closed', t.closedAt, 'Ticket closed.');
+    }
+
+    // Sort steps that have real timestamps chronologically while keeping any
+    // undated steps in their relative order.
+    rawSteps.sort((a, b) {
+      final at = a.$2;
+      final bt = b.$2;
+      if (at != null && bt != null) {
+        final diff = at.compareTo(bt);
+        return diff != 0 ? diff : a.$4.compareTo(b.$4);
+      }
+      return a.$4.compareTo(b.$4);
+    });
+    return [for (final s in rawSteps) (s.$1, s.$2, s.$3)];
   }
 
   static pw.Widget _timelineList(List<(String, DateTime?, String)> events) {
@@ -912,7 +1033,7 @@ class ServiceReportService {
 
   /// Task creation time. Never the clock at the moment the report is opened.
   static String _createdOn(TaskItem t) {
-    final at = t.source?.createdAt;
+    final at = _taskCreatedAt(t);
     if (at == null) return '-';
     return _fmtDateTime(at);
   }

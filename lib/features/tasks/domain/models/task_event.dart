@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import '../../../../core/utils/date_parse.dart';
+
 /// Steps on a ticket's timeline (backend `task_event.event`).
 enum TaskEventType {
   raised('raised'),
@@ -81,7 +83,14 @@ class TaskEvent {
       targetId: integer(json['target_link']),
       targetName: str(json['target_name']),
       note: str(json['note']),
-      at: DateTime.tryParse('${json['created_at']}')?.toLocal() ??
+      at: parseBackendDateTime(
+            json['created_at'] ??
+                json['createdAt'] ??
+                json['event_at'] ??
+                json['eventAt'] ??
+                json['timestamp'] ??
+                json['at'],
+          ) ??
           DateTime.now(),
     );
   }
