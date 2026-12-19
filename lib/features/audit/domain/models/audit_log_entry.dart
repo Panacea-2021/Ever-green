@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import '../../../auth/domain/models/user_model.dart';
+
 /// The kind of action that was performed.
 enum AuditAction { created, updated, deleted, loggedIn, loggedOut, assigned }
 
@@ -79,8 +81,12 @@ extension AuditEntityX on AuditEntity {
 /// A single audit trail entry: who did what, to which entity, and when.
 class AuditLogEntry {
   final String id;
+  final int? actorId;
   final String actorName;
   final String actorRole;
+  final String rawActorRole;
+  final String actorPhone;
+  final String actorEmail;
   final AuditAction action;
   final AuditEntity entity;
   final String entityName;
@@ -130,14 +136,98 @@ class AuditLogEntry {
 
   const AuditLogEntry({
     required this.id,
+    this.actorId,
     required this.actorName,
     required this.actorRole,
+    this.rawActorRole = '',
+    this.actorPhone = '',
+    this.actorEmail = '',
     required this.action,
     required this.entity,
     required this.entityName,
     required this.timestamp,
     this.details,
   });
+
+  static String _normalizePhone10(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return '';
+    return digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+  }
+
+  bool _matchesUserRole(UserRole role) {
+    final raw = rawActorRole.trim().toLowerCase();
+    final label = actorRole.trim().toLowerCase();
+    if (raw.isEmpty && label.isEmpty) return true;
+    final roleAccess = role.accessLevel.toLowerCase();
+    if (raw.isNotEmpty) {
+      if (raw == roleAccess) return true;
+      if (role == UserRole.seniorTechnician && raw == 'senior_technician') {
+        return true;
+      }
+      // Backend emits canonical role keys; if raw mismatches, reject.
+      if (const {
+        'eg_super_admin',
+        'eg_admin',
+        'senior_technician',
+        'technician',
+        'client_admin',
+        'client',
+      }.contains(raw)) {
+        return false;
+      }
+    }
+    if (label.isEmpty) return true;
+    return switch (role) {
+      UserRole.superAdmin => label == 'super admin' || label == 'eg_super_admin',
+      UserRole.manager =>
+        label == 'eg manager' || label == 'manager' || label == 'eg_admin',
+      UserRole.seniorTechnician =>
+        label == 'senior service engineer' ||
+            label == 'jr. service engineer' ||
+            label == 'service engineer' ||
+            label == 'senior_technician' ||
+            label == 'technician',
+      UserRole.technician || UserRole.coldRoomTechnician =>
+        label == 'service engineer' ||
+            label == 'cold room service engineer' ||
+            label == 'technician',
+      UserRole.clientAdmin =>
+        label == 'company manager' || label == 'client_admin',
+      UserRole.client => label == 'poc' || label == 'client',
+    };
+  }
+
+  /// True only when this audit entry was performed by [user].
+  bool isOwnedByUser(User? user) {
+    if (user == null) return false;
+    final userBackendId = user.backendId;
+    if (actorId != null && actorId! > 0 && userBackendId > 0) {
+      return actorId == userBackendId;
+    }
+
+    final entryPhone = _normalizePhone10(actorPhone);
+    final userPhone = _normalizePhone10(user.phone);
+    if (entryPhone.isNotEmpty && userPhone.isNotEmpty) {
+      return entryPhone == userPhone;
+    }
+
+    final entryEmail = actorEmail.trim().toLowerCase();
+    final userEmail = user.email.trim().toLowerCase();
+    if (entryEmail.isNotEmpty && userEmail.isNotEmpty) {
+      return entryEmail == userEmail;
+    }
+
+    final entryName = actorName.trim().toLowerCase();
+    final userName = user.name.trim().toLowerCase();
+    if (entryName.isEmpty ||
+        entryName == 'unknown' ||
+        userName.isEmpty ||
+        entryName != userName) {
+      return false;
+    }
+    return _matchesUserRole(user.role);
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -167,11 +257,41 @@ class AuditLogEntry {
   /// A `getAuditLogs` row.
   factory AuditLogEntry.fromBackend(Map<String, dynamic> json) {
     String str(dynamic v) => v == null ? '' : '$v'.trim();
+    int? parseInt(dynamic v) {
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+      return int.tryParse(str(v));
+    }
+
+    final actorMap = json['actor'] is Map
+        ? Map<String, dynamic>.from(json['actor'] as Map)
+        : null;
+    final rawRole = str(json['actor_role'] ?? actorMap?['access_level']);
+    final actorName =
+        str(json['actor_name']).isNotEmpty ? str(json['actor_name']) : str(actorMap?['name']);
     return AuditLogEntry(
       id: str(json['id']),
-      actorName:
-          str(json['actor_name']).isEmpty ? 'Unknown' : str(json['actor_name']),
-      actorRole: _roleLabel(str(json['actor_role'])),
+      actorId: parseInt(
+        json['actor_id'] ??
+            json['actor_link'] ??
+            json['user_id'] ??
+            json['user_link'] ??
+            actorMap?['id'],
+      ),
+      actorName: actorName.isEmpty ? 'Unknown' : actorName,
+      actorRole: _roleLabel(rawRole),
+      rawActorRole: rawRole,
+      actorPhone: str(
+        json['actor_phone'] ??
+            json['actor_mobile'] ??
+            json['user_phone'] ??
+            actorMap?['phone'],
+      ),
+      actorEmail: str(
+        json['actor_email'] ??
+            json['user_email'] ??
+            actorMap?['email'],
+      ),
       action: AuditActionX.fromBackend(json['action']),
       entity: AuditEntityX.fromKey(str(json['entity'])),
       entityName: str(json['entity_name']),

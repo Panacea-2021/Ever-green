@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/errors/failures.dart';
 import '../../../core/models/backend_models.dart';
+import '../../../shared/providers/auth_state_provider.dart';
+import '../../auth/domain/models/user_model.dart';
 import '../domain/models/audit_log_entry.dart';
 
 /// One loaded window of the server-side audit trail (`getAuditLogs`).
@@ -13,6 +15,7 @@ class AuditLogFeed {
   final bool hasMore;
   final bool loadingMore;
   final Object? loadMoreError;
+  final bool filteredByOwner;
 
   const AuditLogFeed({
     required this.items,
@@ -21,6 +24,7 @@ class AuditLogFeed {
     required this.hasMore,
     this.loadingMore = false,
     this.loadMoreError,
+    this.filteredByOwner = false,
   });
 
   AuditLogFeed copyWith({
@@ -30,6 +34,7 @@ class AuditLogFeed {
     bool? hasMore,
     bool? loadingMore,
     Object? loadMoreError,
+    bool? filteredByOwner,
   }) {
     return AuditLogFeed(
       items: items ?? this.items,
@@ -38,6 +43,7 @@ class AuditLogFeed {
       hasMore: hasMore ?? this.hasMore,
       loadingMore: loadingMore ?? this.loadingMore,
       loadMoreError: loadMoreError,
+      filteredByOwner: filteredByOwner ?? this.filteredByOwner,
     );
   }
 }
@@ -125,49 +131,112 @@ class AuditLogFilter {
 
 class AuditLogController
     extends AutoDisposeFamilyAsyncNotifier<AuditLogFeed, AuditLogFilter> {
+  static const int _maxBackfillPagesPerBatch = 10;
+
+  Future<({List<AuditLogEntry> items, int lastPage, int serverTotal, bool hasMore, bool filteredOut})>
+      _fetchOwnedBatch({
+    required int startPage,
+    required AuditLogFilter filter,
+    required User? user,
+    List<AuditLogEntry> initialItems = const [],
+    bool initialFilteredOut = false,
+  }) async {
+    if (user == null) {
+      return (
+        items: const <AuditLogEntry>[],
+        lastPage: startPage,
+        serverTotal: 0,
+        hasMore: false,
+        filteredOut: false,
+      );
+    }
+    final repo = ref.read(auditLogRepositoryProvider);
+    final seen = initialItems.map((e) => e.id).toSet();
+    final collected = List<AuditLogEntry>.from(initialItems);
+    var page = startPage;
+    var serverTotal = initialItems.length;
+    var serverHasMore = false;
+    var filteredOut = initialFilteredOut;
+    var pagesFetched = 0;
+    var addedThisBatch = 0;
+
+    while (pagesFetched < _maxBackfillPagesPerBatch) {
+      final (rows, total) = await repo.getPage(
+        page,
+        entity: filter.entity,
+        dateFrom: filter.dateFrom,
+        dateTo: filter.dateTo,
+        search: filter.search,
+      );
+      pagesFetched++;
+      serverTotal = total;
+      for (final row in rows) {
+        if (row.isOwnedByUser(user)) {
+          if (seen.add(row.id)) {
+            collected.add(row);
+            addedThisBatch++;
+          }
+        } else {
+          filteredOut = true;
+        }
+      }
+      serverHasMore = rows.length >= AuditLogRepository.pageSize &&
+          page * AuditLogRepository.pageSize < serverTotal;
+      if (!serverHasMore || addedThisBatch >= AuditLogRepository.pageSize) {
+        break;
+      }
+      page++;
+    }
+
+    return (
+      items: collected,
+      lastPage: page,
+      serverTotal: serverTotal,
+      hasMore: serverHasMore,
+      filteredOut: filteredOut,
+    );
+  }
+
   @override
   Future<AuditLogFeed> build(AuditLogFilter filter) async {
-    final (items, total) = await ref.watch(auditLogRepositoryProvider).getPage(
-          1,
-          entity: filter.entity,
-          dateFrom: filter.dateFrom,
-          dateTo: filter.dateTo,
-          search: filter.search,
-        );
+    final user = ref.watch(currentUserProvider);
+    // Keep repository watch so Riverpod disposes/rebuilds on repo changes.
+    ref.watch(auditLogRepositoryProvider);
+    final batch = await _fetchOwnedBatch(
+      startPage: 1,
+      filter: filter,
+      user: user,
+    );
     return AuditLogFeed(
-      items: items,
-      total: total,
-      page: 1,
-      hasMore:
-          items.length < total && items.length >= AuditLogRepository.pageSize,
+      items: batch.items,
+      total: batch.filteredOut ? batch.items.length : batch.serverTotal,
+      page: batch.lastPage,
+      hasMore: batch.hasMore,
+      filteredByOwner: batch.filteredOut,
     );
   }
 
   Future<void> loadMore() async {
     final feed = state.valueOrNull;
     if (feed == null || !feed.hasMore || feed.loadingMore) return;
+    final user = ref.read(currentUserProvider);
     state = AsyncData(feed.copyWith(loadingMore: true));
     try {
-      final (items, total) = await ref.read(auditLogRepositoryProvider).getPage(
-            feed.page + 1,
-            entity: arg.entity,
-            dateFrom: arg.dateFrom,
-            dateTo: arg.dateTo,
-            search: arg.search,
-          );
-      final seen = feed.items.map((e) => e.id).toSet();
-      final merged = [
-        ...feed.items,
-        ...items.where((e) => !seen.contains(e.id)),
-      ];
+      final batch = await _fetchOwnedBatch(
+        startPage: feed.page + 1,
+        filter: arg,
+        user: user,
+        initialItems: feed.items,
+        initialFilteredOut: feed.filteredByOwner,
+      );
       state = AsyncData(
         feed.copyWith(
-          items: merged,
-          total: total,
-          page: feed.page + 1,
-          hasMore: items.length >= AuditLogRepository.pageSize &&
-              merged.length < total,
+          items: batch.items,
+          total: batch.filteredOut ? batch.items.length : batch.serverTotal,
+          page: batch.lastPage,
+          hasMore: batch.hasMore,
           loadingMore: false,
+          filteredByOwner: batch.filteredOut,
         ),
       );
     } catch (e) {
