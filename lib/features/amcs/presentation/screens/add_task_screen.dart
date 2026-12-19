@@ -512,7 +512,20 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (subject.isEmpty) return _snack(l10n?.pleaseEnterSubject ?? 'Please enter a subject');
     // Free-text issue type for every role (incl. company manager / POC).
     // Backend find-or-creates via issue_type_name — do not call createIssueType
-    // (that endpoint is admin-only and caused the permission toast).
+    // (that endpoint is admin-only and caused the permission toast). Still
+    // attach an existing cached IssueType match when present so backends that
+    // inspect issue_type_link / call_type also bind it immediately.
+    IssueType? matchedIssueType;
+    final normalizedIssueType = issueTypeText.toLowerCase();
+    for (final it in issueTypes) {
+      if (it.name.trim().toLowerCase() == normalizedIssueType ||
+          (it.callType != null &&
+              (it.callType!.label.toLowerCase() == normalizedIssueType ||
+                  it.callType!.key == normalizedIssueType))) {
+        matchedIssueType = it;
+        break;
+      }
+    }
     final location = _locationController.text.trim();
 
     final actions = ref.read(taskActionsProvider);
@@ -555,6 +568,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           editing,
           name: subject,
           description: description,
+          issueType: matchedIssueType,
           issueTypeName: issueTypeText,
           equipmentId: editing.equipmentId ?? _equipmentId,
           location: location,
@@ -573,6 +587,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           equipmentId: _equipmentId!,
           name: subject,
           description: description,
+          issueType: matchedIssueType,
           issueTypeName: issueTypeText,
           clientId: user.backendId,
           location: location,

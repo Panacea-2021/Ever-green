@@ -4,8 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart'
-    show equipmentsProvider, mediaUrl, tasksProvider;
-import '../../../../core/models/backend_models.dart' show Equipment;
+    show equipmentsProvider, issueTypesProvider, mediaUrl, tasksProvider;
+import '../../../../core/models/backend_models.dart'
+    show CallType, Equipment, IssueType;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
@@ -245,6 +246,49 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
 
     final individual = task?.isIndividual ?? false;
     final floor = individual ? '' : resolveFloor();
+
+    String resolveIssueType() {
+      final direct = (task?.source?.issueTypeLabel ?? '').trim();
+      if (direct.isNotEmpty) return direct;
+      final raw = task?.source?.raw ?? const <String, dynamic>{};
+      final rawTask = raw['task'] is Map ? raw['task'] as Map : raw;
+      for (final container in [rawTask, raw]) {
+        final nested = container['issue_type'] ?? container['issueType'];
+        if (nested is Map) {
+          for (final k in const ['name', 'title', 'label', 'issue_type_name']) {
+            final v = '${nested[k] ?? ''}'.trim();
+            if (v.isNotEmpty && v != 'null') return v;
+          }
+        } else if (nested is String) {
+          final v = nested.trim();
+          if (v.isNotEmpty && v != 'null') return v;
+        }
+        for (final key in const [
+          'issue_type_name',
+          'issueTypeName',
+        ]) {
+          final v = '${container[key] ?? ''}'.trim();
+          if (v.isNotEmpty && v != 'null') return v;
+        }
+        final call = CallType.fromKey(
+          container['call_type'] ?? container['callType'],
+        );
+        if (call != null) return call.label;
+      }
+      final id = task?.source?.issueTypeId;
+      if (id != null && id > 0) {
+        final types =
+            ref.watch(issueTypesProvider).valueOrNull ?? const <IssueType>[];
+        for (final it in types) {
+          if (it.id == id && it.name.trim().isNotEmpty) {
+            return it.name.trim();
+          }
+        }
+      }
+      return '';
+    }
+
+    final issueTypeLabel = resolveIssueType();
     final serial = equipment == null
         ? ''
         : [equipment.egSerialNumber, equipment.serialNumber ?? '']
@@ -464,7 +508,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
         const SizedBox(height: kIsWeb ? 14 : 20),
         _buildTaskDetailsCard(
           task?.displayTicketNo ?? '',
-          task?.source?.issueTypeLabel ?? '',
+          issueTypeLabel,
           resolvedTech,
           created,
           individual ? null : sNo,

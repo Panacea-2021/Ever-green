@@ -418,6 +418,47 @@ class TaskActions {
         if (issueType.callType != null) 'call_type': issueType.callType!.key,
       };
 
+  static IssueType? _matchIssueType(
+    List<IssueType> issueTypes,
+    String typedIssue,
+  ) {
+    final normalized = typedIssue.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final it in issueTypes) {
+      if (it.name.trim().toLowerCase() == normalized ||
+          (it.callType != null &&
+              (it.callType!.label.toLowerCase() == normalized ||
+                  it.callType!.key == normalized))) {
+        return it;
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic> _issueTypePayload({
+    IssueType? issueType,
+    String? issueTypeName,
+  }) {
+    final typedIssue = issueTypeName?.trim() ?? '';
+    final resolved = issueType ??
+        (typedIssue.isNotEmpty
+            ? _matchIssueType(
+                _ref.read(issueTypesProvider).valueOrNull ?? const <IssueType>[],
+                typedIssue,
+              )
+            : null);
+    final callType =
+        resolved?.callType ?? CallType.fromKey(typedIssue);
+    return {
+      if (resolved != null) 'issue_type_link': resolved.id,
+      if (callType != null) 'call_type': callType.key,
+      if (typedIssue.isNotEmpty)
+        'issue_type_name': typedIssue
+      else if (resolved != null && resolved.name.trim().isNotEmpty)
+        'issue_type_name': resolved.name.trim(),
+    };
+  }
+
   /// Creates a ticket; the backend generates the ticket number and refuses
   /// equipment that already has an active ticket.
   ///
@@ -458,9 +499,7 @@ class TaskActions {
         'equipment_link': equipmentId,
         'name': name,
         'description': description,
-        if (issueType != null) ...issueTypeBody(issueType),
-        if (issueType == null && typedIssue.isNotEmpty)
-          'issue_type_name': typedIssue,
+        ..._issueTypePayload(issueType: issueType, issueTypeName: typedIssue),
         'client_link': clientId,
         if (location != null && location.trim().isNotEmpty)
           'location': location.trim(),
@@ -500,9 +539,12 @@ class TaskActions {
       'name': name,
       'description': description,
       if (issueType != null) ...issueTypeBody(issueType),
-      // Free-text issue type for individual tasks (backend find-or-creates).
-      if (issueType == null && typedIssue.isNotEmpty)
-        'issue_type_name': typedIssue,
+      if (typedIssue.isNotEmpty)
+        'issue_type_name': typedIssue
+      else if (issueType != null && issueType.name.trim().isNotEmpty)
+        'issue_type_name': issueType.name.trim(),
+      if (issueType == null && CallType.fromKey(typedIssue) != null)
+        'call_type': CallType.fromKey(typedIssue)!.key,
       if (priority != null) 'priority': priority.key,
       if (trimmedCompany.isNotEmpty) 'company_name': trimmedCompany,
       if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
@@ -605,9 +647,7 @@ class TaskActions {
       'task_link': t.taskId,
       if (name != null) 'name': name,
       if (description != null) 'description': description,
-      if (issueType != null) ...issueTypeBody(issueType),
-      if (issueType == null && typedIssue.isNotEmpty)
-        'issue_type_name': typedIssue,
+      ..._issueTypePayload(issueType: issueType, issueTypeName: typedIssue),
       if (location != null) 'location': location.trim(),
       if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
       if (equipmentId != null) 'equipment_link': equipmentId,

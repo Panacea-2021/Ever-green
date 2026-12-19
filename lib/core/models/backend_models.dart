@@ -268,8 +268,12 @@ enum CallType {
   final String label;
 
   static CallType? fromKey(dynamic key) {
+    final normalized = key == null ? '' : '$key'.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
     for (final c in values) {
-      if (c.key == key) return c;
+      if (c.key == normalized || c.label.toLowerCase() == normalized) {
+        return c;
+      }
     }
     return null;
   }
@@ -938,7 +942,11 @@ class ServiceTask {
   });
 
   /// The issue type's display name: the managed type, else the legacy one.
-  String get issueTypeLabel => issueTypeName ?? callType?.label ?? '';
+  String get issueTypeLabel {
+    final named = issueTypeName?.trim() ?? '';
+    if (named.isNotEmpty) return named;
+    return callType?.label ?? '';
+  }
 
   Company? get company => equipment?.company;
 
@@ -961,7 +969,12 @@ class ServiceTask {
       ticketNo: _str(task['ticket_no']),
       name: _str(task['name']),
       description: _str(task['description']),
-      callType: CallType.fromKey(task['call_type']),
+      callType: CallType.fromKey(
+        task['call_type'] ??
+            task['callType'] ??
+            json['call_type'] ??
+            json['callType'],
+      ),
       status: TaskStatus.fromKey(json['status'] ?? task['status']),
       otp: _strOrNull(task['otp']),
       feedback: _extractFeedback(task, json),
@@ -1061,8 +1074,40 @@ class ServiceTask {
             _map(equipment?['company'])?['branchName'],
       ),
       issueTypeId: _intOrNull(task['issue_type_link']) ??
-          _intOrNull(_map(task['issue_type'])?['id']),
-      issueTypeName: _strOrNull(_map(task['issue_type'])?['name']),
+          _intOrNull(task['issue_type_id']) ??
+          _intOrNull(task['issueTypeId']) ??
+          _intOrNull(_map(task['issue_type'])?['id']) ??
+          _intOrNull(_map(task['issueType'])?['id']) ??
+          _intOrNull(json['issue_type_link']) ??
+          _intOrNull(json['issue_type_id']) ??
+          _intOrNull(_map(json['issue_type'])?['id']),
+      issueTypeName: _strOrNull(
+            _map(task['issue_type'])?['name'] ??
+                _map(task['issue_type'])?['title'] ??
+                _map(task['issue_type'])?['label'] ??
+                _map(task['issue_type'])?['issue_type_name'],
+          ) ??
+          _strOrNull(
+            _map(task['issueType'])?['name'] ??
+                _map(task['issueType'])?['title'] ??
+                _map(task['issueType'])?['label'],
+          ) ??
+          (task['issue_type'] is String
+              ? _strOrNull(task['issue_type'])
+              : null) ??
+          (task['issueType'] is String ? _strOrNull(task['issueType']) : null) ??
+          _strOrNull(task['issue_type_name']) ??
+          _strOrNull(task['issueTypeName']) ??
+          _strOrNull(
+            _map(json['issue_type'])?['name'] ??
+                _map(json['issue_type'])?['title'] ??
+                _map(json['issue_type'])?['label'],
+          ) ??
+          (json['issue_type'] is String
+              ? _strOrNull(json['issue_type'])
+              : null) ??
+          _strOrNull(json['issue_type_name']) ??
+          _strOrNull(json['issueTypeName']),
       deletedAt: _date(task['deleted_at']),
       deletedByName: _strOrNull(_map(task['deleter'])?['name']),
       deleteReason: _strOrNull(task['delete_reason']),

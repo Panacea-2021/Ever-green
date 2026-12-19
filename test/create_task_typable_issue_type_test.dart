@@ -4,6 +4,8 @@ import 'package:evergreen/features/amcs/presentation/screens/add_task_screen.dar
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
 import 'package:evergreen/features/tasks/data/task_provider.dart';
 import 'package:evergreen/features/tasks/domain/models/task_item.dart';
+import 'package:evergreen/features/tasks/presentation/screens/task_details_screen.dart';
+import 'package:evergreen/features/users/data/user_provider.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:flutter/material.dart';
@@ -311,5 +313,135 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Please enter issue type'), findsOneWidget);
+  });
+
+  test('ServiceTask.fromJson parses flat issue_type_name and string issue_type',
+      () {
+    final flat = backend.ServiceTask.fromJson({
+      'id': 801,
+      'ticket_no': 'EG-801',
+      'name': 'Cooler down',
+      'description': 'High temp',
+      'issue_type_name': 'Refrigerant Leak',
+      'status': 'open',
+    });
+    expect(flat.issueTypeLabel, 'Refrigerant Leak');
+
+    final strIssue = backend.ServiceTask.fromJson({
+      'id': 802,
+      'ticket_no': 'EG-802',
+      'name': 'Fan noise',
+      'description': 'Loud fan',
+      'issue_type': 'Compressor Issue',
+      'status': 'open',
+    });
+    expect(strIssue.issueTypeLabel, 'Compressor Issue');
+  });
+
+  testWidgets(
+      'TaskDetailsScreen resolves Issue Type from issue_type_link via issueTypesProvider and flat issue_type_name',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final byLinkOnly = backend.ServiceTask.fromJson({
+      'id': 601,
+      'status': 'open',
+      'task': {
+        'id': 91,
+        'ticket_no': 'EG-91',
+        'name': 'Freezer leak',
+        'description': 'Water near door',
+        'issue_type_link': 7,
+        'equipment': {
+          'id': 42,
+          'name': 'Walk-in Freezer',
+          'eg_serial_number': 'EG-42',
+          'company_link': 10,
+        },
+      },
+    });
+    expect(byLinkOnly.issueTypeLabel, isEmpty);
+    expect(byLinkOnly.issueTypeId, 7);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.superAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '1',
+              name: 'Super Admin',
+              email: 'admin@evergreen.com',
+              role: UserRole.superAdmin,
+            ),
+          ),
+          tasksProvider.overrideWith((ref) async => [byLinkOnly]),
+          issueTypesProvider.overrideWith((ref) async => existingIssueTypes),
+          usersListProvider.overrideWith((ref) async => const []),
+          taskTimelineProvider(91).overrideWith((ref) async => const []),
+        ],
+        child: const MaterialApp(
+          home: TaskDetailsScreen(taskId: '91'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Issue Type'), findsOneWidget);
+    expect(find.text('Wire Fail'), findsOneWidget);
+  });
+
+  testWidgets(
+      'TaskDetailsScreen shows flat issue_type_name returned on newly created task',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final flatTask = backend.ServiceTask.fromJson({
+      'id': 602,
+      'status': 'open',
+      'task': {
+        'id': 92,
+        'ticket_no': 'EG-92',
+        'name': 'Voltage spike',
+        'description': 'Relay tripping',
+        'issue_type_name': 'Electrical Fault',
+        'equipment': {
+          'id': 42,
+          'name': 'Walk-in Freezer',
+          'eg_serial_number': 'EG-42',
+          'company_link': 10,
+        },
+      },
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserRoleProvider.overrideWithValue(UserRole.clientAdmin),
+          currentUserProvider.overrideWithValue(
+            const User(
+              id: '12',
+              name: 'CM',
+              email: 'cm@acme.com',
+              role: UserRole.clientAdmin,
+            ),
+          ),
+          tasksProvider.overrideWith((ref) async => [flatTask]),
+          usersListProvider.overrideWith((ref) async => const []),
+          taskTimelineProvider(92).overrideWith((ref) async => const []),
+        ],
+        child: const MaterialApp(
+          home: TaskDetailsScreen(taskId: '92'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Issue Type'), findsOneWidget);
+    expect(find.text('Electrical Fault'), findsOneWidget);
   });
 }
