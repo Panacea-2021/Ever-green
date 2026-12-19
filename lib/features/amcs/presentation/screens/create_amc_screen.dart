@@ -532,9 +532,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     return null;
   }
 
-  /// Checks whether Company Email or Company Manager Email collides with an
-  /// existing company or user in the loaded caches so the user knows which
-  /// email field is conflicting before submitting.
+  /// Checks whether Company Email and Company Manager Email match each other,
+  /// or whether either email collides with an existing company or user in the
+  /// loaded caches so the user knows which email field is conflicting before submitting.
   Map<String, String> _duplicateEmailErrors() {
     final errors = <String, String>{};
     final companyEmail = _companyEmailController.text.trim();
@@ -544,7 +544,24 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
 
     final currentCompanyId = _company?.id;
     final currentPocId = _company?.poc?.id;
+    final currentCompanyEmail = (_company?.email ?? '').trim().toLowerCase();
     final currentPocEmail = (_company?.pocEmail ?? '').trim().toLowerCase();
+
+    if (normalizedCompanyEmail.isNotEmpty &&
+        normalizedMgrEmail.isNotEmpty &&
+        normalizedCompanyEmail == normalizedMgrEmail &&
+        Validators.email(companyEmail) == null) {
+      final isUnchangedLegacySame = widget.isEdit &&
+          currentCompanyEmail == normalizedCompanyEmail &&
+          currentPocEmail == normalizedMgrEmail;
+      if (!isUnchangedLegacySame) {
+        final msg =
+            'Company Email and Company Manager Email are both the same ($companyEmail). Please enter different emails.';
+        errors['companyEmail'] = msg;
+        errors['managerEmail'] = msg;
+        return errors;
+      }
+    }
 
     final companies = ref.read(companiesProvider).valueOrNull ?? const <Company>[];
     final users = ref.read(usersListProvider).valueOrNull ?? const [];
@@ -744,6 +761,22 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     });
   }
 
+  void _onEmailsChanged(String _) {
+    final dupEmails = _duplicateEmailErrors();
+    setState(() {
+      if (dupEmails.containsKey('companyEmail')) {
+        _webErrors['companyEmail'] = dupEmails['companyEmail']!;
+      } else {
+        _webErrors.remove('companyEmail');
+      }
+      if (dupEmails.containsKey('managerEmail')) {
+        _webErrors['managerEmail'] = dupEmails['managerEmail']!;
+      } else {
+        _webErrors.remove('managerEmail');
+      }
+    });
+  }
+
   Widget _withMobileError(String key, Widget child) {
     final err = _webErrors[key];
     return Column(
@@ -817,11 +850,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     _mobileController.clear();
     _emailController.clear();
     _passwordController.clear();
+    final dupEmails = _duplicateEmailErrors();
     setState(() {
       _webErrors.remove('managerName');
       _webErrors.remove('managerMobile');
       _webErrors.remove('managerEmail');
       _webErrors.remove('managerPassword');
+      if (dupEmails.containsKey('companyEmail')) {
+        _webErrors['companyEmail'] = dupEmails['companyEmail']!;
+      } else {
+        _webErrors.remove('companyEmail');
+      }
     });
   }
 
@@ -1639,6 +1678,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               icon: Icons.mail_outline,
               keyboardType: TextInputType.emailAddress,
               hasError: _webErrors.containsKey('companyEmail'),
+              onChanged: _onEmailsChanged,
             ),
           ),
         ),
@@ -1786,6 +1826,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               icon: Icons.alternate_email,
               keyboardType: TextInputType.emailAddress,
               hasError: _webErrors.containsKey('managerEmail'),
+              onChanged: _onEmailsChanged,
             ),
           ),
         ),
@@ -2655,13 +2696,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ),
             ),
             const SizedBox(height: 16),
-            WebForm.labeledField(
-              'Company Email',
-              _pillField(
-                controller: _companyEmailController,
-                hint: 'Enter company email',
-                keyboardType: TextInputType.emailAddress,
-                hasError: _webErrors.containsKey('companyEmail'),
+            _withMobileError(
+              'companyEmail',
+              WebForm.labeledField(
+                'Company Email',
+                _pillField(
+                  controller: _companyEmailController,
+                  hint: 'Enter company email',
+                  keyboardType: TextInputType.emailAddress,
+                  hasError: _webErrors.containsKey('companyEmail'),
+                  onChanged: _onEmailsChanged,
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -2812,13 +2857,17 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
               ),
             ),
             const SizedBox(height: 16),
-            WebForm.labeledField(
-              'Email',
-              _pillField(
-                controller: _emailController,
-                hint: 'Enter email',
-                keyboardType: TextInputType.emailAddress,
-                hasError: _webErrors.containsKey('managerEmail'),
+            _withMobileError(
+              'managerEmail',
+              WebForm.labeledField(
+                'Email',
+                _pillField(
+                  controller: _emailController,
+                  hint: 'Enter email',
+                  keyboardType: TextInputType.emailAddress,
+                  hasError: _webErrors.containsKey('managerEmail'),
+                  onChanged: _onEmailsChanged,
+                ),
               ),
             ),
             const SizedBox(height: 16),
