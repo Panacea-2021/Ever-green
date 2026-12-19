@@ -180,18 +180,35 @@ class EvergreenRepository {
     if (bytes != null && bytes.length > maxUploadImageBytes) {
       throw const RepositoryException(imageSizeLimitMessage);
     }
-    final multipartFile = bytes != null
-        ? MultipartFile.fromBytes(
-            bytes,
-            filename: file.name.isEmpty ? 'upload' : file.name,
-            contentType: file.mimeType == null
-                ? null
-                : DioMediaType.parse(file.mimeType!),
-          )
-        : await MultipartFile.fromFile(
-            file.path,
-            filename: file.name.isEmpty ? null : file.name,
-          );
+    final fallbackName = file.name.isEmpty ? 'upload.jpg' : file.name;
+    final parsedContentType =
+        file.mimeType == null ? null : DioMediaType.parse(file.mimeType!);
+    MultipartFile multipartFile;
+    if (bytes != null) {
+      multipartFile = MultipartFile.fromBytes(
+        bytes,
+        filename: fallbackName,
+        contentType: parsedContentType,
+      );
+    } else {
+      try {
+        multipartFile = await MultipartFile.fromFile(
+          file.path,
+          filename: file.name.isEmpty ? null : file.name,
+          contentType: parsedContentType,
+        );
+      } catch (_) {
+        final fallbackBytes = await file.readAsBytes();
+        if (fallbackBytes.length > maxUploadImageBytes) {
+          throw const RepositoryException(imageSizeLimitMessage);
+        }
+        multipartFile = MultipartFile.fromBytes(
+          fallbackBytes,
+          filename: fallbackName,
+          contentType: parsedContentType,
+        );
+      }
+    }
     final form = FormData.fromMap({'file': multipartFile});
     final body = unwrap(
       await api.post<dynamic>(
