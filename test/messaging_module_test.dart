@@ -4,6 +4,7 @@ import 'package:evergreen/core/config/environment_config.dart';
 import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/errors/error_handler.dart';
 import 'package:evergreen/core/errors/failures.dart';
+import 'package:evergreen/core/models/backend_models.dart';
 import 'package:evergreen/core/network/api_client.dart';
 import 'package:evergreen/core/network/api_exception.dart';
 import 'package:evergreen/core/router/routes.dart';
@@ -549,6 +550,109 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('RECENT CHATS'), findsOneWidget);
       expect(WebModuleFrame.shouldShowBackButton(Routes.messages), isFalse);
+    });
+
+    testWidgets(
+        'Ajay with eg_super_admin shows as Super Admin (not EG Manager) across all logins',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 860);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final store = _InMemoryKeyValueStore();
+      // Simulate stale directory cache + stale message role from an earlier run.
+      await store.write(
+        'evergreen_messaging_directory_v1',
+        '[{"id":"99","name":"Ajay","role":"manager","email":"","phone":"","branchName":"","companies":[],"isActive":true}]',
+      );
+      await store.write(
+        'evergreen_text_messages_v1',
+        '[{"id":"m1","conversationId":"direct:4:99","senderId":"99","senderName":"Ajay","senderRole":"manager","recipientId":"4","text":"Hello from Ajay","createdAt":"2026-12-19T08:00:00Z","isRead":false}]',
+      );
+
+      final ajayTask = ServiceTask.fromJson({
+        'id': 501,
+        'status': 'open',
+        'manager': {
+          'id': 99,
+          'name': 'Ajay',
+          'phone': '9876543210',
+          'access_level': 'eg_super_admin',
+        },
+        'task': {
+          'id': 501,
+          'ticket_no': 'TKT-501',
+          'name': 'Inspection',
+          'status': 'open',
+        },
+      });
+
+      final repoForClient = MessagingRepository(
+        api: _FakeApiClient(),
+        evergreenRepo: EvergreenRepository(_FakeApiClient()),
+        store: store,
+        readCachedTasks: () => [ajayTask],
+      );
+
+      final clientContacts = await repoForClient.fetchEligibleContacts(_acmeClient);
+      final ajayContact = clientContacts.firstWhere((c) => c.id == '99');
+      expect(ajayContact.role, UserRole.superAdmin);
+      expect(messagingRoleLabel(ajayContact.role), 'Super Admin');
+
+      await tester.pumpWidget(
+        wrapScreen(user: _acmeClient, repo: repoForClient, isWeb: true),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ajay'), findsOneWidget);
+      expect(find.text('Super Admin'), findsWidgets);
+      expect(find.text('Ajay • EG Manager'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('messages-contact-99')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ajay • Super Admin'), findsOneWidget);
+      expect(find.text('Ajay • EG Manager'), findsNothing);
+    });
+  });
+
+  group('Super Admin backend alias normalization', () {
+    test('normalizes eg_super_admin / super_admin across models', () {
+      expect(
+        User.fromBackend({
+          'id': 99,
+          'name': 'Ajay',
+          'role': 'super_admin',
+        }).role,
+        UserRole.superAdmin,
+      );
+      expect(
+        TaskPerson.fromJson({
+          'id': 99,
+          'name': 'Ajay',
+          'access_level': 'eg_super_admin',
+        })?.accessLevel,
+        'eg_super_admin',
+      );
+      expect(
+        MessagingParticipant.fromJson({
+          'id': 99,
+          'name': 'Ajay',
+          'role': 'eg_super_admin',
+        }).role,
+        UserRole.superAdmin,
+      );
+      expect(
+        ChatMessage.fromJson({
+          'id': '1',
+          'sender_id': '99',
+          'recipient_id': '4',
+          'sender_name': 'Ajay',
+          'sender_access_level': 'super_admin',
+          'text': 'Hi',
+        }).senderRole,
+        UserRole.superAdmin,
+      );
     });
   });
 }

@@ -821,11 +821,20 @@ class TaskPerson {
 
   static TaskPerson? fromJson(dynamic json) {
     if (json is! Map<String, dynamic>) return null;
+    final rawAccessLevel = (json['is_super_admin'] == true ||
+            json['isSuperAdmin'] == true)
+        ? 'eg_super_admin'
+        : _strOrNull(
+            json['access_level'] ??
+                json['accessLevel'] ??
+                json['role'] ??
+                _map(json['user'])?['access_level'],
+          );
     return TaskPerson(
       id: _int(json['id']),
       name: _str(json['name']),
       phone: _str(json['phone']),
-      accessLevel: _strOrNull(json['access_level']),
+      accessLevel: rawAccessLevel,
     );
   }
 }
@@ -1059,12 +1068,12 @@ class ServiceTask {
         }
         return Equipment.fromJson(equipment);
       }(),
-      client: TaskPerson.fromJson(json['client']),
-      technician: TaskPerson.fromJson(json['technician']),
-      raisedBy: TaskPerson.fromJson(json['raised_by']),
-      acceptedBy: TaskPerson.fromJson(json['accepted_by']),
-      assignedBy: _strOrNull(json['assigned_by']),
-      manager: TaskPerson.fromJson(json['manager']),
+      client: TaskPerson.fromJson(json['client'] ?? task['client']),
+      technician: TaskPerson.fromJson(json['technician'] ?? task['technician']),
+      raisedBy: TaskPerson.fromJson(json['raised_by'] ?? task['raised_by']),
+      acceptedBy: TaskPerson.fromJson(json['accepted_by'] ?? task['accepted_by']),
+      assignedBy: _strOrNull(json['assigned_by'] ?? task['assigned_by']),
+      manager: TaskPerson.fromJson(json['manager'] ?? task['manager']),
       priority: TaskPriorityLevel.fromKey(task['priority']),
       approval: ApprovalStage.fromKey(task['approval']),
       dueDate: _date(task['due_date']),

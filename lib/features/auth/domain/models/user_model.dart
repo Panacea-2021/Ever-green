@@ -56,20 +56,38 @@ extension UserRoleX on UserRole {
 
   /// Maps the backend `access_level` (+ technician `designation`) to a role.
   static UserRole fromBackend(String? accessLevel, String? designation) {
-    switch (accessLevel) {
+    final normalized = accessLevel?.trim().toLowerCase() ?? '';
+    switch (normalized) {
       case 'eg_super_admin':
+      case 'super_admin':
+      case 'superadmin':
+      case 'super admin':
+      case 'eg super admin':
         return UserRole.superAdmin;
       case 'eg_admin':
+      case 'eg_manager':
+      case 'eg manager':
+      case 'manager':
         return UserRole.manager;
       case 'technician':
-        if (designation == seniorDesignation) {
+        final normDesignation = designation?.trim();
+        if (normDesignation == seniorDesignation) {
           return UserRole.seniorTechnician;
         }
-        if (designation == coldRoomDesignation) {
+        if (normDesignation == coldRoomDesignation) {
           return UserRole.coldRoomTechnician;
         }
         return UserRole.technician;
+      case 'seniortechnician':
+      case 'senior_technician':
+        return UserRole.seniorTechnician;
+      case 'coldroomtechnician':
+      case 'cold_room_technician':
+        return UserRole.coldRoomTechnician;
       case 'client_admin':
+      case 'clientadmin':
+      case 'company_manager':
+      case 'company manager':
         return UserRole.clientAdmin;
       default:
         return UserRole.client;
@@ -289,12 +307,27 @@ class User {
     final resolvedBranch = (rawBranch != null && rawBranch.isNotEmpty)
         ? rawBranch
         : (companies.isNotEmpty ? companies.first.branchName : '');
+    final isSuperAdminFlag =
+        json['is_super_admin'] == true || json['isSuperAdmin'] == true;
+    String? rawAccessLevel;
+    for (final candidate in [
+      json['access_level'],
+      json['accessLevel'],
+      json['role'],
+    ]) {
+      final text = candidate?.toString().trim() ?? '';
+      if (text.isNotEmpty) {
+        rawAccessLevel = text;
+        break;
+      }
+    }
     return User(
       id: '${json['id']}',
       email: json['email']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
-      role:
-          UserRoleX.fromBackend(json['access_level']?.toString(), designation),
+      role: isSuperAdminFlag
+          ? UserRole.superAdmin
+          : UserRoleX.fromBackend(rawAccessLevel, designation),
       phone: json['phone']?.toString() ?? '',
       branchName: resolvedBranch,
       address: (json['address'] ?? json['company_address'])?.toString() ?? '',

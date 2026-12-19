@@ -95,9 +95,19 @@ class MessagingRepository {
         if (p.id.trim().isNotEmpty) p.id: p,
     };
     for (final p in additions) {
-      if (p.id.trim().isNotEmpty) {
-        byId[p.id] = p;
+      if (p.id.trim().isEmpty) continue;
+      final existing = byId[p.id];
+      if (existing != null) {
+        final existingIsRich =
+            existing.email.trim().isNotEmpty ||
+            existing.role == UserRole.superAdmin;
+        final incomingIsFallbackStub =
+            p.email.trim().isEmpty && p.role == UserRole.manager;
+        if (existingIsRich && incomingIsFallbackStub) {
+          continue;
+        }
       }
+      byId[p.id] = p;
     }
     try {
       await store.write(
@@ -162,6 +172,7 @@ class MessagingRepository {
     }
 
     final merged = <String, User>{};
+    final authoritativeIds = <String>{currentUser.id};
     // Admin / Company Manager can list eligible users via getAllUser.
     if (currentUser.role == UserRole.superAdmin ||
         currentUser.role == UserRole.manager ||
@@ -171,6 +182,7 @@ class MessagingRepository {
         for (final u in users) {
           if (u.isActive && isRoleAllowedInMessaging(u.role)) {
             merged[u.id] = u;
+            authoritativeIds.add(u.id);
           }
         }
         await _mergeIntoDirectoryCache(
@@ -179,10 +191,74 @@ class MessagingRepository {
       } catch (_) {}
     }
 
-    // Fallback hints from cached tasks (EG Manager / client POC attached to tickets).
-    for (final task in readCachedTasks?.call() ?? const <ServiceTask>[]) {
+    // Merge remembered directory cache before task-derived fallback hints so
+    // an authoritative Super Admin / role entry is never shadowed by a generic
+    // task.manager guess.
+    for (final p in await _readDirectoryCache()) {
+      merged.putIfAbsent(p.id, p.toUser);
+    }
+
+    // Fallback hints from cached tasks. First apply people with an explicit
+    // backend `access_level` (upgrading any earlier email-less fallback stub),
+    // then fall back to `UserRole.manager` only for task.manager entries that
+    // have no role in any higher-priority source.
+    final tasks = readCachedTasks?.call() ?? const <ServiceTask>[];
+    final repairedFromTasks = <MessagingParticipant>[];
+    for (final task in tasks) {
+      for (final person in [
+        task.manager,
+        task.raisedBy,
+        task.client,
+        task.acceptedBy,
+      ]) {
+        if (person == null || person.id <= 0 || person.name.trim().isEmpty) {
+          continue;
+        }
+        final rawLevel = person.accessLevel?.trim() ?? '';
+        if (rawLevel.isEmpty) continue;
+        final resolvedRole = UserRoleX.fromBackend(rawLevel, null);
+        if (!isRoleAllowedInMessaging(resolvedRole)) continue;
+        final id = '${person.id}';
+        final existing = merged[id];
+        if (existing == null) {
+          final resolvedUser = User(
+            id: id,
+            email: '',
+            name: person.name.trim(),
+            role: resolvedRole,
+            phone: person.phone,
+          );
+          merged[id] = resolvedUser;
+          repairedFromTasks.add(MessagingParticipant.fromUser(resolvedUser));
+        } else if (!authoritativeIds.contains(id) &&
+            existing.email.trim().isEmpty &&
+            existing.role != resolvedRole) {
+          final updatedUser = User(
+            id: id,
+            email: existing.email,
+            name: existing.name.trim().isNotEmpty
+                ? existing.name.trim()
+                : person.name.trim(),
+            role: resolvedRole,
+            phone: existing.phone.isNotEmpty ? existing.phone : person.phone,
+            branchName: existing.branchName,
+            companies: existing.companies,
+            isActive: existing.isActive,
+          );
+          merged[id] = updatedUser;
+          repairedFromTasks.add(MessagingParticipant.fromUser(updatedUser));
+        }
+      }
+    }
+    if (repairedFromTasks.isNotEmpty) {
+      await _mergeIntoDirectoryCache(repairedFromTasks);
+    }
+
+    for (final task in tasks) {
       final mgr = task.manager;
       if (mgr != null && mgr.id > 0 && mgr.name.trim().isNotEmpty) {
+        final rawLevel = mgr.accessLevel?.trim() ?? '';
+        if (rawLevel.isNotEmpty) continue;
         merged.putIfAbsent(
           '${mgr.id}',
           () => User(
@@ -194,11 +270,6 @@ class MessagingRepository {
           ),
         );
       }
-    }
-
-    // Merge directory cache (populated by prior sessions / recipients).
-    for (final p in await _readDirectoryCache()) {
-      merged.putIfAbsent(p.id, p.toUser);
     }
 
     final result = merged.values
@@ -232,10 +303,19 @@ class MessagingRepository {
               : row['user'] is Map
                   ? Map<String, dynamic>.from(row['user'] as Map)
                   : null;
-          final peer = peerMap != null
+          final parsedPeer = peerMap != null
               ? MessagingParticipant.fromJson(peerMap)
               : contactsById['${row['peer_id'] ?? row['participant_id'] ?? ''}'];
-          if (peer == null) continue;
+          if (parsedPeer == null) continue;
+          final knownPeer = contactsById[parsedPeer.id];
+          final peer = knownPeer != null &&
+                  (knownPeer.role == UserRole.superAdmin ||
+                      (peerMap != null &&
+                          peerMap['role'] == null &&
+                          peerMap['access_level'] == null &&
+                          peerMap['accessLevel'] == null))
+              ? parsedPeer.copyWith(role: knownPeer.role)
+              : parsedPeer;
           if (!isMessagingPeerEligible(currentUser, peer.toUser())) continue;
           final lastRaw = row['last_message'] ?? row['lastMessage'];
           final lastMsg = lastRaw is Map
@@ -321,7 +401,15 @@ class MessagingRepository {
             'messages/thread/${peer.id}',
           ),
         );
-        return dataList(body).map(ChatMessage.fromJson).toList()
+        return dataList(body).map(ChatMessage.fromJson).map((m) {
+          if (m.senderId == currentUser.id) {
+            return m.copyWith(senderRole: currentUser.role);
+          }
+          if (m.senderId == peer.id) {
+            return m.copyWith(senderRole: peer.role);
+          }
+          return m;
+        }).toList()
           ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       } catch (e) {
         if (!_isMissingEndpointError(e)) rethrow;
@@ -330,14 +418,28 @@ class MessagingRepository {
     }
 
     final all = await _readLocalMessages();
-    return all
-        .where(
-          (m) =>
-              (m.senderId == currentUser.id && m.recipientId == peer.id) ||
-              (m.senderId == peer.id && m.recipientId == currentUser.id),
-        )
-        .toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    var repaired = false;
+    final updatedAll = <ChatMessage>[];
+    final thread = <ChatMessage>[];
+    for (final m in all) {
+      var msg = m;
+      if (m.senderId == currentUser.id && m.senderRole != currentUser.role) {
+        msg = m.copyWith(senderRole: currentUser.role);
+        repaired = true;
+      } else if (m.senderId == peer.id && m.senderRole != peer.role) {
+        msg = m.copyWith(senderRole: peer.role);
+        repaired = true;
+      }
+      updatedAll.add(msg);
+      if ((msg.senderId == currentUser.id && msg.recipientId == peer.id) ||
+          (msg.senderId == peer.id && msg.recipientId == currentUser.id)) {
+        thread.add(msg);
+      }
+    }
+    if (repaired) {
+      await _writeLocalMessages(updatedAll);
+    }
+    return thread..sort((a, b) => a.createdAt.compareTo(b.createdAt));
   }
 
   Future<ChatMessage> sendTextMessage({
