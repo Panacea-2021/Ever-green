@@ -13,6 +13,7 @@ import 'package:evergreen/features/auth/domain/models/user_model.dart';
 import 'package:evergreen/features/messaging/data/messaging_repository.dart';
 import 'package:evergreen/features/messaging/domain/messaging_models.dart';
 import 'package:evergreen/features/messaging/presentation/screens/messages_screen.dart';
+import 'package:evergreen/features/tasks/domain/models/task_event.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:evergreen/shared/widgets/app_drawer.dart';
@@ -653,6 +654,48 @@ void main() {
         }).senderRole,
         UserRole.superAdmin,
       );
+    });
+
+    test('resolves Ajay to Super Admin via timeline when task.manager omits access_level',
+        () async {
+      final store = _InMemoryKeyValueStore();
+      await store.write(
+        'evergreen_messaging_directory_v1',
+        '[{"id":"99","name":"Ajay","role":"manager","email":"","phone":"","branchName":"","companies":[],"isActive":true}]',
+      );
+      final bareManagerTask = ServiceTask.fromJson({
+        'id': 701,
+        'status': 'open',
+        'manager': {'id': 99, 'name': 'Ajay', 'phone': '9876543210'},
+        'task': {'id': 701, 'ticket_no': 'TKT-701', 'name': 'Check'},
+      });
+
+      final repo = MessagingRepository(
+        api: _FakeApiClient(),
+        evergreenRepo: EvergreenRepository(_FakeApiClient()),
+        store: store,
+        fetchTasksFallback: () async => [bareManagerTask],
+        fetchTaskTimeline: (taskId) async => [
+          TaskEvent(
+            id: 1,
+            type: TaskEventType.assigned,
+            actorId: 99,
+            actorName: 'Ajay',
+            actorRole: 'eg_super_admin',
+            at: DateTime(2026, 12, 19, 10),
+          ),
+        ],
+      );
+
+      for (final actor in [_acmeClient, _acmeManager, _egManager]) {
+        final contacts = await repo.fetchEligibleContacts(actor);
+        final ajay = contacts.firstWhere((c) => c.id == '99');
+        expect(
+          ajay.role,
+          UserRole.superAdmin,
+          reason: '${actor.role} must see Ajay as Super Admin',
+        );
+      }
     });
   });
 }

@@ -56,20 +56,18 @@ extension UserRoleX on UserRole {
 
   /// Maps the backend `access_level` (+ technician `designation`) to a role.
   static UserRole fromBackend(String? accessLevel, String? designation) {
-    final normalized = accessLevel?.trim().toLowerCase() ?? '';
+    final normalized =
+        (accessLevel?.trim().toLowerCase() ?? '').replaceAll(RegExp(r'[\s_-]+'), '');
     switch (normalized) {
-      case 'eg_super_admin':
-      case 'super_admin':
+      case 'egsuperadmin':
       case 'superadmin':
-      case 'super admin':
-      case 'eg super admin':
         return UserRole.superAdmin;
-      case 'eg_admin':
-      case 'eg_manager':
-      case 'eg manager':
+      case 'egadmin':
+      case 'egmanager':
       case 'manager':
         return UserRole.manager;
       case 'technician':
+      case 'serviceengineer':
         final normDesignation = designation?.trim();
         if (normDesignation == seniorDesignation) {
           return UserRole.seniorTechnician;
@@ -79,15 +77,14 @@ extension UserRoleX on UserRole {
         }
         return UserRole.technician;
       case 'seniortechnician':
-      case 'senior_technician':
+      case 'seniorserviceengineer':
+      case 'jrserviceengineer':
         return UserRole.seniorTechnician;
       case 'coldroomtechnician':
-      case 'cold_room_technician':
+      case 'coldroomserviceengineer':
         return UserRole.coldRoomTechnician;
-      case 'client_admin':
       case 'clientadmin':
-      case 'company_manager':
-      case 'company manager':
+      case 'companymanager':
         return UserRole.clientAdmin;
       default:
         return UserRole.client;
