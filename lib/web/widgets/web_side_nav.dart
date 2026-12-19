@@ -272,36 +272,44 @@ class WebSideNav extends ConsumerWidget {
       unreadMessages: unreadMessages,
       l10n: l10n,
     );
-    final header = Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: collapsed ? 0 : 22,
-        vertical: 24,
-      ),
-      child: Row(
-        mainAxisAlignment:
-            collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.eco, color: WebTokens.green, size: 20),
+    final header = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        key: const ValueKey('web-side-nav-logo'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onNavigate(Routes.webDashboard),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: collapsed ? 0 : 22,
+            vertical: 24,
           ),
-          if (!collapsed) ...[
-            const SizedBox(width: 12),
-            Flexible(
-              child: Text(
-                'Evergreen',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: WebTokens.heading(20, color: Colors.white),
+          child: Row(
+            mainAxisAlignment:
+                collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.eco, color: WebTokens.green, size: 20),
               ),
-            ),
-          ],
-        ],
+              if (!collapsed) ...[
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    'Evergreen',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: WebTokens.heading(20, color: Colors.white),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
     final menuLabel = !collapsed

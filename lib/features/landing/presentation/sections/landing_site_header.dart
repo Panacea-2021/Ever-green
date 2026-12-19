@@ -138,7 +138,7 @@ class _DesktopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const _BrandMark(),
+          _BrandMark(onTap: onHome),
           Expanded(
             child: Center(
               child: FittedBox(
@@ -254,7 +254,7 @@ class _MobileBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const _BrandMark(compact: true),
+          _BrandMark(compact: true, onTap: onHome),
           const Spacer(),
           IconButton(
             onPressed: () => _openMenu(context),
@@ -345,36 +345,44 @@ class _SheetLink extends StatelessWidget {
 }
 
 class _BrandMark extends StatelessWidget {
-  const _BrandMark({this.compact = false});
+  const _BrandMark({this.compact = false, this.onTap});
 
   final bool compact;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SvgPicture.asset(
-          LandingAssets.markLogo,
-          width: compact ? 22 : 26,
-          height: compact ? 22 : 26,
-          colorFilter: const ColorFilter.mode(
-            LandingColors.primary,
-            BlendMode.srcIn,
-          ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap ?? () => context.go(Routes.home),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SvgPicture.asset(
+              LandingAssets.markLogo,
+              width: compact ? 22 : 26,
+              height: compact ? 22 : 26,
+              colorFilter: const ColorFilter.mode(
+                LandingColors.primary,
+                BlendMode.srcIn,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'Evergreen',
+              style: TextStyle(
+                fontFamily: LandingTypography.fontFamily,
+                fontSize: compact ? 16 : 18,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.3,
+                color: LandingColors.textDark,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
-        Text(
-          'Evergreen',
-          style: TextStyle(
-            fontFamily: LandingTypography.fontFamily,
-            fontSize: compact ? 16 : 18,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.3,
-            color: LandingColors.textDark,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

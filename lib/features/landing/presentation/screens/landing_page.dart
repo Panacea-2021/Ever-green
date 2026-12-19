@@ -113,6 +113,7 @@ class _LandingPageState extends State<LandingPage> {
                   ),
                   ServicesFooter(
                     onBook: () => showBookRepairDialog(context),
+                    onLogoTap: () => _scrollTo(_topKey),
                   ),
                 ],
               ),

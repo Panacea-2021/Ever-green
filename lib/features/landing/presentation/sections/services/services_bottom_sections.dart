@@ -850,9 +850,10 @@ String _footerRoute(String link) => switch (link) {
     };
 
 class ServicesFooter extends StatelessWidget {
-  const ServicesFooter({super.key, required this.onBook});
+  const ServicesFooter({super.key, required this.onBook, this.onLogoTap});
 
   final VoidCallback onBook;
+  final VoidCallback? onLogoTap;
 
   static const _columns = [
     (
@@ -896,7 +897,14 @@ class ServicesFooter extends StatelessWidget {
     final brand = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SvcLogo(light: true),
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onLogoTap ?? () => context.go(Routes.home),
+            child: const SvcLogo(light: true),
+          ),
+        ),
         const SizedBox(height: 14),
         Text(
           'Reliable maintenance, repairs and AMC for commercial kitchens '
