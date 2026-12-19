@@ -415,18 +415,31 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           const SizedBox(height: 22),
 
           if (_needsCompany) ...[
-            _buildCompanyPicker(),
-            const SizedBox(height: 19),
+            WebForm.labeledField('Company *', _buildCompanyPicker()),
+            const SizedBox(height: 16),
           ],
 
-          // Fields
-          _pillField(_equipmentNameController, 'Equipment Name'),
-          const SizedBox(height: 19),
-          _pillField(_makeController, 'Make'),
-          const SizedBox(height: 19),
-          _pillField(_modelController, 'Model Number'),
-          const SizedBox(height: 19),
-          _pillField(_serialNumberController, 'Serial Number'),
+          // Fields (every field carries a persistent label above the box so
+          // the field name stays visible after typing or selecting a value).
+          WebForm.labeledField(
+            'Equipment Name *',
+            _pillField(_equipmentNameController, 'Enter equipment name'),
+          ),
+          const SizedBox(height: 16),
+          WebForm.labeledField(
+            'Make',
+            _pillField(_makeController, 'Enter make'),
+          ),
+          const SizedBox(height: 16),
+          WebForm.labeledField(
+            'Model Number',
+            _pillField(_modelController, 'Enter model number'),
+          ),
+          const SizedBox(height: 16),
+          WebForm.labeledField(
+            'Serial Number',
+            _pillField(_serialNumberController, 'Enter serial number'),
+          ),
           const SizedBox(height: 19),
 
           // Upload box
@@ -434,38 +447,51 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
           const SizedBox(height: 19),
 
           // Location
-          _pillField(_locationController, 'Location'),
-          const SizedBox(height: 19),
+          WebForm.labeledField(
+            'Location',
+            _pillField(_locationController, 'Enter location'),
+          ),
+          const SizedBox(height: 16),
           // Floor (optional)
-          _pillField(_floorController, 'Floor'),
-          const SizedBox(height: 19),
+          WebForm.labeledField(
+            'Floor',
+            _pillField(_floorController, 'Enter floor'),
+          ),
+          const SizedBox(height: 16),
 
-          _keyboardClearable(
-            focusNode: _yearFocus,
-            onClear: () => setState(() => _selectedYear = null),
-            child: _dropdownField(
-              'Manufacturer Year',
-              _selectedYear,
-              const [],
-              (_) {},
-              onTapOverride: _pickYear,
+          WebForm.labeledField(
+            'Manufacturer Year',
+            _keyboardClearable(
+              focusNode: _yearFocus,
+              onClear: () => setState(() => _selectedYear = null),
+              child: _dropdownField(
+                'Select manufacturer year',
+                _selectedYear,
+                const [],
+                (_) {},
+                onTapOverride: _pickYear,
+              ),
             ),
           ),
-          const SizedBox(height: 19),
+          const SizedBox(height: 16),
 
           // PM Frequency dropdown
-          _keyboardClearable(
-            focusNode: _frequencyFocus,
-            onClear: () => setState(() => _selectedFrequency = null),
-            child: _dropdownField(
-              'PM Frequency',
-              _selectedFrequency,
-              _frequencies,
-              (v) => setState(() => _selectedFrequency = v),
+          WebForm.labeledField(
+            'PM Frequency',
+            _keyboardClearable(
+              focusNode: _frequencyFocus,
+              onClear: () => setState(() => _selectedFrequency = null),
+              child: _dropdownField(
+                'Select PM frequency',
+                _selectedFrequency,
+                _frequencies,
+                (v) => setState(() => _selectedFrequency = v),
+              ),
             ),
           ),
+          const SizedBox(height: 16),
           // Description
-          _buildDescriptionField(),
+          WebForm.labeledField('Description', _buildDescriptionField()),
         ],
       ),
     );
@@ -765,6 +791,14 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
   }
 
   Widget _webLabelled(String label, Widget field, IconData icon) {
+    final hasStar = label.endsWith(' *');
+    final base = hasStar ? label.substring(0, label.length - 2) : label;
+    const baseStyle = TextStyle(
+      fontFamily: 'Montserrat',
+      fontSize: 12.5,
+      fontWeight: FontWeight.w600,
+      color: Color(0xFF3F4D44),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -790,15 +824,20 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF3F4D44),
-                    ),
-                  ),
+                  hasStar
+                      ? Text.rich(
+                          TextSpan(
+                            style: baseStyle,
+                            children: [
+                              TextSpan(text: base),
+                              const TextSpan(
+                                text: ' *',
+                                style: TextStyle(color: Color(0xFFD32F2F)),
+                              ),
+                            ],
+                          ),
+                        )
+                      : Text(label, style: baseStyle),
                   const SizedBox(height: 7),
                   field,
                 ],
@@ -865,18 +904,16 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     final hasError = !async.hasValue && async.hasError;
     return _dropdownField(
       hasError
-          ? kIsWeb
+          ? _isWeb
               ? 'Select company'
               : 'Company (tap to retry)'
-          : kIsWeb && _pickingCompany
+          : _isWeb && _pickingCompany
               ? 'Loading companies...'
-              : kIsWeb
-                  ? 'Select company'
-                  : 'Company',
+              : 'Select company',
       selected?.displayName,
       const [],
       (_) {},
-      onTapOverride: kIsWeb
+      onTapOverride: _isWeb
           ? _pickCompany
           : hasError
               ? _retryCompanies
@@ -1224,7 +1261,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
         decoration: InputDecoration(
           filled: true,
           fillColor: Colors.white,
-          hintText: kIsWeb ? 'Enter description' : 'Description',
+          hintText: 'Enter description',
           hintStyle: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 15,
