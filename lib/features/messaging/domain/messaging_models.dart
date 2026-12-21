@@ -113,6 +113,27 @@ class MessagingParticipant {
     this.isActive = true,
   });
 
+  MessagingParticipant copyWith({
+    String? id,
+    String? name,
+    UserRole? role,
+    String? email,
+    String? phone,
+    String? branchName,
+    List<UserCompany>? companies,
+    bool? isActive,
+  }) =>
+      MessagingParticipant(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        role: role ?? this.role,
+        email: email ?? this.email,
+        phone: phone ?? this.phone,
+        branchName: branchName ?? this.branchName,
+        companies: companies ?? this.companies,
+        isActive: isActive ?? this.isActive,
+      );
+
   factory MessagingParticipant.fromUser(User u) => MessagingParticipant(
         id: u.id,
         name: u.name.trim().isEmpty ? u.email : u.name.trim(),
@@ -159,13 +180,21 @@ class MessagingParticipant {
       };
 
   factory MessagingParticipant.fromJson(Map<String, dynamic> json) {
-    final roleRaw = json['role']?.toString();
-    final role = roleRaw != null && UserRole.values.any((r) => r.key == roleRaw)
-        ? UserRoleX.fromKey(roleRaw)
-        : UserRoleX.fromBackend(
-            json['access_level']?.toString(),
-            json['designation']?.toString(),
-          );
+    final isSuperAdminFlag =
+        json['is_super_admin'] == true || json['isSuperAdmin'] == true;
+    final roleRaw = json['role']?.toString().trim();
+    final accessRaw =
+        (json['access_level'] ?? json['accessLevel'])?.toString().trim();
+    final role = isSuperAdminFlag
+        ? UserRole.superAdmin
+        : (roleRaw != null && UserRole.values.any((r) => r.key == roleRaw)
+            ? UserRoleX.fromKey(roleRaw)
+            : UserRoleX.fromBackend(
+                (accessRaw != null && accessRaw.isNotEmpty)
+                    ? accessRaw
+                    : roleRaw,
+                json['designation']?.toString(),
+              ));
     final rawCompanies = json['companies'] as List? ?? const [];
     return MessagingParticipant(
       id: '${json['id'] ?? ''}',
@@ -208,12 +237,12 @@ class ChatMessage {
     this.isRead = false,
   });
 
-  ChatMessage copyWith({bool? isRead}) => ChatMessage(
+  ChatMessage copyWith({bool? isRead, UserRole? senderRole}) => ChatMessage(
         id: id,
         conversationId: conversationId,
         senderId: senderId,
         senderName: senderName,
-        senderRole: senderRole,
+        senderRole: senderRole ?? this.senderRole,
         recipientId: recipientId,
         text: text,
         createdAt: createdAt,
@@ -237,14 +266,25 @@ class ChatMessage {
         '${json['senderId'] ?? json['sender_id'] ?? json['from_id'] ?? ''}';
     final recipientId =
         '${json['recipientId'] ?? json['recipient_id'] ?? json['to_id'] ?? ''}';
-    final roleRaw = json['senderRole']?.toString();
-    final senderRole = roleRaw != null &&
-            UserRole.values.any((r) => r.key == roleRaw)
-        ? UserRoleX.fromKey(roleRaw)
-        : UserRoleX.fromBackend(
-            (json['sender_access_level'] ?? json['access_level'])?.toString(),
-            json['sender_designation']?.toString(),
-          );
+    final isSuperAdminFlag = json['sender_is_super_admin'] == true ||
+        json['is_super_admin'] == true ||
+        json['isSuperAdmin'] == true;
+    final roleRaw =
+        (json['senderRole'] ?? json['sender_role'])?.toString().trim();
+    final accessRaw =
+        (json['sender_access_level'] ?? json['access_level'] ?? json['accessLevel'])
+            ?.toString()
+            .trim();
+    final senderRole = isSuperAdminFlag
+        ? UserRole.superAdmin
+        : (roleRaw != null && UserRole.values.any((r) => r.key == roleRaw)
+            ? UserRoleX.fromKey(roleRaw)
+            : UserRoleX.fromBackend(
+                (accessRaw != null && accessRaw.isNotEmpty)
+                    ? accessRaw
+                    : roleRaw,
+                json['sender_designation']?.toString(),
+              ));
     final rawText = (json['text'] ??
             json['message'] ??
             json['body'] ??

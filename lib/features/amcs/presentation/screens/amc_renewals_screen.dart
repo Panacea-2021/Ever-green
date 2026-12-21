@@ -37,11 +37,74 @@ class _AmcRenewalsScreenState extends ConsumerState<AmcRenewalsScreen>
   _AmcRenewalFilter _filter = _AmcRenewalFilter.all;
   _AmcRenewalFilter? _selectedWebFilter;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.invalidate(companiesProvider);
+      ref.invalidate(usersListProvider);
+    });
+  }
+
   void _selectWebFilter(_AmcRenewalFilter filter) {
     setState(() {
       _filter = filter;
       _selectedWebFilter = filter;
     });
+  }
+
+  Future<List<Company>> _refreshData() {
+    ref.invalidate(usersListProvider);
+    return ref.refresh(companiesProvider.future);
+  }
+
+  List<WebFilterOption> _filterOptions({
+    required int allCount,
+    required int expiringCount,
+    required int expiredCount,
+    required int dueCount,
+    required bool isWeb,
+  }) {
+    bool isSelected(_AmcRenewalFilter f) =>
+        isWeb ? _selectedWebFilter == f : _filter == f;
+    void onTap(_AmcRenewalFilter f) =>
+        isWeb ? _selectWebFilter(f) : setState(() => _filter = f);
+
+    return [
+      WebFilterOption(
+        label: 'All',
+        icon: Icons.dashboard_outlined,
+        color: _green,
+        selected: isSelected(_AmcRenewalFilter.all),
+        count: allCount,
+        onTap: () => onTap(_AmcRenewalFilter.all),
+      ),
+      WebFilterOption(
+        label: 'Expiring Soon',
+        icon: Icons.schedule,
+        color: _green,
+        selected: isSelected(_AmcRenewalFilter.expiringSoon),
+        count: expiringCount,
+        onTap: () => onTap(_AmcRenewalFilter.expiringSoon),
+      ),
+      WebFilterOption(
+        label: 'Expired',
+        icon: Icons.error_outline,
+        color: _green,
+        selected: isSelected(_AmcRenewalFilter.expired),
+        count: expiredCount,
+        onTap: () => onTap(_AmcRenewalFilter.expired),
+      ),
+      WebFilterOption(
+        label: 'Due',
+        icon: Icons.event_outlined,
+        color: _green,
+        selected: isSelected(_AmcRenewalFilter.due),
+        count: dueCount,
+        onTap: () => onTap(_AmcRenewalFilter.due),
+      ),
+    ];
   }
 
   @override
@@ -94,29 +157,36 @@ class _AmcRenewalsScreenState extends ConsumerState<AmcRenewalsScreen>
       );
     }
 
-    Widget list;
+    Widget body;
     if (companiesAsync.hasError && !companiesAsync.hasValue) {
-      list = AmcErrorState(
-        error: companiesAsync.error!,
-        onRetry: () => ref.invalidate(companiesProvider),
+      body = SizedBox(
+        height: 300,
+        child: AmcErrorState(
+          error: companiesAsync.error!,
+          onRetry: () => ref.invalidate(companiesProvider),
+        ),
       );
     } else if (!companiesAsync.hasValue) {
-      list = const AmcLoadingState();
+      body = const SizedBox(height: 300, child: AmcLoadingState());
+    } else if (visible.isEmpty) {
+      body = Container(
+        height: 280,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFE2E8E3)),
+        ),
+        child: _buildEmpty(),
+      );
     } else {
-      list = RefreshIndicator(
-        color: _green,
-        onRefresh: () => ref.refresh(companiesProvider.future),
-        child: visible.isEmpty
-            ? ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [SizedBox(height: 300, child: _buildEmpty())],
-              )
-            : ListView.builder(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                itemCount: visible.length,
-                itemBuilder: (_, i) => _buildCard(visible[i], canRenew),
-              ),
+      body = Column(
+        children: [
+          for (final c in visible)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _renewalCard(c, canRenew, stretchHeight: false),
+            ),
+        ],
       );
     }
 
@@ -139,11 +209,32 @@ class _AmcRenewalsScreenState extends ConsumerState<AmcRenewalsScreen>
             bottom: false,
             child: Column(
               children: [
-                _buildHeader(flagged.length),
-                _buildSummary(expiringCount, expiredCount),
-                _buildFilters(),
-                const SizedBox(height: 4),
-                Expanded(child: list),
+                _buildHeader(),
+                Expanded(
+                  child: RefreshIndicator(
+                    color: _green,
+                    onRefresh: _refreshData,
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                      children: [
+                        WebFilterTiles(
+                          compact: true,
+                          unselectedColor: const Color(0xFFE8F3E9),
+                          options: _filterOptions(
+                            allCount: allCount,
+                            expiringCount: expiringCount,
+                            expiredCount: expiredCount,
+                            dueCount: dueCount,
+                            isWeb: false,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        body,
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -199,47 +290,20 @@ class _AmcRenewalsScreenState extends ConsumerState<AmcRenewalsScreen>
       backgroundColor: Colors.transparent,
       body: RefreshIndicator(
         color: _green,
-        onRefresh: () => ref.refresh(companiesProvider.future),
+        onRefresh: _refreshData,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(28, 26, 28, 32),
           children: [
             WebFilterTiles(
               unselectedColor: const Color(0xFFE8F3E9),
-              options: [
-                WebFilterOption(
-                  label: 'All',
-                  icon: Icons.dashboard_outlined,
-                  color: _green,
-                  selected: _selectedWebFilter == _AmcRenewalFilter.all,
-                  count: allCount,
-                  onTap: () => _selectWebFilter(_AmcRenewalFilter.all),
-                ),
-                WebFilterOption(
-                  label: 'Expiring Soon',
-                  icon: Icons.schedule,
-                  color: _green,
-                  selected: _selectedWebFilter == _AmcRenewalFilter.expiringSoon,
-                  count: expiringCount,
-                  onTap: () => _selectWebFilter(_AmcRenewalFilter.expiringSoon),
-                ),
-                WebFilterOption(
-                  label: 'Expired',
-                  icon: Icons.error_outline,
-                  color: _green,
-                  selected: _selectedWebFilter == _AmcRenewalFilter.expired,
-                  count: expiredCount,
-                  onTap: () => _selectWebFilter(_AmcRenewalFilter.expired),
-                ),
-                WebFilterOption(
-                  label: 'Due',
-                  icon: Icons.event_outlined,
-                  color: _green,
-                  selected: _selectedWebFilter == _AmcRenewalFilter.due,
-                  count: dueCount,
-                  onTap: () => _selectWebFilter(_AmcRenewalFilter.due),
-                ),
-              ],
+              options: _filterOptions(
+                allCount: allCount,
+                expiringCount: expiringCount,
+                expiredCount: expiredCount,
+                dueCount: dueCount,
+                isWeb: true,
+              ),
             ),
             const SizedBox(height: 24),
             body,
@@ -353,6 +417,19 @@ class _AmcRenewalsScreenState extends ConsumerState<AmcRenewalsScreen>
   }
 
   Widget _webCard(AmcContract c, bool canRenew) {
+    return _WebLift(
+      child: _renewalCard(c, canRenew, stretchHeight: true),
+    );
+  }
+
+  /// Renewal card shared by web and mobile so both surfaces render the exact
+  /// same fields, counts, status badge, calendar tile, and Company Manager
+  /// details.
+  Widget _renewalCard(
+    AmcContract c,
+    bool canRenew, {
+    required bool stretchHeight,
+  }) {
     final status = c.status();
     final days = c.daysUntilExpiry();
     final (Color accent, Color bg) = days < 0
@@ -384,601 +461,224 @@ class _AmcRenewalsScreenState extends ConsumerState<AmcRenewalsScreen>
       }
     }
 
-    return _WebLift(
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFE2E8E3)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 14,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+    final inner = Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      child: Column(
+        mainAxisSize: stretchHeight ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _webCalendarTile(c.endDate, accent),
+              const SizedBox(width: 14),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _webCalendarTile(c.endDate, accent),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                c.companyName,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.3,
-                                  color: Color(0xFF14201A),
-                                ),
-                              ),
-                              if (c.branchName.isNotEmpty) ...[
-                                const SizedBox(height: 3),
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.location_on_outlined,
-                                      size: 13,
-                                      color: Color(0xFF8A8A8A),
-                                    ),
-                                    const SizedBox(width: 3),
-                                    Expanded(
-                                      child: Text(
-                                        c.branchName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontFamily: 'Montserrat',
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                          color: Color(0xFF6B6B6B),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: bg,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            status.label,
-                            style: TextStyle(
-                              fontFamily: 'Montserrat',
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: accent,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      c.companyName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3,
+                        color: Color(0xFF14201A),
+                      ),
                     ),
-                    const SizedBox(height: 16),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: bg.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
+                    if (c.branchName.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Row(
                         children: [
-                          Icon(
-                            status == AmcStatus.expired
-                                ? Icons.event_busy_outlined
-                                : Icons.event_outlined,
-                            size: 20,
-                            color: accent,
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 13,
+                            color: Color(0xFF8A8A8A),
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 3),
                           Expanded(
                             child: Text(
-                              expiryText,
-                              style: TextStyle(
+                              c.branchName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
                                 fontFamily: 'Montserrat',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: accent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xFF6B6B6B),
                               ),
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    _metaRow(
-                      Icons.calendar_today_outlined,
-                      'Ends ${_fmt(c.endDate)}',
-                    ),
-                    const SizedBox(height: 8),
-                    _metaRow(
-                      Icons.manage_accounts_outlined,
-                      'Company Manager: $managerName',
-                    ),
-                    const SizedBox(height: 6),
-                    _metaRow(Icons.phone_outlined, 'Mobile Number: $managerPhone'),
-                    if (canRenew) ...[
-                      const Spacer(),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 42,
-                        child: ElevatedButton.icon(
-                          onPressed: () => _confirmRenew(c),
-                          icon: const Icon(
-                            Icons.autorenew,
-                            size: 18,
-                            color: Colors.white,
-                          ),
-                          label: const Text(
-                            'Renew',
-                            style: TextStyle(
-                              fontFamily: 'Montserrat',
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _green,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                        ),
                       ),
                     ],
                   ],
                 ),
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(int count) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Row(
-        children: [
-          if (kIsWeb)
-            const Spacer()
-          else ...[
-            GestureDetector(
-              onTap: () => context.pop(),
-              child: Container(
-                width: 42,
-                height: 42,
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  shape: BoxShape.circle,
+                  color: bg,
+                  borderRadius: BorderRadius.circular(999),
                 ),
-                child: const Icon(
-                  Icons.arrow_back,
-                  size: 20,
-                  color: Color(0xFF1F1F1F),
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-            const Expanded(
-              child: Text(
-                'AMC Renewals',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF1F1F1F),
-                ),
-              ),
-            ),
-          ],
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: _green,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              '$count due',
-              style: const TextStyle(
-                fontFamily: 'Montserrat',
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummary(int expiring, int expired) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: _summaryCard(
-              'Expiring Soon',
-              expiring,
-              const Color(0xFFFFF4E5),
-              const Color(0xFFE08600),
-              Icons.schedule,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _summaryCard(
-              'Expired',
-              expired,
-              const Color(0xFFFDE8E8),
-              const Color(0xFFD32F2F),
-              Icons.error_outline,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _summaryCard(
-    String label,
-    int value,
-    Color bg,
-    Color fg,
-    IconData icon,
-  ) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: fg.withValues(alpha: 0.18)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.7),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: fg, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$value',
+                child: Text(
+                  status.label,
                   style: TextStyle(
                     fontFamily: 'Montserrat',
-                    fontSize: 24,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    height: 1.1,
-                    color: fg,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontFamily: 'Montserrat',
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: fg.withValues(alpha: 0.9),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilters() {
-    final chips = <_AmcRenewalFilter>[
-      _AmcRenewalFilter.all,
-      _AmcRenewalFilter.expired,
-      _AmcRenewalFilter.due,
-      _AmcRenewalFilter.expiringSoon,
-    ];
-    final labels = <String>['All', 'Expired', 'Due', 'Expiring Soon'];
-    return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: chips.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (_, i) {
-          final selected = _filter == chips[i];
-          return GestureDetector(
-            onTap: () => setState(() => _filter = chips[i]),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              decoration: BoxDecoration(
-                color: selected ? _green : Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: selected ? _green : const Color(0xFFE3E3E3),
-                ),
-                boxShadow: selected
-                    ? [
-                        BoxShadow(
-                          color: _green.withValues(alpha: 0.28),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Text(
-                labels[i],
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? Colors.white : const Color(0xFF545454),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildCard(AmcContract c, bool canRenew) {
-    final status = c.status();
-    final days = c.daysUntilExpiry();
-    final (Color accent, Color bg) = days < 0
-        ? (const Color(0xFF546E7A), const Color(0xFFF0F0F0))
-        : days == 0
-            ? (const Color(0xFF1565C0), const Color(0xFFEAF2FF))
-            : days <= AmcContract.expiryWindowDays
-                ? (const Color(0xFFE08600), const Color(0xFFFFF4E5))
-                : (_green, const Color(0xFFEBF0EA));
-    final expiryText = days < 0
-        ? 'Expired ${-days} day${days == -1 ? '' : 's'} ago'
-        : days == 0
-            ? 'Expires today'
-            : 'Expires in $days day${days == 1 ? '' : 's'}';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0xFFE0D9EE),
-            blurRadius: 28,
-            offset: Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Status accent stripe down the left edge.
-              Container(width: 6, color: accent),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  c.companyName,
-                                  style: const TextStyle(
-                                    fontFamily: 'Montserrat',
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF1F1F1F),
-                                  ),
-                                ),
-                                if (c.branchName.isNotEmpty) ...[
-                                  const SizedBox(height: 3),
-                                  Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.location_on_outlined,
-                                        size: 14,
-                                        color: Color(0xFF8A8A8A),
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        c.branchName,
-                                        style: const TextStyle(
-                                          fontFamily: 'Montserrat',
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: Color(0xFF6B6B6B),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: bg,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              status.label,
-                              style: TextStyle(
-                                fontFamily: 'Montserrat',
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: accent,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      // Expiry highlight row with a tinted icon badge.
-                      Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: bg,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              status == AmcStatus.expired
-                                  ? Icons.event_busy_outlined
-                                  : Icons.event_outlined,
-                              size: 18,
-                              color: accent,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              expiryText,
-                              style: TextStyle(
-                                fontFamily: 'Montserrat',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: accent,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      // Meta rows.
-                      _metaRow(
-                        Icons.calendar_today_outlined,
-                        'Ends ${_fmt(c.endDate)}',
-                      ),
-                      const SizedBox(height: 6),
-                      _metaRow(
-                        Icons.person_outline,
-                        'POC ${c.pocName.isEmpty ? '—' : c.pocName}',
-                      ),
-                      if (canRenew) ...[
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 46,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFF125420), Color(0xFF106220)],
-                                begin: Alignment.centerLeft,
-                                end: Alignment.centerRight,
-                              ),
-                              borderRadius: BorderRadius.circular(14),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: _green.withValues(alpha: 0.3),
-                                  blurRadius: 12,
-                                  offset: const Offset(0, 5),
-                                ),
-                              ],
-                            ),
-                            child: Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: () => _confirmRenew(c),
-                                child: const Center(
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.autorenew,
-                                        size: 18,
-                                        color: Colors.white,
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text(
-                                        'Renew',
-                                        style: TextStyle(
-                                          fontFamily: 'Montserrat',
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                    color: accent,
                   ),
                 ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+            decoration: BoxDecoration(
+              color: bg.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  status == AmcStatus.expired
+                      ? Icons.event_busy_outlined
+                      : Icons.event_outlined,
+                  size: 20,
+                  color: accent,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    expiryText,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _metaRow(
+            Icons.calendar_today_outlined,
+            'Ends ${_fmt(c.endDate)}',
+          ),
+          const SizedBox(height: 8),
+          _metaRow(
+            Icons.manage_accounts_outlined,
+            'Company Manager: $managerName',
+          ),
+          const SizedBox(height: 6),
+          _metaRow(Icons.phone_outlined, 'Mobile Number: $managerPhone'),
+          if (canRenew) ...[
+            if (stretchHeight) const Spacer(),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 42,
+              child: ElevatedButton.icon(
+                onPressed: () => _confirmRenew(c),
+                icon: const Icon(
+                  Icons.autorenew,
+                  size: 18,
+                  color: Colors.white,
+                ),
+                label: const Text(
+                  'Renew',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _green,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE2E8E3)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: stretchHeight
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [Expanded(child: inner)],
+            )
+          : inner,
+    );
+  }
+
+  Widget _buildHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: () => context.pop(),
+            child: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.arrow_back,
+                size: 20,
+                color: Color(0xFF1F1F1F),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Text(
+              'AMC Renewals',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1F1F1F),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

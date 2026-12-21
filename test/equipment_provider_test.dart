@@ -229,6 +229,26 @@ void main() {
       expect(mobileXml, contains('>image_url</t>'));
       expect(mobileXml, contains('>image</t>'));
       expect(mobileXml, contains('>https://cdn.example.com/cold-room.png</t>'));
+      expect(
+        mobileFile.contentType.toString(),
+        contains('spreadsheetml.sheet'),
+      );
+
+      // Android content-provider pick without .xlsx extension still sends .xlsx.
+      final noExtClient = _StubEquipmentApiClient();
+      final noExtApi = EquipmentApi(noExtClient);
+      await noExtApi.uploadEquipmentExcel(
+        filePath: tempFile.path,
+        fileBytes: null,
+        fileName: 'equipment_export',
+        companyId: 12,
+      );
+      final noExtFile = noExtClient.lastFormData!.files.single.value;
+      expect(noExtFile.filename, 'equipment_export.xlsx');
+      expect(
+        noExtFile.contentType.toString(),
+        contains('spreadsheetml.sheet'),
+      );
     });
   });
 }

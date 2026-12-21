@@ -1929,7 +1929,11 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     try {
       final url = await ref
           .read(evergreenRepositoryProvider)
-          .uploadFile(file, folderName: 'equipment_info');
+          .uploadFile(
+            file,
+            folderName: 'equipment_info',
+            fromBytes: !kIsWeb,
+          );
       if (mounted) setState(() => _imageUrl = url);
     } catch (e) {
       _snack('Image upload failed: $e', error: true);
