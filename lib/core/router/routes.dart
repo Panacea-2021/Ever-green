@@ -32,6 +32,7 @@ abstract class Routes {
   // Feature routes
   static const String notifications = '/notifications';
   static const String announcements = '/announcements';
+  static const String announcementDetails = '/announcements/:id';
   static const String messages = '/messages';
   static const String scanner = '/scanner';
   static const String assignTasks = '/assign-tasks';
