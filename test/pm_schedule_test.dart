@@ -6,17 +6,20 @@ void main() {
   test('frequencies map to the backend pm_frequency values', () {
     expect(PmFrequency.monthly.backendKey, 'monthly');
     expect(PmFrequency.quarterly.backendKey, 'quarterly');
-    expect(PmFrequency.halfYearly.backendKey, 'half_yearly');
+    expect(PmFrequency.semiAnnual.backendKey, 'semi_annual');
     expect(PmFrequency.yearly.backendKey, 'yearly');
-    expect(PmFrequencyX.fromKey('half_yearly'), PmFrequency.halfYearly);
-    expect(PmFrequencyX.fromKey('halfYearly'), PmFrequency.halfYearly);
+    expect(PmFrequencyX.fromKey('semi_annual'), PmFrequency.semiAnnual);
+    expect(PmFrequencyX.fromKey('semiAnnual'), PmFrequency.semiAnnual);
+    // Legacy keys still accepted.
+    expect(PmFrequencyX.fromKey('half_yearly'), PmFrequency.semiAnnual);
+    expect(PmFrequencyX.fromKey('halfYearly'), PmFrequency.semiAnnual);
   });
 
   test('schedule row from getPmSchedules', () {
     final s = PmSchedule.fromBackend({
       'id': 5,
       'equipment_link': 9,
-      'frequency': 'half_yearly',
+      'frequency': 'semi_annual',
       'next_due': '2026-11-01T00:00:00.000Z',
       'is_active': false,
       'equipment': {
@@ -29,7 +32,7 @@ void main() {
     expect(s.equipmentId, 9);
     expect(s.equipmentName, 'Chiller');
     expect(s.companyName, 'Croma - Madhapur');
-    expect(s.frequency, PmFrequency.halfYearly);
+    expect(s.frequency, PmFrequency.semiAnnual);
     expect(s.active, isFalse);
     expect(s.isDue(DateTime(2026, 12, 1)), isFalse);
   });

@@ -1,9 +1,11 @@
 import 'package:evergreen/core/data/evergreen_repository.dart' as repo;
 import 'package:evergreen/core/errors/failures.dart';
 import 'package:evergreen/core/models/backend_models.dart' as backend;
+import 'package:evergreen/core/router/routes.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
 import 'package:evergreen/features/users/data/user_provider.dart';
 import 'package:evergreen/features/users/data/users_repository.dart';
+import 'package:evergreen/features/users/presentation/screens/add_user_screen.dart';
 import 'package:evergreen/features/users/presentation/screens/users_list_screen.dart';
 import 'package:evergreen/features/users/presentation/widgets/edit_user_dialog.dart';
 import 'package:evergreen/l10n/app_localizations.dart';
@@ -12,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
+import 'package:go_router/go_router.dart';
 
 class _RecordingUsersRepository implements UsersRepository {
   int? updatedId;
@@ -31,6 +34,8 @@ class _RecordingUsersRepository implements UsersRepository {
     UserRole? role,
     List<int>? companyIds,
     String? location,
+    String? branchName,
+    String? address,
     String? bio,
     DateTime? dateOfBirth,
     String? avatarUrl,
@@ -96,6 +101,26 @@ void main() {
       addTearDown(tester.view.reset);
 
       final usersRepo = _RecordingUsersRepository();
+      final router = GoRouter(
+        initialLocation: Routes.usersList,
+        routes: [
+          GoRoute(
+            path: Routes.usersList,
+            builder: (_, __) => UsersListScreen(isWebOverride: isWeb),
+          ),
+          GoRoute(
+            path: Routes.editUserPath,
+            builder: (context, state) {
+              final extra = state.extra;
+              return AddUserScreen(
+                editingUserId: state.pathParameters['id'],
+                initialUser: extra is User ? extra : null,
+                isWebOverride: isWeb,
+              );
+            },
+          ),
+        ],
+      );
 
       await tester.pumpWidget(
         ProviderScope(
@@ -110,10 +135,10 @@ void main() {
             ),
             usersRepositoryProvider.overrideWithValue(usersRepo),
           ],
-          child: MaterialApp(
+          child: MaterialApp.router(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: UsersListScreen(isWebOverride: isWeb),
+            routerConfig: router,
           ),
         ),
       );
@@ -131,7 +156,11 @@ void main() {
       await tester.tap(find.text('Edit user'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Update Ramesh POC'), findsOneWidget);
+      expect(find.byType(EditUserDialog), findsNothing);
+      // On mobile the page header is in the page; on web the module frame
+      // renders the route title, matching Add User.
+      if (!isWeb) expect(find.text('Update User'), findsOneWidget);
+      expect(find.text('Update'), findsOneWidget);
       // Access type is an editable, typable field (not locked and not a dropdown)
       // for Company Manager.
       expect(find.byType(DropdownButtonFormField<UserRole>), findsNothing);

@@ -173,22 +173,27 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     final techCompanyBranches = [
       for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
     ];
+    // The Deleted list is visible to every role; each role only sees the
+    // deleted tasks its own data visibility allows.
     final deletedAsync = ref.watch(deletedTasksProvider);
     final deletedItems = (deletedAsync.valueOrNull ?? const <ServiceTask>[])
         .where((s) => s.deletedAt != null)
         .map(TaskItem.fromService)
-        .where(
-          (t) => role.isTechnicianLevel
-              ? t.visibleToTechnician(
-                  user?.backendId ?? 0,
-                  technicianBranch: user?.branchName,
-                  technicianLocation: user?.location,
-                  technicianCompanyBranches: techCompanyBranches,
-                  knownBranches: knownBranches,
-                )
-              : true,
-        )
         .toList();
+    final clientCompanies = role == UserRole.client &&
+            (user?.companies.isEmpty ?? true) &&
+            ref.exists(myCompaniesProvider)
+        ? (ref.watch(myCompaniesProvider).valueOrNull ?? const <Company>[])
+        : const <Company>[];
+    final scopedDeleted = scopeTasksForUserBoard(
+      deletedItems,
+      user: user,
+      role: role,
+      includeDeleted: true,
+      knownBranches: knownBranches,
+      clientCompanies: clientCompanies,
+    );
+    final deletedItemsScoped = scopedDeleted;
 
     // Set header action for Add button (appears in top bar next to title)
     if (Permissions.canRaiseTasks(role)) {
@@ -245,8 +250,9 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
         clientCompanies: clientCompanies,
       );
     }
-    List<TaskItem> visible = _filter == _BoardFilter.deleted
-        ? deletedItems
+    final showDeleted = _filter == _BoardFilter.deleted;
+    List<TaskItem> visible = showDeleted
+        ? deletedItemsScoped
         : _filterTasks(scopedList);
     final searchQuery = _searchQuery.trim().toLowerCase();
     if (searchQuery.isNotEmpty) {
@@ -285,7 +291,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     Widget body;
     final hasActiveListFilter =
         _searchQuery.trim().isNotEmpty || _dateRange != null;
-    if (_filter == _BoardFilter.deleted) {
+    if (showDeleted) {
       if (visible.isEmpty) {
         body = hasActiveListFilter ? _searchEmpty() : _empty();
       } else {
@@ -321,7 +327,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
         onRefresh: () async {
           ref.invalidate(tasksProvider);
           ref.invalidate(taskTimelineProvider);
-          await ref.read(tasksProvider.future);
+          ref.invalidate(deletedTasksProvider);
+          await Future.wait<void>([
+            ref.read(tasksProvider.future),
+            ref.read(deletedTasksProvider.future),
+          ]);
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -335,7 +345,7 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                   // Half-width search + date range, then status filter tiles.
                   _searchAndDateRow(),
                   const SizedBox(height: 22),
-                  _filters(scopedList, deletedItems.length),
+                  _filters(scopedList, deletedItemsScoped.length, true),
                   const SizedBox(height: 22),
                   body,
                 ],
@@ -572,9 +582,13 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     );
   }
 
-  Widget _filters(List<TaskItem> scoped, int deletedCount) {
+  Widget _filters(
+    List<TaskItem> scoped,
+    int deletedCount,
+    bool canSeeDeleted,
+  ) {
     // Filter chips with icons and colors
-    const chips = <(_BoardFilter, String, IconData, Color)>[
+    final chips = <(_BoardFilter, String, IconData, Color)>[
       (_BoardFilter.all, 'All', Icons.dashboard_outlined, Color(0xFF106220)),
       (
         _BoardFilter.open,
@@ -606,12 +620,13 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
         Icons.check_circle_outline,
         Color(0xFF106220)
       ),
-      (
-        _BoardFilter.deleted,
-        'Deleted',
-        Icons.delete_outline,
-        Color(0xFF106220)
-      ),
+      if (canSeeDeleted)
+        (
+          _BoardFilter.deleted,
+          'Deleted',
+          Icons.delete_outline,
+          Color(0xFF106220)
+        ),
     ];
     return WebFilterTiles(
       unselectedColor: const Color(0xFFE8F5E9),
@@ -806,7 +821,10 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
                       handler: _handler,
                       isCompletedTab: _filter == _BoardFilter.completed,
                       onAssign: () => _assign(t, reassign: t.hasAssignee),
-                      onDeleted: () => ref.invalidate(tasksProvider),
+                      onDeleted: () {
+                        ref.invalidate(tasksProvider);
+                        ref.invalidate(deletedTasksProvider);
+                      },
                     ),
                 ],
               ),

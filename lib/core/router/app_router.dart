@@ -99,6 +99,7 @@ const _gateVia = {
   Routes.equipmentQr: Routes.scanner,
   Routes.verifiedEquipments: Routes.scanner,
   Routes.editProfile: Routes.profile,
+  Routes.editUser: Routes.usersList,
   Routes.dashboard: Routes.home,
 };
 
@@ -442,6 +443,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'addUser',
         pageBuilder: (context, state) =>
             _routePage(state, const AddUserScreen()),
+      ),
+      GoRoute(
+        path: Routes.editUserPath,
+        name: 'editUser',
+        pageBuilder: (context, state) {
+          final extra = state.extra;
+          return _routePage(
+            state,
+            AddUserScreen(
+              editingUserId: state.pathParameters['id'],
+              initialUser: extra is User ? extra : null,
+            ),
+          );
+        },
       ),
       GoRoute(
         path: Routes.techniciansList,

@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
-
 import '../../features/auth/domain/models/user_model.dart';
 import '../router/routes.dart';
 
@@ -131,6 +129,18 @@ class Permissions {
 
   static bool canManageTasks(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
+
+  /// Deleted tickets appear in the Deleted Tasks list for every role;
+  /// each role only sees the deleted tasks its own data visibility allows.
+  static bool canViewDeletedTasks(UserRole role) => true;
+
+  /// Deleted Task Details are restricted to Super Admin, EG Manager and
+  /// (company-scoped) Company Manager. Technicians and POCs must not open
+  /// or view a deleted task's details.
+  static bool canViewDeletedTaskDetails(UserRole role) =>
+      role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin;
 
   /// Raising a ticket: admins, plus clients and Client Admins for their own
   /// company's equipment.

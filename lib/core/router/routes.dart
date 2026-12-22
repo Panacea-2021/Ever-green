@@ -50,6 +50,8 @@ abstract class Routes {
   // Users routes
   static const String usersList = '/users-list';
   static const String addUser = '/add-user';
+  static const String editUser = '/edit-user';
+  static const String editUserPath = '/edit-user/:id';
   static const String selectAmc = '/select-amc';
 
   // Technicians routes

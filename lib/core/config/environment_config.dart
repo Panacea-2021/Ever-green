@@ -31,13 +31,15 @@ class EnvironmentConfig {
 
   /// Backend API base URL for the active environment.
   static String get backendUrl {
+    // Explicit override always wins.
+    if (_apiBaseUrl.isNotEmpty) return _apiBaseUrl;
+
     if (_environment == Environment.staging) {
       if (_stagingApiBaseUrl.isNotEmpty) return _stagingApiBaseUrl;
-      if (_apiBaseUrl.isNotEmpty) return _apiBaseUrl;
       return 'https://staging-2i9i.onrender.com/';
     }
 
-    if (_apiBaseUrl.isNotEmpty) return _apiBaseUrl;
+    if (_stagingApiBaseUrl.isNotEmpty) return _stagingApiBaseUrl;
     return 'https://evergreen-backend-lgmy.onrender.com/';
   }
 

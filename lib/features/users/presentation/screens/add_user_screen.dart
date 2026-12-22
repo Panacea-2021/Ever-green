@@ -20,6 +20,7 @@ import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
+import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../branches/data/branch_provider.dart';
 import '../../../branches/domain/branch.dart';
@@ -29,9 +30,20 @@ import '../../data/users_repository.dart';
 class AddUserScreen extends ConsumerStatefulWidget {
   const AddUserScreen({
     super.key,
+    this.editingUserId,
+    this.initialUser,
     @visibleForTesting this.isWebOverride,
     @visibleForTesting this.imagePickerOverride,
   });
+
+  /// Backend user id when this screen edits an existing user. When null the
+  /// screen creates a new user (the original Add User flow).
+  final String? editingUserId;
+
+  /// Already-loaded user passed from the Users List so the form is populated
+  /// immediately. On a page refresh this is null and the user is loaded from
+  /// the users provider using [editingUserId].
+  final User? initialUser;
 
   /// Test-only override to exercise the Web layout and Web-only rules on VM.
   final bool? isWebOverride;
@@ -49,7 +61,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   final _nameController = TextEditingController();
   final _mobileController = TextEditingController();
   final _emailController = TextEditingController();
-  final _passwordController = TextEditingController(text: generatePassword());
+  final _passwordController = TextEditingController();
   final _companyController = TextEditingController();
   final _addressController = TextEditingController();
   final _locationController = TextEditingController();
@@ -65,6 +77,112 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   bool _uploadingAvatar = false;
   String? _avatarError;
 
+  /// Edit-mode state.
+  User? _editUser;
+  bool _loadingEditUser = false;
+  String? _editLoadError;
+  bool _prefilledEdit = false;
+  String? _existingAvatarUrl;
+  bool _clearAvatar = false;
+  String? _accessTypeError;
+
+  bool get _isEdit => widget.editingUserId != null;
+
+  User? get _editingUser => _editUser ?? widget.initialUser;
+
+  bool get _locksRoleSelection =>
+      _isEdit && _editingUser?.role == UserRole.superAdmin;
+
+  String? get _displayAvatarUrl {
+    if (_clearAvatar || _pickedAvatar != null) return null;
+    final resolved = repo.mediaUrl(_existingAvatarUrl);
+    return resolved.isEmpty ? null : resolved;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isEdit) {
+      final initial = widget.initialUser;
+      if (initial != null) {
+        _editUser = initial;
+        _prefillFromUser(initial);
+      } else {
+        _loadingEditUser = true;
+        _loadEditUser();
+      }
+    } else {
+      _passwordController.text = generatePassword();
+    }
+  }
+
+  Future<void> _loadEditUser() async {
+    final id = widget.editingUserId;
+    if (id == null) return;
+    try {
+      final users = await ref.read(usersListProvider.future);
+      if (!mounted) return;
+      User? found;
+      for (final u in users) {
+        if (u.id == id) {
+          found = u;
+          break;
+        }
+      }
+      if (found == null) {
+        setState(() {
+          _loadingEditUser = false;
+          _editLoadError = 'User could not be found.';
+        });
+        return;
+      }
+      setState(() {
+        _editUser = found;
+        _prefillFromUser(found!);
+        _loadingEditUser = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingEditUser = false;
+        _editLoadError = 'Could not load user: $e';
+      });
+    }
+  }
+
+  void _prefillFromUser(User user) {
+    if (_prefilledEdit) return;
+    _prefilledEdit = true;
+    _nameController.text = user.name;
+    _mobileController.text = user.phone;
+    _emailController.text = user.email;
+    // Stored passwords are hashes: blank keeps the current password.
+    _passwordController.text = '';
+    _selectedRole = user.role;
+    final designation = user.designation?.trim() ?? '';
+    _accessTypeController.text =
+        designation.isNotEmpty ? designation : user.role.label;
+    _addressController.text = user.address;
+    _locationController.text = user.location;
+    final branch = user.branchName.trim();
+    _selectedBranch = branch.isEmpty ? null : branch;
+    if (user.companies.isNotEmpty) {
+      final company = user.companies.first;
+      _selectedCompanyId = company.id;
+      _companyController.text = company.name.isEmpty
+          ? ''
+          : (company.branchName.isEmpty
+              ? company.name
+              : '${company.name} - ${company.branchName}');
+    } else {
+      _selectedCompanyId = null;
+      _companyController.clear();
+    }
+    _existingAvatarUrl = user.profilePictureUrl;
+    _clearAvatar = false;
+    _pickedAvatar = null;
+  }
+
   String? _duplicateMobileError(
     String phone, {
     List<User>? usersOverride,
@@ -77,6 +195,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       phone: phone,
       users: users,
       companies: companies,
+      excludeUserId: _isEdit ? _editingUser?.id : null,
+      excludePhone: _isEdit ? _editingUser?.phone : null,
     );
   }
 
@@ -161,16 +281,23 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   String _companyManagerConflictMessage(String managerName) =>
       'This company already has a Company Manager ($managerName). Only one Company Manager is allowed per company.';
 
-  String? _existingManagerForCompany(Company company) {
+  String? _existingManagerForCompany(
+    Company company, {
+    String? excludeUserId,
+  }) {
     final usersAsync = ref.read(usersListProvider);
     return existingCompanyManagerName(
       company: company,
       users: usersAsync.valueOrNull ?? const <User>[],
       usersLoaded: usersAsync.hasValue,
+      excludeUserId: excludeUserId,
     );
   }
 
-  String? _existingManagerForCompanyId(int companyId) {
+  String? _existingManagerForCompanyId(
+    int companyId, {
+    String? excludeUserId,
+  }) {
     final companies =
         ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
     Company? target;
@@ -182,6 +309,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     }
     return _existingManagerForCompany(
       target ?? Company(id: companyId, name: _companyController.text.trim()),
+      excludeUserId: excludeUserId,
     );
   }
 
@@ -307,9 +435,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       _companyController.text = company.displayName;
       _amcPickerOpen = false;
       _amcQuery = '';
-      if (_selectedRole == UserRole.client) {
+      if (!_isEdit && _selectedRole == UserRole.client) {
         _applyPocDefaultsForCompany(company.id);
-      } else if (_selectedRole == UserRole.clientAdmin) {
+      } else if (!_isEdit && _selectedRole == UserRole.clientAdmin) {
         final companyBranch = company.branchName.trim();
         if (companyBranch.isNotEmpty) {
           _selectedBranch =
@@ -347,6 +475,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     setState(() {
       _selectedRole = value;
       _accessTypeController.text = value.label;
+      _accessTypeError = null;
       _accessTypePickerOpen = false;
       _amcPickerOpen = false;
       _amcQuery = '';
@@ -354,11 +483,15 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       if (!value.isClientSide) {
         _selectedCompanyId = null;
         _companyController.clear();
-        _addressController.clear();
-        _locationController.clear();
-      } else if (value == UserRole.client && _selectedCompanyId != null) {
+        if (!_isEdit) {
+          _addressController.clear();
+          _locationController.clear();
+        }
+      } else if (!_isEdit &&
+          value == UserRole.client &&
+          _selectedCompanyId != null) {
         _applyPocDefaultsForCompany(_selectedCompanyId!);
-      } else if (value == UserRole.client) {
+      } else if (!_isEdit && value == UserRole.client) {
         _selectedBranch = null;
         _addressController.clear();
         _locationController.clear();
@@ -366,8 +499,29 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     });
   }
 
+  /// Roles the picker offers. In edit mode the existing role is always kept
+  /// as an option and the web Super Admin role rules match the old edit flow.
+  List<UserRole> _roleOptions(UserRole actor) {
+    if (!_isEdit) return _creatableRoles(actor);
+    final choices = creatableUserRolesFor(
+      actor,
+      allowSuperAdmin: _isWeb && actor == UserRole.superAdmin,
+    ).toList();
+    final current = _selectedRole;
+    if (current != null && !choices.contains(current)) choices.add(current);
+    return choices;
+  }
+
+  bool _usesTypableAccessType(UserRole actor) {
+    if (!_isEdit || _locksRoleSelection) return false;
+    final choices = _roleOptions(actor);
+    final current = _selectedRole;
+    return choices.length <= 1 &&
+        (choices.isEmpty || (current != null && choices.contains(current)));
+  }
+
   Widget _buildAccessTypeField(UserRole actorRole) {
-    final options = _creatableRoles(actorRole);
+    final options = _roleOptions(actorRole);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -479,6 +633,29 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   /// Only a super admin may create another super admin; EG Manager cannot
   /// create another EG Manager; client admins only manage their company's POCs.
   List<UserRole> _creatableRoles(UserRole actor) => creatableUserRolesFor(actor);
+
+  /// Edit-mode Access Type field for single-role client users: same visual
+  /// style as the Add User inputs, but the text is editable as a designation.
+  Widget _buildEditAccessTypeField({required bool isWeb}) {
+    return TextField(
+      key: const ValueKey('editable-access-type'),
+      controller: _accessTypeController,
+      onChanged: (value) {
+        if (_accessTypeError != null && value.trim().isNotEmpty) {
+          setState(() => _accessTypeError = null);
+        }
+      },
+      style: const TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        color: Colors.black87,
+      ),
+      decoration: _formInputDecoration('Access type', isWeb: isWeb).copyWith(
+        errorText: _accessTypeError,
+      ),
+    );
+  }
 
   /// Company Manager (client admin) may only create POCs for their own company.
   bool get _isClientAdminActor =>
@@ -688,8 +865,294 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   bool _isPocLocked(UserRole actorRole) =>
       actorRole == UserRole.clientAdmin || _selectedRole == UserRole.client;
 
+  void _showErrorSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.error,
+        ),
+      );
+  }
+
+  void _navigateBackAfterEdit(String message) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      if (router.canPop()) {
+        router.pop(message);
+      } else {
+        router.go(Routes.usersList);
+      }
+      return;
+    }
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop(message);
+      return;
+    }
+    if (!kIsWeb) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            backgroundColor: _green,
+          ),
+        );
+    }
+  }
+
+  Future<void> _handleEditSave() async {
+    if (_isSaving) return;
+    final user = _editingUser;
+    if (user == null) {
+      _showErrorSnack('User could not be loaded for editing.');
+      return;
+    }
+    final actor = ref.read(currentUserRoleProvider);
+    final role = _selectedRole ?? user.role;
+    final viewerIsSuperAdmin = actor == UserRole.superAdmin;
+    final typableAccess = _usesTypableAccessType(actor);
+    final typedAccess = _accessTypeController.text.trim();
+    final accessTypeError = typableAccess && typedAccess.isEmpty
+        ? 'Please enter access type'
+        : null;
+    setState(() => _accessTypeError = accessTypeError);
+    final formValid = _formKey.currentState?.validate() ?? false;
+    if (accessTypeError != null || !formValid) {
+      if (role == UserRole.clientAdmin &&
+          _isSingleManagerActor(actor) &&
+          _selectedCompanyId != null) {
+        final existingManager = _existingManagerForCompanyId(
+          _selectedCompanyId!,
+          excludeUserId: user.id,
+        );
+        if (existingManager != null) {
+          _showErrorSnack(_companyManagerConflictMessage(existingManager));
+        }
+      }
+      return;
+    }
+    if (role == UserRole.superAdmin && user.role != UserRole.superAdmin) {
+      _showErrorSnack('Super Admin cannot be assigned from this form.');
+      return;
+    }
+    if (role != user.role && !_roleOptions(actor).contains(role)) {
+      _showErrorSnack('You are not allowed to assign ${role.label} to this user.');
+      return;
+    }
+    if (_needsCompany &&
+        (_selectedCompanyId == null || _selectedCompanyId! <= 0)) {
+      _showErrorSnack('Please select a company.');
+      return;
+    }
+    if (role == UserRole.clientAdmin &&
+        _isSingleManagerActor(actor) &&
+        _selectedCompanyId != null) {
+      final usersAsync = ref.read(usersListProvider);
+      var users = usersAsync.valueOrNull ?? const <User>[];
+      var usersLoaded = usersAsync.hasValue;
+      if (!usersLoaded) {
+        try {
+          users = await ref.read(usersListProvider.future);
+          usersLoaded = true;
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      final companies =
+          ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+      Company? selectedCompany;
+      for (final c in companies) {
+        if (c.id == _selectedCompanyId) {
+          selectedCompany = c;
+          break;
+        }
+      }
+      final existingManager = existingCompanyManagerName(
+        company: selectedCompany ??
+            Company(
+              id: _selectedCompanyId!,
+              name: _companyController.text.trim(),
+            ),
+        users: users,
+        usersLoaded: usersLoaded,
+        excludeUserId: user.id,
+      );
+      if (existingManager != null) {
+        _formKey.currentState?.validate();
+        _showErrorSnack(_companyManagerConflictMessage(existingManager));
+        return;
+      }
+    }
+    final usersAsync = ref.read(usersListProvider);
+    var cachedUsers = usersAsync.valueOrNull;
+    if (cachedUsers == null) {
+      try {
+        cachedUsers = await ref.read(usersListProvider.future);
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    final duplicateMobile = duplicateMobileConflictMessage(
+      phone: _mobileController.text.trim(),
+      users: cachedUsers ?? const <User>[],
+      companies: ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[],
+      excludeUserId: user.id,
+      excludePhone: user.phone,
+    );
+    if (duplicateMobile != null) {
+      setState(() => _mobileDuplicateError = duplicateMobile);
+      _formKey.currentState?.validate();
+      _showErrorSnack(duplicateMobile);
+      return;
+    }
+
+    final password = viewerIsSuperAdmin ? _passwordController.text.trim() : '';
+    setState(() => _isSaving = true);
+    String? avatarUrl;
+    try {
+      if (_pickedAvatar != null) {
+        avatarUrl = await ref.read(repo.evergreenRepositoryProvider).uploadFile(
+              _pickedAvatar!,
+              folderName: 'avatar',
+              fromBytes: !kIsWeb,
+            );
+      } else if (_clearAvatar) {
+        avatarUrl = '';
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      _showErrorSnack('Photo upload failed: $e');
+      return;
+    }
+    if (!mounted) return;
+
+    final showBranch = _showBranchField(actor);
+    final showAddressLocation = _showAddressLocationFields(actor);
+    final newBranch = (_selectedBranch ?? '').trim();
+    final newAddress = _addressController.text.trim();
+    final newLocation = _locationController.text.trim();
+    final branchChanged = showBranch && newBranch != user.branchName.trim();
+    final addressChanged =
+        showAddressLocation && newAddress != user.address.trim();
+    final locationChanged =
+        showAddressLocation && newLocation != user.location.trim();
+
+    final initialCompanyIds = [for (final c in user.companies) c.id];
+    final initialPrimaryId =
+        user.companies.isEmpty ? null : user.companies.first.id;
+    List<int> companyIds;
+    if (!role.isClientSide && user.role.isClientSide) {
+      companyIds = const <int>[];
+    } else if (!role.isClientSide) {
+      companyIds = initialCompanyIds;
+    } else if (initialPrimaryId != null &&
+        _selectedCompanyId == initialPrimaryId) {
+      companyIds = initialCompanyIds;
+    } else if (_selectedCompanyId != null) {
+      companyIds = [_selectedCompanyId!];
+    } else {
+      companyIds = const <int>[];
+    }
+
+    final designation = typableAccess ? typedAccess : null;
+    final name = _nameController.text.trim();
+    final phone = _mobileController.text.trim();
+    final email = _emailController.text.trim();
+
+    try {
+      final result = await ref.read(usersRepositoryProvider).updateUser(
+            user.backendId,
+            name: name,
+            phone: phone,
+            email: email,
+            role: role,
+            companyIds: companyIds,
+            designation: designation,
+            password: password.isEmpty ? null : password,
+            avatarUrl: avatarUrl,
+            branchName: branchChanged ? newBranch : null,
+            address: addressChanged ? newAddress : null,
+            location: locationChanged ? newLocation : null,
+          );
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      await result.fold(
+        (failure) async {
+          final lowerMsg = failure.displayMessage.toLowerCase();
+          final isPhoneConflict = (lowerMsg.contains('mobile') ||
+                  lowerMsg.contains('phone')) &&
+              (lowerMsg.contains('already') ||
+                  lowerMsg.contains('exists') ||
+                  lowerMsg.contains('duplicate') ||
+                  lowerMsg.contains('registered'));
+          if (isPhoneConflict) {
+            setState(() => _mobileDuplicateError = failure.displayMessage);
+          }
+          _showErrorSnack(failure.displayMessage);
+        },
+        (message) async {
+          final successMessage =
+              message.isNotEmpty ? message : 'User updated successfully!';
+          if (kIsWeb) {
+            showWebSuccessToast(context, successMessage);
+          }
+          final signedIn = ref.read(currentUserProvider);
+          if (signedIn?.id == user.id) {
+            final companies =
+                ref.read(repo.companiesProvider).valueOrNull ?? const <Company>[];
+            ref.read(authStateProvider.notifier).updateUser(
+                  signedIn!.copyWith(
+                    name: name,
+                    phone: phone,
+                    email: email,
+                    role: role,
+                    designation: designation ?? role.designation,
+                    profilePictureUrl:
+                        avatarUrl ?? signedIn.profilePictureUrl,
+                    companies: [
+                      for (final company in companies)
+                        if (companyIds.contains(company.id))
+                          UserCompany(
+                            id: company.id,
+                            name: company.name,
+                            branchName: company.branchName,
+                          ),
+                    ],
+                  ),
+                );
+            if (signedIn.phone != phone) {
+              _showErrorSnack(
+                'Mobile number updated. Sign in again with the new number.',
+              );
+              await ref.read(authRepositoryProvider).logout();
+              ref.read(authStateProvider.notifier).logout();
+              if (mounted) context.go(Routes.login);
+              return;
+            }
+          }
+          ref.invalidate(usersListProvider);
+          ref.invalidate(repo.techniciansProvider);
+          ref.invalidate(repo.companiesProvider);
+          if (!mounted) return;
+          _navigateBackAfterEdit(successMessage);
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      _showErrorSnack('$e');
+    }
+  }
+
   Future<void> _handleSave() async {
     if (_isSaving) return;
+    if (_isEdit) {
+      await _handleEditSave();
+      return;
+    }
     final actor = ref.read(currentUserRoleProvider);
     final role = _selectedRole ?? UserRole.client;
     if (!(_formKey.currentState?.validate() ?? false)) {
@@ -956,9 +1419,58 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (_isEdit && _editUser == null) {
+      if (_isWeb) setHeaderActions(const []);
+      final Widget body;
+      if (_loadingEditUser) {
+        body = const Center(
+          child: CircularProgressIndicator(color: _green),
+        );
+      } else {
+        body = Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _editLoadError ?? 'User could not be found.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 14,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () {
+                    final router = GoRouter.maybeOf(context);
+                    if (router != null && router.canPop()) {
+                      router.pop();
+                    } else if (router != null) {
+                      router.go(Routes.usersList);
+                    } else if (Navigator.of(context).canPop()) {
+                      Navigator.of(context).pop();
+                    }
+                  },
+                  child: const Text('Back to Users'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      return Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(child: body),
+      );
+    }
     ref.listen<AsyncValue<List<User>>>(usersListProvider, (_, next) {
       if (!mounted || next.valueOrNull == null) return;
-      if (_selectedRole == UserRole.client && _selectedCompanyId != null) {
+      if (!_isEdit &&
+          _selectedRole == UserRole.client &&
+          _selectedCompanyId != null) {
         setState(() {
           _applyPocDefaultsForCompany(
             _selectedCompanyId!,
@@ -1025,11 +1537,20 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         children: [
           IconButton(
             icon: const Icon(Icons.arrow_back, color: Colors.black87),
-            onPressed: () => context.pop(),
+            onPressed: () {
+              final router = GoRouter.maybeOf(context);
+              if (router != null && router.canPop()) {
+                router.pop();
+              } else if (router != null) {
+                router.go(Routes.usersList);
+              } else if (Navigator.of(context).canPop()) {
+                Navigator.of(context).pop();
+              }
+            },
           ),
-          const Text(
-            'Add User',
-            style: TextStyle(
+          Text(
+            _isEdit ? 'Update User' : 'Add User',
+            style: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 18,
               fontWeight: FontWeight.w600,
@@ -1050,7 +1571,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         actorRole == UserRole.clientAdmin) {
       ref.watch(usersListProvider);
     }
-    if (actorRole == UserRole.clientAdmin) {
+    if (actorRole == UserRole.clientAdmin && !_isEdit) {
       _applyClientAdminDefaults(user: user, companies: companies);
     }
     final pocLocked = _isPocLocked(actorRole);
@@ -1058,6 +1579,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     if (_showBranchField(actorRole)) {
       ref.watch(branchesProvider);
     }
+    final canEditPassword = !_isEdit || actorRole == UserRole.superAdmin;
 
     Widget nameField() => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1065,6 +1587,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
             _buildMobileFieldLabel('Name'),
             const SizedBox(height: 6),
             _buildMobileTextField(
+              fieldKey: _isEdit
+                  ? const ValueKey('edit-user-name-field')
+                  : null,
               controller: _nameController,
               hintText: 'Full name',
               inputFormatters: [
@@ -1201,79 +1726,102 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     children: [
                       _buildMobileFieldLabel('Password'),
                       const Spacer(),
-                      TextButton.icon(
-                        key: const Key('regeneratePassword'),
-                        onPressed: () => setState(
-                          () => _passwordController.text = generatePassword(),
-                        ),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
+                      if (canEditPassword)
+                        TextButton.icon(
+                          key: const Key('regeneratePassword'),
+                          onPressed: () => setState(
+                            () => _passwordController.text = generatePassword(),
                           ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        icon: const Icon(
-                          Icons.autorenew,
-                          size: 15,
-                          color: _green,
-                        ),
-                        label: const Text(
-                          'Generate new',
-                          style: TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(
+                            Icons.autorenew,
+                            size: 15,
                             color: _green,
                           ),
+                          label: const Text(
+                            'Generate new',
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _green,
+                            ),
+                          ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  _buildMobileTextField(
-                    controller: _passwordController,
-                    hintText: 'Enter password (6–20 chars)',
-                    isPassword: true,
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Please enter password';
-                      }
-                      if (value.length < 6 || value.length > 20) {
-                        return 'Password must be 6 to 20 characters';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  Material(
-                    type: MaterialType.transparency,
-                    child: CheckboxListTile(
-                      key: const Key('sendCredentialsCheckbox'),
-                      value: _sendCredentials,
-                      onChanged: (v) =>
-                          setState(() => _sendCredentials = v ?? false),
-                      activeColor: _green,
-                      dense: true,
-                      visualDensity: VisualDensity.compact,
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text(
-                        'Send the user these login details by email',
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.black87,
+                  if (!canEditPassword)
+                    _buildLockedValueField('••••••••')
+                  else
+                    _buildMobileTextField(
+                      controller: _passwordController,
+                      hintText: _isEdit
+                          ? 'Leave blank to keep the current password'
+                          : 'Enter password (6–20 chars)',
+                      isPassword: true,
+                      validator: (value) {
+                        final v = value ?? '';
+                        if (_isEdit) {
+                          if (v.isEmpty) return null;
+                          if (v.length < 6 || v.length > 20) {
+                            return 'Password must be 6 to 20 characters';
+                          }
+                          return null;
+                        }
+                        if (v.isEmpty) {
+                          return 'Please enter password';
+                        }
+                        if (v.length < 6 || v.length > 20) {
+                          return 'Password must be 6 to 20 characters';
+                        }
+                        return null;
+                      },
+                    ),
+                  if (!_isEdit) ...[
+                    const SizedBox(height: 10),
+                    Material(
+                      type: MaterialType.transparency,
+                      child: CheckboxListTile(
+                        key: const Key('sendCredentialsCheckbox'),
+                        value: _sendCredentials,
+                        onChanged: (v) =>
+                            setState(() => _sendCredentials = v ?? false),
+                        activeColor: _green,
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const Text(
+                          'Send the user these login details by email',
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.black87,
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                   const SizedBox(height: 12),
                   _buildMobileFieldLabel('Access Type'),
                   const SizedBox(height: 6),
-                  if (actorRole == UserRole.clientAdmin)
+                  if (_locksRoleSelection)
+                    _buildLockedValueField(
+                      _selectedRole?.label ?? '',
+                      fieldKey: const ValueKey('locked-access-type'),
+                    )
+                  else if (_usesTypableAccessType(actorRole))
+                    _buildEditAccessTypeField(isWeb: false)
+                  else if (actorRole == UserRole.clientAdmin)
                     _buildLockedValueField(UserRole.client.label)
                   else
                     _buildMobileAccessTypeField(actorRole),
@@ -1449,7 +1997,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
 
   Future<void> _openMobileAccessTypeSheet(UserRole actorRole) async {
     FocusScope.of(context).unfocus();
-    final options = _creatableRoles(actorRole);
+    final options = _roleOptions(actorRole);
     final picked = await showModalBottomSheet<UserRole>(
       context: context,
       backgroundColor: Colors.white,
@@ -1916,7 +2464,10 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
               ),
               onTap: () => Navigator.pop(ctx, 'gallery'),
             ),
-            if (_pickedAvatar != null)
+            if (_pickedAvatar != null ||
+                (_existingAvatarUrl != null &&
+                    _existingAvatarUrl!.trim().isNotEmpty &&
+                    !_clearAvatar))
               ListTile(
                 leading: const Icon(Icons.delete_outline, color: Colors.red),
                 title: const Text(
@@ -1933,6 +2484,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     if (choice == 'remove') {
       setState(() {
         _pickedAvatar = null;
+        _clearAvatar = true;
         _avatarError = null;
       });
       return;
@@ -1953,6 +2505,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
       if (file != null) {
         setState(() {
           _pickedAvatar = file;
+          _clearAvatar = false;
           _avatarError = null;
         });
       }
@@ -1985,9 +2538,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   }
 
   Widget _buildAvatarPicker({double size = 88}) {
-    final preview = _pickedAvatar == null
-        ? null
-        : kIsWeb
+    final existingUrl = _displayAvatarUrl;
+    final Widget? preview = _pickedAvatar != null
+        ? (kIsWeb
             ? Image.network(
                 _pickedAvatar!.path,
                 width: size,
@@ -1999,7 +2552,20 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                 width: size,
                 height: size,
                 fit: BoxFit.cover,
-              );
+              ))
+        : existingUrl != null
+            ? Image.network(
+                existingUrl,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Icon(
+                  Icons.person_outline,
+                  size: size * 0.45,
+                  color: _green,
+                ),
+              )
+            : null;
     return Column(
       children: [
         Stack(
@@ -2065,7 +2631,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         ),
         const SizedBox(height: 8),
         Text(
-          _pickedAvatar == null ? 'Add profile picture' : 'Change photo',
+          _pickedAvatar != null || existingUrl != null
+              ? 'Change photo'
+              : 'Add profile picture',
           style: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 12.5,
@@ -2099,7 +2667,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         actorRole == UserRole.clientAdmin) {
       ref.watch(usersListProvider);
     }
-    if (actorRole == UserRole.clientAdmin) {
+    if (actorRole == UserRole.clientAdmin && !_isEdit) {
       _applyClientAdminDefaults(user: user, companies: companies);
     }
     final pocLocked = _isPocLocked(actorRole);
@@ -2107,6 +2675,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     if (_showBranchField(actorRole)) {
       ref.watch(branchesProvider);
     }
+    final canEditPassword = !_isEdit || actorRole == UserRole.superAdmin;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -2190,6 +2759,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                         ),
                         const SizedBox(height: 6),
                         _buildTextField(
+                          fieldKey: _isEdit
+                              ? const ValueKey('edit-user-name-field')
+                              : null,
                           controller: _nameController,
                           hintText: 'Name',
                           inputFormatters: [
@@ -2285,38 +2857,52 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                                 color: Colors.black87,
                               ),
                             ),
-                            TextButton.icon(
-                              key: const Key('regeneratePassword'),
-                              onPressed: () => setState(
-                                () => _passwordController.text = generatePassword(),
-                              ),
-                              icon: const Icon(
-                                Icons.autorenew,
-                                size: 16,
-                                color: _green,
-                              ),
-                              label: const Text(
-                                'Generate new password',
-                                style: TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 12,
+                            if (canEditPassword)
+                              TextButton.icon(
+                                key: const Key('regeneratePassword'),
+                                onPressed: () => setState(
+                                  () => _passwordController.text =
+                                      generatePassword(),
+                                ),
+                                icon: const Icon(
+                                  Icons.autorenew,
+                                  size: 16,
                                   color: _green,
                                 ),
+                                label: const Text(
+                                  'Generate new password',
+                                  style: TextStyle(
+                                    fontFamily: 'Montserrat',
+                                    fontSize: 12,
+                                    color: _green,
+                                  ),
+                                ),
                               ),
-                            ),
                           ],
                         ),
                         const SizedBox(height: 6),
-                        if (_isWeb)
+                        if (!canEditPassword)
+                          _buildLockedValueField('••••••••')
+                        else if (_isWeb)
                           _buildTextField(
                             controller: _passwordController,
-                            hintText: 'Password',
+                            hintText: _isEdit
+                                ? 'Leave blank to keep the current password'
+                                : 'Password',
                             isPassword: true,
                             validator: (value) {
-                              if (value == null || value.isEmpty) {
+                              final v = value ?? '';
+                              if (_isEdit) {
+                                if (v.isEmpty) return null;
+                                if (v.length < 6 || v.length > 20) {
+                                  return 'Password must be 6 to 20 characters';
+                                }
+                                return null;
+                              }
+                              if (v.isEmpty) {
                                 return 'Please enter password';
                               }
-                              if (value.length < 6 || value.length > 20) {
+                              if (v.length < 6 || v.length > 20) {
                                 return 'Password must be 6 to 20 characters';
                               }
                               return null;
@@ -2327,22 +2913,25 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Material(
-                type: MaterialType.transparency,
-                child: CheckboxListTile(
-                  key: const Key('sendCredentialsCheckbox'),
-                  value: _sendCredentials,
-                  onChanged: (v) => setState(() => _sendCredentials = v ?? false),
-                  activeColor: _green,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text(
-                    'Send the user these login details by email',
-                    style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+              if (!_isEdit) ...[
+                const SizedBox(height: 8),
+                Material(
+                  type: MaterialType.transparency,
+                  child: CheckboxListTile(
+                    key: const Key('sendCredentialsCheckbox'),
+                    value: _sendCredentials,
+                    onChanged: (v) =>
+                        setState(() => _sendCredentials = v ?? false),
+                    activeColor: _green,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text(
+                      'Send the user these login details by email',
+                      style: TextStyle(fontFamily: 'Montserrat', fontSize: 14),
+                    ),
                   ),
                 ),
-              ),
+              ],
               const SizedBox(height: 8),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2361,7 +2950,14 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                           ),
                         ),
                         const SizedBox(height: 6),
-                        if (actorRole == UserRole.clientAdmin)
+                        if (_locksRoleSelection)
+                          _buildLockedValueField(
+                            _selectedRole?.label ?? '',
+                            fieldKey: const ValueKey('locked-access-type'),
+                          )
+                        else if (_usesTypableAccessType(actorRole))
+                          _buildEditAccessTypeField(isWeb: true)
+                        else if (actorRole == UserRole.clientAdmin)
                           _buildLockedValueField(UserRole.client.label)
                         else
                           _buildAccessTypeField(actorRole),
@@ -2561,6 +3157,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                       if (enforceSingleManager && _selectedCompanyId != null) {
                         final existingManager = _existingManagerForCompanyId(
                           _selectedCompanyId!,
+                          excludeUserId: _isEdit ? _editingUser?.id : null,
                         );
                         if (existingManager != null) {
                           return _companyManagerConflictMessage(
@@ -2844,13 +3441,19 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                         size: 18,
                       ),
                       SizedBox(width: 8),
-                      Text(
-                        'Bulk Upload',
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: _green,
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Bulk Upload',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: _green,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -2879,9 +3482,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                             color: Colors.white,
                           ),
                         )
-                      : const Text(
-                          'Create',
-                          style: TextStyle(
+                      : Text(
+                          _isEdit ? 'Update' : 'Create',
+                          style: const TextStyle(
                             fontFamily: 'Montserrat',
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
@@ -2953,7 +3556,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
                     color: Colors.white,
                   ),
                 )
-              : const Text('Create'),
+              : Text(_isEdit ? 'Update' : 'Create'),
         );
 
         return Container(
