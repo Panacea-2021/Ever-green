@@ -626,7 +626,7 @@ class _WebRestoringSession extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: Image.asset(
-                  'assets/images/logo.png',
+                  'assets/images/logo.webp',
                   width: 60,
                   height: 60,
                   errorBuilder: (_, __, ___) => const Icon(

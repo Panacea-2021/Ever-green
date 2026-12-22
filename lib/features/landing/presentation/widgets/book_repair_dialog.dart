@@ -62,8 +62,8 @@ abstract class _Styles {
   static const fieldRadius = 14.0;
   static const buttonHeight = 52.0;
 
-  static const brandImage = 'assets/images/login_bg.png';
-  static const logoImage = 'assets/images/logo.png';
+  static const brandImage = 'assets/images/login_bg.webp';
+  static const logoImage = 'assets/images/logo.webp';
 
   static List<BoxShadow> get cardShadow => [
         BoxShadow(

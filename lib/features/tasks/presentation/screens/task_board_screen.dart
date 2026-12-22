@@ -350,7 +350,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         children: [
           Positioned.fill(
             child: Image.asset(
-              'assets/images/home_bg.png',
+              'assets/images/home_bg.webp',
               fit: BoxFit.cover,
               color: Colors.white.withValues(alpha: 0.7),
               colorBlendMode: BlendMode.srcOver,
@@ -1589,7 +1589,7 @@ class _WebTaskCard extends StatefulWidget {
 class _WebTaskCardState extends State<_WebTaskCard> {
   static const Color _green = Color(0xFF106220);
   static const Color _red = Color(0xFFD32F2F);
-  static const String _fallbackImage = 'assets/images/task_img_1.png';
+  static const String _fallbackImage = 'assets/images/task_img_1.webp';
 
   bool _hover = false;
 

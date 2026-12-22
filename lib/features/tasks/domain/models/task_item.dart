@@ -272,7 +272,7 @@ class TaskItem {
     this.feedback,
     this.attachments = const [],
     this.screenshotUrls = const [],
-    this.imageUrl = 'assets/images/login_bg.png',
+    this.imageUrl = 'assets/images/login_bg.webp',
     this.resolutionNotes,
     this.startedAt,
     this.resolvedAt,
@@ -342,7 +342,7 @@ class TaskItem {
           ? images.first
           : equipmentImage.isNotEmpty
               ? equipmentImage
-              : 'assets/images/login_bg.png',
+              : 'assets/images/login_bg.webp',
       resolutionNotes: t.resolutionNotes ?? t.actionTaken,
       startedAt: t.startedAt,
       resolvedAt: t.resolvedAt,
@@ -947,7 +947,7 @@ class TaskItem {
           (json['attachments'] as List<dynamic>?)?.cast<String>() ?? const [],
       screenshotUrls:
           (json['screenshotUrls'] as List<dynamic>?)?.cast<String>() ?? const [],
-      imageUrl: json['imageUrl'] as String? ?? 'assets/images/login_bg.png',
+      imageUrl: json['imageUrl'] as String? ?? 'assets/images/login_bg.webp',
       resolutionNotes: json['resolutionNotes'] as String?,
       startedAt: date('startedAt'),
       resolvedAt: date('resolvedAt'),

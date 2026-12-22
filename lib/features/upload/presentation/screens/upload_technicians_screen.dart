@@ -49,7 +49,7 @@ class _UploadTechniciansScreenState
             if (!kIsWeb)
               Positioned.fill(
                 child: Image.asset(
-                  'assets/images/home_bg.png',
+                  'assets/images/home_bg.webp',
                   fit: BoxFit.cover,
                   color: Colors.white.withValues(alpha: 0.78),
                   colorBlendMode: BlendMode.srcOver,
@@ -131,7 +131,7 @@ class _UploadTechniciansScreenState
         mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Image.asset(
-            'assets/images/upload_illustration.png',
+            'assets/images/upload_illustration.webp',
             width: compact ? 76 : 180,
             height: compact ? 76 : 180,
             fit: BoxFit.contain,

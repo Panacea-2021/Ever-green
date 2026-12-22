@@ -988,7 +988,7 @@ class _TaskCell extends StatelessWidget {
   const _TaskCell({required this.task});
   final TaskItem task;
 
-  static const String _fallbackImage = 'assets/images/task_img_1.png';
+  static const String _fallbackImage = 'assets/images/task_img_1.webp';
 
   @override
   Widget build(BuildContext context) {
@@ -1524,7 +1524,7 @@ class _WebTaskCardState extends State<_WebTaskCard> {
   static const Color _green = Color(0xFF106220);
   static const Color _darkGreen = Color(0xFF125420);
   static const Color _red = Color(0xFFD32F2F);
-  static const String _fallbackImage = 'assets/images/task_img_1.png';
+  static const String _fallbackImage = 'assets/images/task_img_1.webp';
 
   bool _hover = false;
 
