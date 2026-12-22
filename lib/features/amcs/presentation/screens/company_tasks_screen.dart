@@ -120,7 +120,7 @@ class _CompanyTasksScreenState extends ConsumerState<CompanyTasksScreen> {
         children: [
           Positioned.fill(
             child: Image.asset(
-              'assets/images/home_bg.png',
+              'assets/images/home_bg.webp',
               fit: BoxFit.cover,
               color: Colors.white.withValues(alpha: 0.7),
               colorBlendMode: BlendMode.srcOver,

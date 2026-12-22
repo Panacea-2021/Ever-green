@@ -964,7 +964,7 @@ class _CreateIndividualTaskScreenState
             child: Opacity(
               opacity: 0.25,
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),

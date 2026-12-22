@@ -97,7 +97,7 @@ class TaskStepsSection extends StatelessWidget {
                   width: 1944,
                   height: 691.3,
                   child: Image.asset(
-                    '$_assets/hiw_photo.png',
+                    '$_assets/hiw_photo.webp',
                     fit: BoxFit.cover,
                     filterQuality: FilterQuality.high,
                   ),
@@ -442,7 +442,7 @@ class _StepConnection extends StatelessWidget {
             width: 88,
             height: 1,
             child: Image.asset(
-              '${TaskStepsSection._assets}/hiw_dotted_connection.png',
+              '${TaskStepsSection._assets}/hiw_dotted_connection.webp',
               fit: BoxFit.fill,
               filterQuality: FilterQuality.high,
             ),

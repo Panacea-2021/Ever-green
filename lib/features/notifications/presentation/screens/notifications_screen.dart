@@ -2024,7 +2024,7 @@ class NotificationDetailScreen extends StatelessWidget {
             child: Opacity(
               opacity: 0.3,
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
                   return Container(color: Colors.white);

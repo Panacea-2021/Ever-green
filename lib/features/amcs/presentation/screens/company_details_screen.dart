@@ -83,7 +83,7 @@ class CompanyDetailsScreen extends ConsumerWidget {
 
   /// Stock header used when the company has no image or it fails to load.
   static Widget _defaultHeader() => Image.asset(
-        'assets/images/company_header_bg.png',
+        'assets/images/company_header_bg.webp',
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) => Container(
           decoration: BoxDecoration(
@@ -393,7 +393,7 @@ class CompanyDetailsScreen extends ConsumerWidget {
                 child: Transform.rotate(
                   angle: 3.14159, // 180 degrees
                   child: Image.asset(
-                    'assets/images/bar_chart.png',
+                    'assets/images/bar_chart.webp',
                     width: 61,
                     height: 41,
                     fit: BoxFit.cover,

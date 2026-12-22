@@ -1446,7 +1446,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             // Faint background
             Positioned.fill(
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 color: Colors.white.withValues(alpha: 0.78),
                 colorBlendMode: BlendMode.srcOver,
@@ -1511,7 +1511,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           children: [
             Positioned.fill(
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 color: const Color(0xFFF5F8F4).withValues(alpha: 0.9),
                 colorBlendMode: BlendMode.srcOver,

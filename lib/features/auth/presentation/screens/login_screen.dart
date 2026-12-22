@@ -149,7 +149,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: Container(
                 decoration: const BoxDecoration(
                   image: DecorationImage(
-                    image: AssetImage('assets/images/login_bg.png'),
+                    image: AssetImage('assets/images/login_bg.webp'),
                     fit: BoxFit.cover,
                   ),
                 ),

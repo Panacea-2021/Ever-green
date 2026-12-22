@@ -21,7 +21,7 @@ class _TechniciansSectionState extends State<TechniciansSection> {
     (
       name: 'Meera Iyer',
       specialty: 'Kitchen Appliance Specialist',
-      image: 'assets/images/landing/featured_tech_meera.png',
+      image: 'assets/images/landing/featured_tech_meera.webp',
       rating: '4.9',
       reviews: '320+',
       tags: ['Ovens', 'Hobs', 'Cookers'],
@@ -30,7 +30,7 @@ class _TechniciansSectionState extends State<TechniciansSection> {
     (
       name: 'Arjun Patel',
       specialty: 'Refrigeration & Cooling Expert',
-      image: 'assets/images/landing/featured_tech_arjun.png',
+      image: 'assets/images/landing/featured_tech_arjun.webp',
       rating: '4.8',
       reviews: '280+',
       tags: ['Fridges', 'Freezers', 'Cold Rooms'],
@@ -39,7 +39,7 @@ class _TechniciansSectionState extends State<TechniciansSection> {
     (
       name: 'Sara Qureshi',
       specialty: 'Ventilation & Hood Specialist',
-      image: 'assets/images/landing/featured_tech_sara.png',
+      image: 'assets/images/landing/featured_tech_sara.webp',
       rating: '4.9',
       reviews: '310+',
       tags: ['Hoods', 'Ventilation', 'Filters'],
@@ -48,7 +48,7 @@ class _TechniciansSectionState extends State<TechniciansSection> {
     (
       name: 'Nikhil Rao',
       specialty: 'Microwave & Small Appliance Expert',
-      image: 'assets/images/landing/featured_tech_nikhil.png',
+      image: 'assets/images/landing/featured_tech_nikhil.webp',
       rating: '4.7',
       reviews: '260+',
       tags: ['Microwaves', 'Dishwashers', 'Appliances'],
@@ -58,7 +58,7 @@ class _TechniciansSectionState extends State<TechniciansSection> {
     (
       name: 'Leela Nair',
       specialty: 'Laundry Appliance Specialist',
-      image: 'assets/images/landing/featured_tech_leela.png',
+      image: 'assets/images/landing/featured_tech_leela.webp',
       rating: '4.6',
       reviews: '190+',
       tags: ['Washers', 'Dryers', 'Ice Machines'],
@@ -67,7 +67,7 @@ class _TechniciansSectionState extends State<TechniciansSection> {
     (
       name: 'Vikram Shah',
       specialty: 'Commercial Kitchen Repair Specialist',
-      image: 'assets/images/landing/tech_nikhil.png',
+      image: 'assets/images/landing/tech_nikhil.webp',
       rating: '4.8',
       reviews: '240+',
       tags: ['Kitchen Equipment', 'Repairs', 'Maintenance'],

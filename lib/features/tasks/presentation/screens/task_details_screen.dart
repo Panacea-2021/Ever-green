@@ -79,7 +79,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
   static const Color _greenTitle = Color(0xFF11682E);
   static const Color _blueTitle = Color(0xFF5B899E);
   static const Color _lightGreenBg = Color(0xFFEBF0EA);
-  static const String _defaultImage = 'assets/images/task_img_1.png';
+  static const String _defaultImage = 'assets/images/task_img_1.webp';
   bool _refreshedMissingIssueType = false;
 
   @override
