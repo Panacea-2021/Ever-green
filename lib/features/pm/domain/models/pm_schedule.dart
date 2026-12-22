@@ -74,9 +74,15 @@ extension PmFrequencyX on PmFrequency {
     }
   }
 
-  /// Accepts both the app key (`halfYearly`) and the backend key
-  /// (`half_yearly`).
+  /// Accepts app/backend keys, including legacy half-yearly names.
   static PmFrequency fromKey(String? key) {
+    switch (key) {
+      case 'halfYearly':
+      case 'half_yearly':
+      case 'sixMonths':
+      case 'six_months':
+        return PmFrequency.semiAnnual;
+    }
     return PmFrequency.values.firstWhere(
       (f) => f.name == key || f.backendKey == key,
       orElse: () => PmFrequency.monthly,
