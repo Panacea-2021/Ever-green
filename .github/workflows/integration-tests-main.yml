@@ -60,21 +60,22 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: Run integration tests on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
+      - name: Set API URL
         env:
           REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_NAME" = "main" ]; then
+            echo "API_URL=https://evergreen-backend-lgmy.onrender.com/" >> "$GITHUB_ENV"
+          else
+            echo "API_URL=https://staging-2i9i.onrender.com/" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run integration tests on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
           arch: x86_64
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          script: |
-            if [ "$REF_NAME" = "main" ]; then
-              API_URL="https://evergreen-backend-lgmy.onrender.com/"
-            else
-              API_URL="https://staging-2i9i.onrender.com/"
-            fi
-            flutter test integration_test \
-              --dart-define=API_BASE_URL="$API_URL"
+          script: flutter test integration_test --dart-define=API_BASE_URL="$API_URL"
