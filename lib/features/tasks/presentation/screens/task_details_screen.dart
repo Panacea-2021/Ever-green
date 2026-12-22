@@ -479,6 +479,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
             created,
             sNo,
             desc,
+            branch: task?.branch ?? task?.branchName ?? '',
           )
         : null;
 
@@ -568,8 +569,15 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           priority: task?.priority.label,
           workDone: task?.resolutionNotes,
           feedback: task?.feedback,
-          branch: individual ? task?.branchName : null,
-          address: individual ? task?.address : null,
+          branch: () {
+            final b = (task?.branch ?? '').trim();
+            if (b.isNotEmpty) return b;
+            final bn = (task?.branchName ?? '').trim();
+            if (bn.isNotEmpty) return bn;
+            // Show Branch field for regular/individual tasks; '-' when missing.
+            return '';
+          }(),
+          address: individual ? (task?.address ?? '') : null,
         ),
         if (task != null && actions.isNotEmpty) ...[
           const SizedBox(height: kIsWeb ? 14 : 20),
@@ -619,6 +627,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
                 created: created,
                 sNo: sNo,
                 desc: desc,
+                branch: task?.branch ?? task?.branchName ?? '',
               ),
             ),
         ]);
@@ -2103,11 +2112,12 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
     required String created,
     required String sNo,
     required String desc,
+    required String branch,
   }) {
     if (task != null && task.isIndividual) {
       context.push(
         '${Routes.createIndividualTask}?taskId=${task.id}',
-        extra: {'isEdit': true, 'task': task},
+        extra: {'isEdit': true, 'task': task, 'branch': branch},
       );
       return;
     }
@@ -2129,6 +2139,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           'createdOn': created,
           'serialNumber': sNo,
           'description': desc,
+          'branch': branch,
         },
       },
     );
@@ -2149,6 +2160,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
     String created,
     String sNo,
     String desc,
+    String? branch,
   ) {
     return Material(
       color: _green,
@@ -2170,6 +2182,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           created: created,
           sNo: sNo,
           desc: desc,
+          branch: branch ?? (task?.branch ?? task?.branchName ?? ''),
         ),
         borderRadius: BorderRadius.circular(12),
         hoverColor: Colors.white.withValues(alpha: 0.12),
@@ -2213,8 +2226,9 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
     String techMob,
     String created,
     String sNo,
-    String desc,
-  ) {
+    String desc, {
+    String? branch,
+  }) {
     final button = Material(
       color: _green,
       borderRadius: BorderRadius.circular(12),
@@ -2236,6 +2250,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           created: created,
           sNo: sNo,
           desc: desc,
+          branch: branch ?? (task?.branch ?? task?.branchName ?? ''),
         ),
         borderRadius: BorderRadius.circular(12),
         hoverColor: Colors.white.withValues(alpha: 0.12),

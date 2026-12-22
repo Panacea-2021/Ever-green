@@ -28,7 +28,8 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
 
-  /// Index into [PmWindow.values]; the last index is the Schedules view.
+  /// Index into dashboard cards:
+  /// [Tomorrow, This Week, This Month, ...frequency cards..., Schedules]
   int _view = kIsWeb ? PmWindow.tomorrow.index : PmWindow.week.index;
   DateTimeRange? _range;
   int _tab = 0; // Schedules view: 0 = Schedules, 1 = Generated visits
@@ -39,7 +40,16 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
   List<PmDue>? _cachedUpcomingItems;
   Object? _cachedUpcomingKey;
 
-  bool get _schedulesView => _view == PmWindow.values.length;
+  int get _schedulesIndex => PmWindow.values.length + _frequencyCards.length;
+  bool get _schedulesView => _view == _schedulesIndex;
+  bool get _isFrequencyView =>
+      _view >= PmWindow.values.length && _view < _schedulesIndex;
+  PmFrequency? get _selectedFrequency {
+    if (!_isFrequencyView) return null;
+    final i = _view - PmWindow.values.length;
+    if (i < 0 || i >= _frequencyCards.length) return null;
+    return _frequencyCards[i];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +83,11 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
             _viewTabs(),
             const SizedBox(height: 8),
             Expanded(
-              child: _schedulesView ? _schedulesSection() : _upcomingSection(),
+              child: _schedulesView
+                  ? _schedulesSection()
+                  : _isFrequencyView
+                      ? _frequencySection()
+                      : _upcomingSection(),
             ),
           ],
         ),
@@ -86,19 +100,31 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
     const cream = Color(0xFFFBFCFA);
     return Scaffold(
       backgroundColor: cream,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 20),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: _webViewTabs(),
-          ),
-          const SizedBox(height: 18),
-          Expanded(
-            child: _schedulesView ? _webSchedulesSection() : _upcomingSection(),
-          ),
-        ],
+      body: RefreshIndicator(
+        color: _green,
+        onRefresh: () async {
+          if (_schedulesView || _isFrequencyView) {
+            await ref.refresh(pmProvider.future);
+          } else {
+            await _refreshUpcoming();
+          }
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(0, 20, 0, 28),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: _webViewTabs(),
+            ),
+            const SizedBox(height: 20),
+            _schedulesView
+                ? _webSchedulesSection()
+                : _isFrequencyView
+                    ? _frequencySection()
+                    : _upcomingSection(),
+          ],
+        ),
       ),
     );
   }
@@ -141,27 +167,39 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
             },
           ),
         ),
-        Expanded(
-          child: async.hasValue
-              ? RefreshIndicator(
-                  color: _green,
-                  onRefresh: () => ref.refresh(pmProvider.future),
-                  child: _tab == 0 && pm.schedules.isEmpty
-                      ? _webEmptySchedules()
-                      : _tab == 0
-                          ? _schedulesList(pm.schedules)
-                          : _generatedList(pm.generated),
-                )
-              : async.hasError
-                  ? _empty(
-                      'Could not load schedules',
-                      '${async.error}',
-                      onRetry: () => ref.invalidate(pmProvider),
-                    )
-                  : const Center(
-                      child: CircularProgressIndicator(color: _green),
-                    ),
-        ),
+        if (async.hasError)
+          _empty(
+            'Could not load schedules',
+            '${async.error}',
+            onRetry: () => ref.invalidate(pmProvider),
+          )
+        else if (!async.hasValue)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Center(child: CircularProgressIndicator(color: _green)),
+          )
+        else if (_tab == 0 && pm.schedules.isEmpty)
+          _webEmptySchedules()
+        else if (_tab == 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 6, 28, 24),
+            child: LayoutBuilder(
+              builder: (context, c) => _webGrid(
+                c.maxWidth,
+                [for (final s in ([...pm.schedules]..sort((a, b) => a.nextDue.compareTo(b.nextDue)))) _scheduleCard(s)],
+              ),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 6, 28, 24),
+            child: LayoutBuilder(
+              builder: (context, c) => _webGrid(
+                c.maxWidth,
+                [for (final g in pm.generated) _generatedCard(g)],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -331,7 +369,11 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
 
   /// Underline tabs (same style as the task board status tabs).
   Widget _viewTabs() {
-    final labels = [for (final w in PmWindow.values) w.label, 'Schedules'];
+    final labels = [
+      for (final w in PmWindow.values) w.label,
+      for (final f in _frequencyCards) f.label,
+      'Schedules',
+    ];
     return SizedBox(
       height: 44,
       child: ListView.separated(
@@ -340,11 +382,11 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
         itemCount: labels.length,
         separatorBuilder: (_, __) => const SizedBox(width: 22),
         itemBuilder: (_, i) {
-          final sel = _view == i && (_range == null || i == labels.length - 1);
+          final sel = _view == i && (_range == null || i == _schedulesIndex);
           return GestureDetector(
             onTap: () => setState(() {
               _view = i;
-              if (i < PmWindow.values.length) _range = null;
+              if (i < PmWindow.values.length || _isFrequencyView) _range = null;
             }),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -380,12 +422,29 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
     (Icons.event_outlined, Color(0xFF106220)),
     (Icons.date_range_outlined, Color(0xFF1565C0)),
     (Icons.calendar_month_outlined, Color(0xFF6A4BC4)),
+    (Icons.repeat_outlined, Color(0xFF0F766E)),
+    (Icons.event_note_outlined, Color(0xFF7C3AED)),
+    (Icons.timelapse_outlined, Color(0xFF0284C7)),
+    (Icons.date_range_rounded, Color(0xFFB45309)),
+    (Icons.calendar_today_outlined, Color(0xFFBE185D)),
     (Icons.event_repeat_outlined, Color(0xFFE08600)),
+  ];
+
+  static const List<PmFrequency> _frequencyCards = [
+    PmFrequency.biweekly,
+    PmFrequency.biMonthly,
+    PmFrequency.triMonthly,
+    PmFrequency.semiAnnual,
+    PmFrequency.yearly,
   ];
 
   /// View selector as filter tiles with the number due in each (web).
   Widget _webViewTabs() {
-    final labels = [for (final w in PmWindow.values) w.label, 'Schedules'];
+    final labels = [
+      for (final w in PmWindow.values) w.label,
+      for (final f in _frequencyCards) f.label,
+      'Schedules',
+    ];
     final sources = ref.watch(pmDueSourcesProvider).valueOrNull;
     final schedules = ref.watch(pmProvider).valueOrNull?.schedules;
     final now = DateTime.now();
@@ -396,15 +455,26 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
       _cachedTileSources = sources;
       if (sources == null) {
         _cachedTileCounts = List<int?>.filled(labels.length, null);
-        if (schedules != null) _cachedTileCounts![labels.length - 1] = schedules.length;
+        if (schedules != null) {
+          _cachedTileCounts![_schedulesIndex] = schedules.length;
+          for (var i = 0; i < _frequencyCards.length; i++) {
+            final f = _frequencyCards[i];
+            _cachedTileCounts![PmWindow.values.length + i] =
+                schedules.where((s) => s.frequency == f).length;
+          }
+        }
       } else {
         // Compute counts synchronously (memoized by sources identity) so the
         // cards show real numbers as soon as data is available instead of
         // staying on "—" until a deferred post-frame pass.
         final counts = <int?>[];
         for (var i = 0; i < labels.length; i++) {
-          if (i == labels.length - 1) {
+          if (i == _schedulesIndex) {
             counts.add(schedules?.length);
+          } else if (i >= PmWindow.values.length && i < _schedulesIndex) {
+            final f = _frequencyCards[i - PmWindow.values.length];
+            final list = schedules ?? sources.schedules;
+            counts.add(list.where((s) => s.frequency == f).length);
           } else {
             final w = PmWindow.values[i];
             final (from, to) = w.range(now);
@@ -416,22 +486,36 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
               to: to,
               today: now,
               includeOverdue: w.includesOverdue,
-            ).length,);
+            ).length);
           }
         }
         _cachedTileCounts = counts;
+      }
+    }
+    if (schedules != null &&
+        _cachedTileCounts != null &&
+        _cachedTileCounts!.length == labels.length) {
+      _cachedTileCounts![_schedulesIndex] = schedules.length;
+      for (var i = 0; i < _frequencyCards.length; i++) {
+        final f = _frequencyCards[i];
+        _cachedTileCounts![PmWindow.values.length + i] =
+            schedules.where((s) => s.frequency == f).length;
       }
     }
     final counts = _cachedTileCounts ?? List<int?>.filled(labels.length, null);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 1000
-            ? 4
-            : constraints.maxWidth >= 560
-                ? 2
-                : 1;
-        const gap = 12.0;
+        final columns = constraints.maxWidth >= 1400
+            ? 5
+            : constraints.maxWidth >= 1100
+                ? 4
+                : constraints.maxWidth >= 700
+                    ? 3
+                    : constraints.maxWidth >= 480
+                        ? 2
+                        : 1;
+        const gap = 14.0;
         final tileWidth =
             (constraints.maxWidth - gap * (columns - 1)) / columns;
         return Wrap(
@@ -459,10 +543,12 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
         count: counts[index],
         icon: _webTileMeta[index].$1,
         color: _webTileMeta[index].$2,
-        selected: _view == index && (_range == null || index == labels.length - 1),
+        selected: _view == index && (_range == null || index == _schedulesIndex),
         onTap: () => setState(() {
           _view = index;
-          if (index < PmWindow.values.length) _range = null;
+          if (index < PmWindow.values.length || index == _schedulesIndex || (index >= PmWindow.values.length && index < _schedulesIndex)) {
+            _range = null;
+          }
         }),
       ),
     );
@@ -476,79 +562,104 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
     required bool selected,
     required VoidCallback onTap,
   }) {
+    final bg = selected ? color.withValues(alpha: 0.08) : Colors.white;
+    final border = selected ? color.withValues(alpha: 0.45) : const Color(0xFFE5EBE6);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        hoverColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        splashFactory: NoSplash.splashFactory,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 72),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        borderRadius: BorderRadius.circular(18),
+        hoverColor: color.withValues(alpha: 0.04),
+        splashColor: color.withValues(alpha: 0.08),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          constraints: const BoxConstraints(minHeight: 92),
+          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
           decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.07) : Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? color.withValues(alpha: 0.32) : _webLine,
-            ),
+            color: bg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: border, width: selected ? 1.4 : 1),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.035),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
+                color: selected
+                    ? color.withValues(alpha: 0.14)
+                    : Colors.black.withValues(alpha: 0.04),
+                blurRadius: selected ? 18 : 10,
+                offset: const Offset(0, 6),
               ),
             ],
           ),
           child: Row(
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: 46,
+                height: 46,
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
+                  gradient: LinearGradient(
+                    colors: [
+                      color.withValues(alpha: 0.18),
+                      color.withValues(alpha: 0.08),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: color.withValues(alpha: 0.12)),
                 ),
-                child: Icon(icon, size: 20, color: color),
+                child: Icon(icon, size: 22, color: color),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      count == null ? '–' : '$count',
-                      style: const TextStyle(
+                      count == null ? '--' : '$count',
+                      style: TextStyle(
                         fontFamily: 'Montserrat',
-                        fontSize: 19,
-                        height: 1.1,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF14201A),
+                        fontSize: 24,
+                        height: 1.0,
+                        fontWeight: FontWeight.w800,
+                        color: selected ? color : const Color(0xFF16261D),
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 5),
                     Text(
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontFamily: 'Montserrat',
-                        fontSize: 12,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                         color: selected
-                            ? const Color(0xFF355940)
-                            : const Color(0xFF626D66),
+                            ? color.withValues(alpha: 0.9)
+                            : const Color(0xFF66756D),
                       ),
                     ),
                   ],
                 ),
               ),
-              if (selected) ...[
-                const SizedBox(width: 6),
-                Icon(Icons.check_circle, size: 17, color: color),
-              ],
+              const SizedBox(width: 8),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: selected ? color : Colors.transparent,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selected ? color : const Color(0xFFD7E2DA),
+                  ),
+                ),
+                child: Icon(
+                  Icons.check,
+                  size: 13,
+                  color: selected ? Colors.white : Colors.transparent,
+                ),
+              ),
             ],
           ),
         ),
@@ -650,6 +761,107 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
     );
   }
 
+  Widget _frequencySection() {
+    final freq = _selectedFrequency;
+    final async = ref.watch(pmProvider);
+    final pm = async.valueOrNull ?? const PmState();
+    final items = freq == null
+        ? <PmSchedule>[]
+        : (pm.schedules.where((s) => s.frequency == freq).toList()
+          ..sort((a, b) => a.nextDue.compareTo(b.nextDue)));
+    final count = items.length;
+    final title = freq?.label ?? 'Schedules';
+
+    if (kIsWeb) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 10),
+            child: Text(
+              '$title schedules ($count)',
+              style: const TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1A1A1A),
+              ),
+            ),
+          ),
+          if (async.isLoading && pm.schedules.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 40),
+              child: Center(child: CircularProgressIndicator(color: _green)),
+            )
+          else if (items.isEmpty)
+            _empty(
+              '$title schedules',
+              'No $title schedules found.',
+              onRetry: () => ref.invalidate(pmProvider),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
+              child: LayoutBuilder(
+                builder: (context, c) => _webGrid(c.maxWidth, [for (final s in items) _scheduleCard(s)]),
+              ),
+            ),
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '$title schedules',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1A1A1A),
+                  ),
+                ),
+              ),
+              Text(
+                '$count',
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _green,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            color: _green,
+            onRefresh: () => ref.refresh(pmProvider.future),
+            child: async.isLoading && pm.schedules.isEmpty
+                ? const Center(child: CircularProgressIndicator(color: _green))
+                : items.isEmpty
+                    ? _empty(
+                        '$title schedules',
+                        'No $title schedules found.',
+                        onRetry: () => ref.invalidate(pmProvider),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 80),
+                        itemCount: items.length,
+                        itemBuilder: (_, i) => _scheduleCard(items[i]),
+                      ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _schedulesSection() {
     final async = ref.watch(pmProvider);
     final pm = async.valueOrNull ?? const PmState();
@@ -693,6 +905,23 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
     if (sources == null) {
       _cachedUpcomingItems = null;
       _cachedUpcomingKey = null;
+      if (kIsWeb) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _rangeRow(0, false),
+            const SizedBox(height: 20),
+            if (async.hasError)
+              _empty('Could not load equipment', '${async.error}',
+                  onRetry: () => ref.invalidate(equipmentsProvider(null)))
+            else
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: CircularProgressIndicator(color: _green)),
+              ),
+          ],
+        );
+      }
       return Column(
         children: [
           _rangeRow(0, false),
@@ -727,16 +956,26 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
       );
     }
     final items = _cachedUpcomingItems!;
+    if (kIsWeb) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _rangeRow(items.length, sources != null),
+          const SizedBox(height: 8),
+          _upcomingList(items, now),
+        ],
+      );
+    }
     return Column(
       children: [
         _rangeRow(items.length, sources != null),
         const SizedBox(height: 8),
         Expanded(
           child: RefreshIndicator(
-                  color: _green,
-                  onRefresh: _refreshUpcoming,
-                  child: _upcomingList(items, now),
-                ),
+            color: _green,
+            onRefresh: _refreshUpcoming,
+            child: _upcomingList(items, now),
+          ),
         ),
       ],
     );
@@ -997,19 +1236,21 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
         final header = item.overdue ? 'Overdue' : _dayHeader(item.dueDate, now);
         groups.putIfAbsent(header, () => []).add(item);
       }
-      return LayoutBuilder(
-        builder: (context, c) => ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(28, 4, 28, 24),
-          children: [
-            for (final g in groups.entries) ...[
-              _webSectionHeader(g.key),
-              _webGrid(
-                c.maxWidth - 56,
-                [for (final d in g.value) _webDueCard(d, now)],
-              ),
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(28, 4, 28, 24),
+        child: LayoutBuilder(
+          builder: (context, c) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final g in groups.entries) ...[
+                _webSectionHeader(g.key),
+                _webGrid(
+                  c.maxWidth,
+                  [for (final d in g.value) _webDueCard(d, now)],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       );
     }

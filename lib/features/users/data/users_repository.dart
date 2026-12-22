@@ -75,6 +75,8 @@ class UsersRepository {
     UserRole? role,
     List<int>? companyIds,
     String? location,
+    String? branchName,
+    String? address,
     String? bio,
     DateTime? dateOfBirth,
     String? avatarUrl,
@@ -94,6 +96,8 @@ class UsersRepository {
           'designation': role!.designation,
         if (companyIds != null) 'company_link': companyIds,
         if (location != null) 'location': location,
+        if (branchName != null) 'branch_name': branchName.trim(),
+        if (address != null) 'address': address.trim(),
         if (bio != null) 'bio': bio,
         if (dateOfBirth != null)
           'date_of_birth': DateTime.utc(

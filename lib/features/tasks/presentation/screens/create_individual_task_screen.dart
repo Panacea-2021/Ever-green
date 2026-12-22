@@ -98,7 +98,9 @@ class _CreateIndividualTaskScreenState
     _phoneController.text = _prefillPhoneDigits(t.contactPhone);
     _phoneError = _validateMobileInput(_phoneController.text);
     _addressController.text = t.address;
-    final existingBranch = t.branchName.trim();
+    final existingBranch = t.branchName.trim().isNotEmpty
+        ? t.branchName.trim()
+        : t.branch.trim();
     _selectedBranch = existingBranch.isNotEmpty ? existingBranch : null;
     _titleController.text = t.title;
     _descriptionController.text = t.description;
@@ -129,12 +131,14 @@ class _CreateIndividualTaskScreenState
       final companyName = '${data['companyName'] ?? ''}'.trim();
       final phone = _prefillPhoneDigits('${data['contactPhone'] ?? ''}');
       final address = '${data['address'] ?? ''}'.trim();
+      final branch = '${data['branch'] ?? data['branchName'] ?? ''}'.trim();
       final title = '${data['title'] ?? ''}'.trim();
       final description = '${data['description'] ?? ''}'.trim();
       if (name.isNotEmpty) _nameController.text = name;
       if (companyName.isNotEmpty) _companyNameController.text = companyName;
       if (phone.isNotEmpty) _phoneController.text = phone;
       if (address.isNotEmpty) _addressController.text = address;
+      if (branch.isNotEmpty) _selectedBranch = branch;
       if (title.isNotEmpty) _titleController.text = title;
       if (description.isNotEmpty) _descriptionController.text = description;
     }

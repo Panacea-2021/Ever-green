@@ -31,14 +31,20 @@ class EnvironmentConfig {
 
   /// Backend API base URL for the active environment.
   static String get backendUrl {
+    // Explicit override always wins.
+    if (_apiBaseUrl.isNotEmpty) return _apiBaseUrl;
+
     if (_environment == Environment.staging) {
       if (_stagingApiBaseUrl.isNotEmpty) return _stagingApiBaseUrl;
-      if (_apiBaseUrl.isNotEmpty) return _apiBaseUrl;
       return 'https://staging-2i9i.onrender.com/';
     }
 
-    if (_apiBaseUrl.isNotEmpty) return _apiBaseUrl;
-    return 'https://evergreen-backend-lgmy.onrender.com/';
+    // Default to the working staging backend. Production backend is currently
+    // broken for sign-in (missing user.address_line migration), which causes
+    // "internet connection" / sign-in failures in local runs without
+    // --dart-define-from-file=.env.
+    if (_stagingApiBaseUrl.isNotEmpty) return _stagingApiBaseUrl;
+    return 'https://staging-2i9i.onrender.com/';
   }
 
   /// API key for pre-authentication endpoints (signIn, forgetPassword).

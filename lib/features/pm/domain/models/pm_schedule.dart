@@ -1,17 +1,27 @@
 import '../../../../core/models/backend_models.dart';
 
 /// How often a preventive-maintenance visit recurs.
-enum PmFrequency { monthly, quarterly, halfYearly, yearly }
+enum PmFrequency { daily, weekly, biweekly, monthly, biMonthly, triMonthly, quarterly, semiAnnual, yearly }
 
 extension PmFrequencyX on PmFrequency {
   String get label {
     switch (this) {
+      case PmFrequency.daily:
+        return 'Daily';
+      case PmFrequency.weekly:
+        return 'Weekly';
+      case PmFrequency.biweekly:
+        return 'Bi-Weekly';
       case PmFrequency.monthly:
         return 'Monthly';
+      case PmFrequency.biMonthly:
+        return 'Bi-Monthly';
+      case PmFrequency.triMonthly:
+        return '3 Months';
       case PmFrequency.quarterly:
         return 'Quarterly';
-      case PmFrequency.halfYearly:
-        return 'Half-Yearly';
+      case PmFrequency.semiAnnual:
+        return '6 Months';
       case PmFrequency.yearly:
         return 'Yearly';
     }
@@ -19,11 +29,19 @@ extension PmFrequencyX on PmFrequency {
 
   int get months {
     switch (this) {
+      case PmFrequency.daily:
+      case PmFrequency.weekly:
+      case PmFrequency.biweekly:
+        return 0;
       case PmFrequency.monthly:
         return 1;
+      case PmFrequency.biMonthly:
+        return 2;
+      case PmFrequency.triMonthly:
+        return 3;
       case PmFrequency.quarterly:
         return 3;
-      case PmFrequency.halfYearly:
+      case PmFrequency.semiAnnual:
         return 6;
       case PmFrequency.yearly:
         return 12;
@@ -35,12 +53,22 @@ extension PmFrequencyX on PmFrequency {
   /// The backend `pm_frequency` value.
   String get backendKey {
     switch (this) {
+      case PmFrequency.daily:
+        return 'daily';
+      case PmFrequency.weekly:
+        return 'weekly';
+      case PmFrequency.biweekly:
+        return 'biweekly';
       case PmFrequency.monthly:
         return 'monthly';
+      case PmFrequency.biMonthly:
+        return 'bi_monthly';
+      case PmFrequency.triMonthly:
+        return 'tri_monthly';
       case PmFrequency.quarterly:
         return 'quarterly';
-      case PmFrequency.halfYearly:
-        return 'half_yearly';
+      case PmFrequency.semiAnnual:
+        return 'semi_annual';
       case PmFrequency.yearly:
         return 'yearly';
     }
@@ -51,7 +79,7 @@ extension PmFrequencyX on PmFrequency {
   static PmFrequency fromKey(String? key) {
     return PmFrequency.values.firstWhere(
       (f) => f.name == key || f.backendKey == key,
-      orElse: () => PmFrequency.quarterly,
+      orElse: () => PmFrequency.monthly,
     );
   }
 }

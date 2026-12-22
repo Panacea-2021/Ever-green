@@ -234,6 +234,7 @@ class TaskItem {
   final String contactName;
   final String contactPhone;
   final String address;
+  final String branch;
 
   // Accepted-by information (from backend's `accepted_by` field), nullable.
   final String? acceptedByName;
@@ -279,6 +280,7 @@ class TaskItem {
     this.contactName = '',
     this.contactPhone = '',
     this.address = '',
+    this.branch = '',
     this.acceptedByName,
     this.acceptedById,
     this.acceptedByPhone,
@@ -349,6 +351,7 @@ class TaskItem {
       contactName: t.contactName ?? '',
       contactPhone: t.contactPhone ?? '',
       address: t.address ?? '',
+      branch: t.branchName ?? '',
       source: t,
       acceptedByName: t.acceptedBy?.name,
       acceptedById: t.acceptedBy?.id,
@@ -824,6 +827,7 @@ class TaskItem {
     String? contactName,
     String? contactPhone,
     String? address,
+    String? branch,
     String? acceptedByName,
     int? acceptedById,
     String? acceptedByPhone,
@@ -870,6 +874,7 @@ class TaskItem {
       contactName: contactName ?? this.contactName,
       contactPhone: contactPhone ?? this.contactPhone,
       address: address ?? this.address,
+      branch: branch ?? this.branch,
       source: source,
       acceptedByName: acceptedByName ?? this.acceptedByName,
       acceptedById: acceptedById ?? this.acceptedById,
@@ -910,6 +915,7 @@ class TaskItem {
         'contactName': contactName,
         'contactPhone': contactPhone,
         'address': address,
+        'branch': branch,
         'acceptedByName': acceptedByName,
         'acceptedById': acceptedById,
         'acceptedByPhone': acceptedByPhone,
@@ -954,6 +960,7 @@ class TaskItem {
       contactName: json['contactName'] as String? ?? '',
       contactPhone: json['contactPhone'] as String? ?? '',
       address: json['address'] as String? ?? '',
+      branch: json['branch'] as String? ?? '',
       acceptedByName: json['acceptedByName'] as String?,
       acceptedById: json['acceptedById'] as int?,
       acceptedByPhone: json['acceptedByPhone'] as String?,
