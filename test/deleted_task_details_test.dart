@@ -269,7 +269,7 @@ void main() {
     expect(find.text('Engineer One'), findsOneWidget);
     expect(find.text('Contact Details'), findsOneWidget);
     expect(find.textContaining('Site Contact'), findsOneWidget);
-    expect(find.text('Floor Details'), findsOneWidget);
+    expect(find.text('Floor'), findsOneWidget);
     expect(find.text('3rd Floor'), findsOneWidget);
     expect(find.text('Created Date'), findsOneWidget);
     expect(find.text('Deletion Information'), findsOneWidget);

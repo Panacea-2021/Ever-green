@@ -39,12 +39,8 @@ class EnvironmentConfig {
       return 'https://staging-2i9i.onrender.com/';
     }
 
-    // Default to the working staging backend. Production backend is currently
-    // broken for sign-in (missing user.address_line migration), which causes
-    // "internet connection" / sign-in failures in local runs without
-    // --dart-define-from-file=.env.
     if (_stagingApiBaseUrl.isNotEmpty) return _stagingApiBaseUrl;
-    return 'https://staging-2i9i.onrender.com/';
+    return 'https://evergreen-backend-lgmy.onrender.com/';
   }
 
   /// API key for pre-authentication endpoints (signIn, forgetPassword).
