@@ -492,10 +492,19 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
           TextFormField(
             controller: _phoneController,
             keyboardType: TextInputType.phone,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(10),
+            ],
             decoration: _decoration(null, labelText: 'Phone Number'),
-            validator: (value) => value == null || value.trim().isEmpty
-                ? 'Phone number is required'
-                : null,
+            validator: (value) {
+              final phone = value?.trim() ?? '';
+              if (phone.isEmpty) return 'Phone number is required';
+              if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
+                return 'Enter a valid 10-digit mobile number';
+              }
+              return null;
+            },
           ),
           if (_submitError != null) ...[
             const SizedBox(height: 16),
