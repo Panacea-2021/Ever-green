@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -54,6 +55,7 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
   String? _photoError;
 
   bool _submitting = false;
+  String? _submitError;
   String? _reference;
 
   @override
@@ -101,10 +103,52 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _optionsError = e.toString();
+        _optionsError = _formatEstimateError(e);
         _loadingOptions = false;
       });
     }
+  }
+
+  String _formatEstimateError(Object error) {
+    if (error is RepositoryException) return error.message;
+    if (error is DioException) {
+      final status = error.response?.statusCode;
+      if (status == 429) {
+        return 'Too many estimate requests. Please wait a few minutes and try again.';
+      }
+      if (status == 413) {
+        return 'Uploaded photo is too large. Please upload images up to 5 MB each.';
+      }
+      final data = error.response?.data;
+      if (data is Map) {
+        final raw = data['message'] ?? data['error'];
+        final msg = raw is List
+            ? raw.map((item) => '$item'.trim()).where((s) => s.isNotEmpty).join(', ')
+            : '${raw ?? ''}'.trim();
+        if (msg.isNotEmpty) {
+          if (msg.toLowerCase().contains('throttlerexception') ||
+              msg.toLowerCase().contains('too many requests')) {
+            return 'Too many estimate requests. Please wait a few minutes and try again.';
+          }
+          return msg;
+        }
+      }
+      switch (error.type) {
+        case DioExceptionType.connectionTimeout:
+        case DioExceptionType.sendTimeout:
+        case DioExceptionType.receiveTimeout:
+          return 'Request timed out. Please try again.';
+        case DioExceptionType.connectionError:
+          return 'Unable to connect to the server. Please check your connection and try again.';
+        default:
+          break;
+      }
+      if (status != null && status >= 500) {
+        return 'Server error. Please try again in a moment.';
+      }
+      return 'Could not submit your estimate request. Please try again.';
+    }
+    return 'Something went wrong. Please try again.';
   }
 
   Future<void> _pickPhotos() async {
@@ -154,52 +198,33 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
     if (_submitting) return;
     if (!_formKey.currentState!.validate()) return;
     if (!_isOtherEquipment && _selectedEquipmentId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select equipment first')),
-      );
+      setState(() => _submitError = 'Please select equipment first.');
       return;
     }
     if (_isOtherEquipment && _otherEquipmentController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter equipment name')),
-      );
+      setState(() => _submitError = 'Please enter equipment name.');
       return;
     }
-    if (!_isOtherService && _selectedService == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a service first')),
-      );
+    if (_selectedService == null) {
+      setState(() => _submitError = 'Please select a service first.');
       return;
     }
-    if (_isOtherService && _otherServiceController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter service name')),
-      );
-      return;
-    }
-    setState(() => _submitting = true);
+    setState(() {
+      _submitting = true;
+      _submitError = null;
+    });
     try {
       final repo = ref.read(freeEstimatesRepositoryProvider);
       final equipmentId = _isOtherEquipment
           ? null
           : int.tryParse(_selectedEquipmentId ?? '');
-      final firstEquipmentId = _equipment.isNotEmpty
-          ? int.tryParse('${_equipment.first['id']}')
-          : null;
-      final firstService =
-          _services.isNotEmpty ? _serviceLabel(_services.first) : 'Repair';
-      final serviceValue = _isOtherService
-          ? _otherServiceController.text.trim()
-          : _selectedService!.trim();
+      final serviceValue = _selectedService!.trim();
       final reference = await repo.submit(
         equipmentId: equipmentId,
         customEquipment: _isOtherEquipment
             ? _otherEquipmentController.text.trim()
             : null,
         service: serviceValue,
-        isCustomService: _isOtherService,
-        fallbackEquipmentId: firstEquipmentId,
-        fallbackService: firstService,
         problemDescription: _problemController.text.trim(),
         customerName: _nameController.text.trim(),
         phoneNumber: _phoneController.text.trim(),
@@ -209,13 +234,14 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
       setState(() {
         _reference = reference ?? 'EG-${100000 + (DateTime.now().millisecondsSinceEpoch % 900000)}';
         _submitting = false;
+        _submitError = null;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _submitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Estimate request failed: $e')),
-      );
+      setState(() {
+        _submitting = false;
+        _submitError = _formatEstimateError(e);
+      });
     }
   }
 
@@ -337,15 +363,23 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
               fieldKey: const ValueKey('get-estimate-service-picker'),
               searchFieldKey: const ValueKey('get-estimate-service-search'),
               otherFieldKey: const ValueKey('get-estimate-service-other'),
+              // "Other" is a backend service type, selected like any other
+              // service, with no manual text entry.
+              showOtherOption: false,
               options: [
+                const SearchablePickerOption<String>(
+                  value: 'Other',
+                  label: 'Other',
+                ),
                 for (final s in _services)
-                  SearchablePickerOption<String>(
-                    value: _serviceLabel(s),
-                    label: _serviceLabel(s),
-                  ),
+                  if (_serviceLabel(s).trim().toLowerCase() != 'other')
+                    SearchablePickerOption<String>(
+                      value: _serviceLabel(s),
+                      label: _serviceLabel(s),
+                    ),
               ],
               value: _selectedService,
-              isOtherSelected: _isOtherService,
+              isOtherSelected: false,
               otherController: _otherServiceController,
               hintText: 'Choose a service',
               searchHintText: 'Search service...',
@@ -463,6 +497,38 @@ class _GetEstimateDialogState extends ConsumerState<_GetEstimateDialog> {
                 ? 'Phone number is required'
                 : null,
           ),
+          if (_submitError != null) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFDECEC),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFF5B5B5)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.error_outline,
+                    size: 18,
+                    color: Color(0xFFD32F2F),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _submitError!,
+                      style: const TextStyle(
+                        fontFamily: LandingTypography.fontFamily,
+                        fontSize: 13,
+                        color: Color(0xFFB71C1C),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           SizedBox(
             height: 48,

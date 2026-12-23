@@ -1207,6 +1207,10 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           alreadyExisted: skipPoll,
           canContinue: () => mounted,
           onTimerChanged: (t) => _pollTimer = t,
+          // Each poll refetches the full company list (~2 s) and competes with
+          // the create request, so only poll when the response is stalled.
+          initialDelay: const Duration(seconds: 6),
+          interval: const Duration(seconds: 2),
           submit: () => repo.createCompany(input, omitEmptyOptionals: webCreate),
           checkCreated: () async {
             ref.invalidate(companiesProvider);
@@ -1244,7 +1248,6 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       if (!mounted) return;
       if (_isWeb && original == null) {
         showWebSuccessToast(context, successMsg);
-        ref.invalidate(companiesProvider);
         if (context.canPop()) {
           context.pop('created');
         } else {

@@ -47,7 +47,8 @@ class _FakeUsersApi implements ApiClient {
 void main() {
   setUpAll(() => EnvironmentConfig.initialize(Environment.dev));
 
-  testWidgets('EditUserDialog pre-fills Name, validates letters only, and submits updated name',
+  testWidgets(
+      'EditUserDialog pre-fills Name, validates letters only, and submits updated name',
       (tester) async {
     EditUserDialogResult? submitted;
 
@@ -64,7 +65,10 @@ void main() {
                     initialPhone: '9876543210',
                     initialEmail: 'raju@evergreen.com',
                     initialRole: UserRole.technician,
-                    roleChoices: [UserRole.technician, UserRole.seniorTechnician],
+                    roleChoices: [
+                      UserRole.technician,
+                      UserRole.seniorTechnician
+                    ],
                     companies: <backend.Company>[],
                     initialCompanyIds: <int>{},
                   ),

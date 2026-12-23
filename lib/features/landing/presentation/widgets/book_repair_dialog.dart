@@ -332,9 +332,7 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
       ? _otherEquipmentController.text.trim()
       : (_selectedEquipment?.name ?? '');
 
-  String get _effectiveService => _isOtherService
-      ? _otherServiceController.text.trim()
-      : (_selectedService ?? '');
+  String get _effectiveService => _selectedService ?? '';
 
   Future<void> _submitEnquiry() async {
     if (!_formKey.currentState!.validate()) return;
@@ -358,17 +356,7 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
       );
       return;
     }
-    if (_isOtherService && _otherServiceController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter service type'),
-          backgroundColor: _Styles.errorRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-    if (!_isOtherService && _selectedService == null) {
+    if (_selectedService == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please select a service first'),
@@ -744,12 +732,20 @@ class _BookRepairDialogState extends ConsumerState<_BookRepairDialog> {
                   searchFieldKey:
                       const ValueKey('book-repair-service-search'),
                   otherFieldKey: const ValueKey('book-repair-service-other'),
+                  // "Other" is a backend service type, selected like any other
+                  // service, with no manual text entry.
+                  showOtherOption: false,
                   options: [
+                    const SearchablePickerOption<String>(
+                      value: 'Other',
+                      label: 'Other',
+                    ),
                     for (final s in _services)
-                      SearchablePickerOption<String>(value: s, label: s),
+                      if (s.trim().toLowerCase() != 'other')
+                        SearchablePickerOption<String>(value: s, label: s),
                   ],
                   value: _selectedService,
-                  isOtherSelected: _isOtherService,
+                  isOtherSelected: false,
                   otherController: _otherServiceController,
                   enabled: !_loadingServices && _servicesError == null,
                   hintText: _loadingServices

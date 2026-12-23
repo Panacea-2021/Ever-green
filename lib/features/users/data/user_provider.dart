@@ -28,7 +28,8 @@ List<UserRole> creatableUserRolesFor(
   bool allowSuperAdmin = false,
 }) =>
     UserRole.values.where((r) {
-      if (r == UserRole.superAdmin && !(allowSuperAdmin && actor == UserRole.superAdmin)) {
+      if (r == UserRole.superAdmin &&
+          !(allowSuperAdmin && actor == UserRole.superAdmin)) {
         return false;
       }
       if (actor == UserRole.manager &&
@@ -49,7 +50,9 @@ final usersListProvider = FutureProvider.autoDispose<List<User>>((ref) {
   }
   // Company Managers (client admins) only manage POC users of their companies.
   final accessLevel = role == UserRole.clientAdmin ? 'client' : null;
-  return ref.watch(evergreenRepositoryProvider).getUsers(accessLevel: accessLevel);
+  return ref
+      .watch(evergreenRepositoryProvider)
+      .getUsers(accessLevel: accessLevel);
 });
 
 /// Returns the existing Company Manager's display name for [company] if one is
@@ -77,7 +80,8 @@ String? existingCompanyManagerName({
           company.poc != null)) {
     final pocId = company.poc?.id.toString();
     if (excludeUserId != null && pocId == excludeUserId) return null;
-    if (company.managerName.trim().isNotEmpty) return company.managerName.trim();
+    if (company.managerName.trim().isNotEmpty)
+      return company.managerName.trim();
     if (company.poc != null && company.poc!.name.trim().isNotEmpty) {
       return company.poc!.name.trim();
     }

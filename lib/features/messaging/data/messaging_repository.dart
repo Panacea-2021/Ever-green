@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -165,11 +166,6 @@ class MessagingRepository {
       return const [];
     }
 
-    // Record the signed-in eligible user in the shared contact cache so
-    // Client (POC) sessions on the same device can reply cleanly even without
-    // admin user-list privileges.
-    await _mergeIntoDirectoryCache([MessagingParticipant.fromUser(currentUser)]);
-
     if (!_useLocalFallback) {
       try {
         final body = unwrap(await api.get<dynamic>('messages/contacts'));
@@ -180,13 +176,16 @@ class MessagingRepository {
             .map(MessagingParticipant.fromUser)
             .toList()
           ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-        await _mergeIntoDirectoryCache(contacts);
         return contacts;
       } catch (e) {
         if (!_isMissingEndpointError(e)) rethrow;
         _useLocalFallback = true;
       }
     }
+
+    // Record the signed-in eligible user in the shared contact cache only in
+    // local-fallback mode so Client (POC) sessions on the same device can reply.
+    await _mergeIntoDirectoryCache([MessagingParticipant.fromUser(currentUser)]);
 
     final merged = <String, User>{};
     final authoritativeIds = <String>{currentUser.id};
@@ -554,6 +553,8 @@ class MessagingRepository {
     required User currentUser,
     required MessagingParticipant recipient,
     required String rawText,
+    int? ticketId,
+    String? ticketNo,
   }) async {
     if (!isMessagingPeerEligible(currentUser, recipient.toUser())) {
       throw const RepositoryException(
@@ -565,10 +566,6 @@ class MessagingRepository {
       throw RepositoryException(validated.error ?? 'Please enter a message');
     }
     final cleanText = validated.text!;
-    await _mergeIntoDirectoryCache([
-      MessagingParticipant.fromUser(currentUser),
-      recipient,
-    ]);
 
     if (!_useLocalFallback) {
       try {
@@ -579,6 +576,9 @@ class MessagingRepository {
               'recipient_id': int.tryParse(recipient.id) ?? recipient.id,
               'text': cleanText,
               'message_type': 'text',
+              if (ticketId != null) 'ticket_id': ticketId,
+              if (ticketNo != null && ticketNo.trim().isNotEmpty)
+                'ticket_no': ticketNo.trim(),
             },
           ),
         );
@@ -591,6 +591,11 @@ class MessagingRepository {
         _useLocalFallback = true;
       }
     }
+
+    await _mergeIntoDirectoryCache([
+      MessagingParticipant.fromUser(currentUser),
+      recipient,
+    ]);
 
     final now = DateTime.now();
     final msg = ChatMessage(
@@ -605,10 +610,55 @@ class MessagingRepository {
       text: cleanText,
       createdAt: now,
       isRead: false,
+      ticketId: ticketId,
+      ticketNo: ticketNo?.trim(),
     );
     final all = await _readLocalMessages();
     await _writeLocalMessages([...all, msg]);
     return msg;
+  }
+
+  Future<List<Map<String, dynamic>>> searchTasksByTicketId(String query) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    if (_useLocalFallback) {
+      return [
+        for (final task in readCachedTasks?.call() ?? const <ServiceTask>[])
+          if ('${task.ticketNo} ${task.id}'.toLowerCase().contains(q.toLowerCase()))
+            {
+              'id': task.id,
+              'ticket_no': task.ticketNo,
+              'name': task.name,
+              'description': task.description,
+              'status': task.status.key,
+            },
+      ];
+    }
+    try {
+      final body = unwrap(
+        await api.get<dynamic>(
+          'messages/tasks/search',
+          queryParameters: {'ticketId': q},
+        ),
+      );
+      return [
+        for (final row in dataList(body)) Map<String, dynamic>.from(row),
+      ];
+    } catch (e) {
+      if (!_isMissingEndpointError(e)) rethrow;
+      _useLocalFallback = true;
+      return [
+        for (final task in readCachedTasks?.call() ?? const <ServiceTask>[])
+          if ('${task.ticketNo} ${task.id}'.toLowerCase().contains(q.toLowerCase()))
+            {
+              'id': task.id,
+              'ticket_no': task.ticketNo,
+              'name': task.name,
+              'description': task.description,
+              'status': task.status.key,
+            },
+      ];
+    }
   }
 
   Future<void> markConversationRead(
@@ -648,6 +698,7 @@ class MessagingRepository {
 
 class MessagingController extends AsyncNotifier<MessagingWorkspaceState> {
   MessagingRepository get _repo => ref.read(messagingRepositoryProvider);
+  bool _isRefreshing = false;
 
   @override
   Future<MessagingWorkspaceState> build() async {
@@ -655,45 +706,168 @@ class MessagingController extends AsyncNotifier<MessagingWorkspaceState> {
     if (user == null || !user.isActive || !isRoleAllowedInMessaging(user.role)) {
       return const MessagingWorkspaceState();
     }
-    return _loadWorkspace(user, selectedPeerId: null);
+    return _loadWorkspace(user, selectedPeerId: null, includeContacts: true);
+  }
+
+  List<MessagingConversation> _upsertConversation(
+    List<MessagingConversation> conversations, {
+    required User currentUser,
+    required MessagingParticipant peer,
+    required ChatMessage lastMessage,
+    int? unreadCount,
+  }) {
+    final idx = conversations.indexWhere((c) => c.participant.id == peer.id);
+    final updatedConv = MessagingConversation(
+      id: directConversationIdFor(currentUser.id, peer.id),
+      participant: peer,
+      lastMessage: lastMessage,
+      unreadCount: unreadCount ?? (idx >= 0 ? conversations[idx].unreadCount : 0),
+    );
+    final next = [
+      updatedConv,
+      for (var i = 0; i < conversations.length; i++)
+        if (i != idx) conversations[i],
+    ];
+    return next;
+  }
+
+  List<MessagingConversation> _clearUnreadFor(
+    List<MessagingConversation> conversations,
+    String peerId,
+  ) {
+    var changed = false;
+    final next = [
+      for (final c in conversations)
+        if (c.participant.id == peerId && c.unreadCount > 0)
+          () {
+            changed = true;
+            return MessagingConversation(
+              id: c.id,
+              participant: c.participant,
+              lastMessage: c.lastMessage,
+              unreadCount: 0,
+            );
+          }()
+        else
+          c,
+    ];
+    return changed ? next : conversations;
   }
 
   Future<MessagingWorkspaceState> _loadWorkspace(
     User user, {
     required String? selectedPeerId,
+    required bool includeContacts,
+    List<MessagingParticipant> cachedContacts = const [],
   }) async {
-    final contacts = await _repo.fetchEligibleContacts(user);
-    final conversations = await _repo.fetchConversations(
-      user,
-      contacts: contacts,
-    );
-    var activeMessages = const <ChatMessage>[];
-    if (selectedPeerId != null && selectedPeerId.isNotEmpty) {
-      MessagingParticipant? peer;
-      for (final c in conversations) {
-        if (c.participant.id == selectedPeerId) {
-          peer = c.participant;
-          break;
-        }
-      }
-      peer ??= contacts.where((c) => c.id == selectedPeerId).firstOrNull;
+    late final List<MessagingParticipant> contacts;
+    late final List<MessagingConversation> conversations;
+
+    if (includeContacts) {
+      final results = await Future.wait<dynamic>([
+        _repo.fetchEligibleContacts(user),
+        _repo.fetchConversations(user, contacts: cachedContacts),
+      ]);
+      contacts = results[0] as List<MessagingParticipant>;
+      conversations = _reconcileWithContacts(
+        results[1] as List<MessagingConversation>,
+        contacts,
+      );
+    } else {
+      contacts = cachedContacts;
+      final peer = selectedPeerId == null || selectedPeerId.isEmpty
+          ? null
+          : _findPeer(selectedPeerId, state.valueOrNull);
       if (peer != null) {
-        await _repo.markConversationRead(user, peer);
-        activeMessages = await _repo.fetchThread(user, peer);
+        final results = await Future.wait<dynamic>([
+          _repo.fetchConversations(user, contacts: contacts),
+          _repo.fetchThread(user, peer),
+        ]);
+        conversations = results[0] as List<MessagingConversation>;
+        final activeMessages = results[1] as List<ChatMessage>;
+        final hasUnread = activeMessages.any(
+          (m) => m.senderId == peer.id && m.recipientId == user.id && !m.isRead,
+        );
+        if (hasUnread) {
+          unawaited(
+            _repo.markConversationRead(user, peer).catchError((_) {}),
+          );
+        }
+        return MessagingWorkspaceState(
+          contacts: contacts,
+          conversations:
+              hasUnread ? _clearUnreadFor(conversations, peer.id) : conversations,
+          selectedPeerId: selectedPeerId,
+          activeMessages: hasUnread
+              ? [
+                  for (final m in activeMessages)
+                    if (m.senderId == peer.id && !m.isRead)
+                      m.copyWith(isRead: true)
+                    else
+                      m,
+                ]
+              : activeMessages,
+        );
       }
+      conversations = await _repo.fetchConversations(user, contacts: contacts);
     }
-    final refreshedConversations = selectedPeerId != null
-        ? await _repo.fetchConversations(user, contacts: contacts)
-        : conversations;
+
     return MessagingWorkspaceState(
       contacts: contacts,
-      conversations: refreshedConversations,
+      conversations: conversations,
       selectedPeerId: selectedPeerId,
-      activeMessages: activeMessages,
+      activeMessages: selectedPeerId == null
+          ? const []
+          : (state.valueOrNull?.activeMessages ?? const []),
     );
   }
 
-  Future<void> refresh({bool preserveSelection = true}) async {
+  /// Conversations load in parallel with contacts, so they could not use the
+  /// freshly resolved roles. Apply them now: a Super Admin contact, or any
+  /// contact replacing an email-less stub built from a cached message, wins.
+  List<MessagingConversation> _reconcileWithContacts(
+    List<MessagingConversation> conversations,
+    List<MessagingParticipant> contacts,
+  ) {
+    final byId = {for (final p in contacts) p.id: p};
+    return [
+      for (final c in conversations)
+        if (byId[c.participant.id] case final known?
+            when known.role != c.participant.role &&
+                (known.role == UserRole.superAdmin ||
+                    c.participant.email.trim().isEmpty))
+          MessagingConversation(
+            id: c.id,
+            participant: c.participant.email.trim().isEmpty
+                ? known
+                : c.participant.copyWith(role: known.role),
+            lastMessage: c.lastMessage,
+            unreadCount: c.unreadCount,
+          )
+        else
+          c,
+    ];
+  }
+
+  MessagingParticipant? _findPeer(
+    String peerId,
+    MessagingWorkspaceState? current,
+  ) {
+    if (current == null) return null;
+    for (final c in current.conversations) {
+      if (c.participant.id == peerId) return c.participant;
+    }
+    for (final p in current.contacts) {
+      if (p.id == peerId) return p;
+    }
+    return null;
+  }
+
+  Future<void> refresh({
+    bool preserveSelection = true,
+    bool includeContacts = true,
+  }) async {
+    if (_isRefreshing) return;
     final user = ref.read(currentUserProvider);
     if (user == null || !user.isActive || !isRoleAllowedInMessaging(user.role)) {
       state = const AsyncData(MessagingWorkspaceState());
@@ -701,13 +875,36 @@ class MessagingController extends AsyncNotifier<MessagingWorkspaceState> {
     }
     final previous = state.valueOrNull;
     final selectedPeer = preserveSelection ? previous?.selectedPeerId : null;
+    final needContacts =
+        includeContacts || previous == null || previous.contacts.isEmpty;
+    _isRefreshing = true;
     try {
-      final loaded = await _loadWorkspace(user, selectedPeerId: selectedPeer);
+      final loaded = await _loadWorkspace(
+        user,
+        selectedPeerId: selectedPeer,
+        includeContacts: needContacts,
+        cachedContacts: previous?.contacts ?? const [],
+      );
+      // Keep any optimistic messages that are still in flight.
+      final latest = state.valueOrNull;
+      if (latest != null && latest.selectedPeerId == loaded.selectedPeerId) {
+        final pending = latest.activeMessages
+            .where((m) => m.id.startsWith('temp:'))
+            .toList();
+        if (pending.isNotEmpty) {
+          state = AsyncData(
+            loaded.copyWith(activeMessages: [...loaded.activeMessages, ...pending]),
+          );
+          return;
+        }
+      }
       state = AsyncData(loaded);
     } catch (e, st) {
       if (previous == null) {
         state = AsyncError(e, st);
       }
+    } finally {
+      _isRefreshing = false;
     }
   }
 
@@ -717,17 +914,53 @@ class MessagingController extends AsyncNotifier<MessagingWorkspaceState> {
       return;
     }
     final current = state.valueOrNull ?? const MessagingWorkspaceState();
-    await _repo.markConversationRead(user, peer);
-    final messages = await _repo.fetchThread(user, peer);
-    final conversations = await _repo.fetchConversations(
-      user,
-      contacts: current.contacts,
-    );
+    final existingConv = current.conversations
+        .where((c) => c.participant.id == peer.id)
+        .firstOrNull;
+    final hadUnread = (existingConv?.unreadCount ?? 0) > 0;
+
+    // Show the selected conversation immediately without waiting on the network.
     state = AsyncData(
       current.copyWith(
         selectedPeerId: peer.id,
-        activeMessages: messages,
-        conversations: conversations,
+        activeMessages: current.selectedPeerId == peer.id
+            ? current.activeMessages
+            : const [],
+        conversations:
+            hadUnread ? _clearUnreadFor(current.conversations, peer.id) : current.conversations,
+      ),
+    );
+
+    if (hadUnread) {
+      unawaited(_repo.markConversationRead(user, peer).catchError((_) {}));
+    }
+
+    final messages = await _repo.fetchThread(user, peer);
+    // Discard stale responses if the user switched to another chat meanwhile.
+    final latest = state.valueOrNull;
+    if (latest == null || latest.selectedPeerId != peer.id) return;
+
+    final threadHasUnread = messages.any(
+      (m) => m.senderId == peer.id && m.recipientId == user.id && !m.isRead,
+    );
+    if (threadHasUnread && !hadUnread) {
+      unawaited(_repo.markConversationRead(user, peer).catchError((_) {}));
+    }
+
+    state = AsyncData(
+      latest.copyWith(
+        activeMessages: threadHasUnread
+            ? [
+                for (final m in messages)
+                  if (m.senderId == peer.id && !m.isRead)
+                    m.copyWith(isRead: true)
+                  else
+                    m,
+              ]
+            : messages,
+        conversations: threadHasUnread
+            ? _clearUnreadFor(latest.conversations, peer.id)
+            : latest.conversations,
       ),
     );
   }
@@ -740,34 +973,92 @@ class MessagingController extends AsyncNotifier<MessagingWorkspaceState> {
     );
   }
 
-  Future<void> sendText(String rawText) async {
+  Future<void> sendText(
+    String rawText, {
+    int? ticketId,
+    String? ticketNo,
+  }) async {
     final user = ref.read(currentUserProvider);
     final current = state.valueOrNull;
     final peer = current?.selectedParticipant;
     if (user == null || current == null || peer == null) {
       throw const RepositoryException('Please select a recipient first');
     }
-    state = AsyncData(current.copyWith(sending: true));
+    final validated = validateTextOnlyMessage(rawText);
+    if (validated.error != null || validated.text == null) {
+      throw RepositoryException(validated.error ?? 'Please enter a message');
+    }
+
+    // Optimistic insert: display the bubble immediately like WhatsApp.
+    final tempId = 'temp:${DateTime.now().microsecondsSinceEpoch}';
+    final optimistic = ChatMessage(
+      id: tempId,
+      conversationId: directConversationIdFor(user.id, peer.id),
+      senderId: user.id,
+      senderName: user.name.trim().isEmpty
+          ? messagingRoleLabel(user.role)
+          : user.name.trim(),
+      senderRole: user.role,
+      recipientId: peer.id,
+      text: validated.text!,
+      createdAt: DateTime.now(),
+      isRead: false,
+      ticketId: ticketId,
+      ticketNo: ticketNo,
+    );
+    state = AsyncData(
+      current.copyWith(
+        activeMessages: [...current.activeMessages, optimistic],
+        conversations: _upsertConversation(
+          current.conversations,
+          currentUser: user,
+          peer: peer,
+          lastMessage: optimistic,
+          unreadCount: 0,
+        ),
+        sending: true,
+      ),
+    );
+
     try {
-      await _repo.sendTextMessage(
+      final saved = await _repo.sendTextMessage(
         currentUser: user,
         recipient: peer,
-        rawText: rawText,
+        rawText: validated.text!,
+        ticketId: ticketId,
+        ticketNo: ticketNo,
       );
-      final messages = await _repo.fetchThread(user, peer);
-      final conversations = await _repo.fetchConversations(
-        user,
-        contacts: current.contacts,
-      );
+      final latest = state.valueOrNull;
+      if (latest == null) return;
+      final updatedMessages = latest.selectedPeerId == peer.id
+          ? [
+              for (final m in latest.activeMessages)
+                m.id == tempId ? saved : m,
+            ]
+          : latest.activeMessages;
       state = AsyncData(
-        current.copyWith(
-          conversations: conversations,
-          activeMessages: messages,
+        latest.copyWith(
+          conversations: _upsertConversation(
+            latest.conversations,
+            currentUser: user,
+            peer: peer,
+            lastMessage: saved,
+            unreadCount: 0,
+          ),
+          activeMessages: updatedMessages,
           sending: false,
         ),
       );
     } catch (_) {
-      state = AsyncData(current.copyWith(sending: false));
+      final latest = state.valueOrNull;
+      if (latest != null) {
+        final rolledBack = latest.activeMessages
+            .where((m) => m.id != tempId)
+            .toList();
+        state = AsyncData(
+          latest.copyWith(activeMessages: rolledBack, sending: false),
+        );
+      }
       rethrow;
     }
   }

@@ -9,9 +9,6 @@ class _FakeFreeEstimatesRepository extends FreeEstimatesRepository {
   int? submittedEquipmentId;
   String? submittedCustomEquipment;
   String? submittedService;
-  bool? submittedIsCustomService;
-  int? submittedFallbackEquipmentId;
-  String? submittedFallbackService;
   String? submittedProblemDescription;
 
   @override
@@ -29,9 +26,6 @@ class _FakeFreeEstimatesRepository extends FreeEstimatesRepository {
     int? equipmentId,
     String? customEquipment,
     required String service,
-    bool isCustomService = false,
-    int? fallbackEquipmentId,
-    String? fallbackService,
     required String problemDescription,
     required String customerName,
     required String phoneNumber,
@@ -40,9 +34,6 @@ class _FakeFreeEstimatesRepository extends FreeEstimatesRepository {
     submittedEquipmentId = equipmentId;
     submittedCustomEquipment = customEquipment;
     submittedService = service;
-    submittedIsCustomService = isCustomService;
-    submittedFallbackEquipmentId = fallbackEquipmentId;
-    submittedFallbackService = fallbackService;
     submittedProblemDescription = problemDescription;
     return 'EST-999001';
   }
@@ -139,10 +130,9 @@ void main() {
     expect(find.text('Maintenance'), findsOneWidget);
     await tester.tap(find.text('Other').last);
     await tester.pumpAndSettle();
-
-    await tester.enterText(
+    expect(
       find.byKey(const ValueKey('get-estimate-service-other')),
-      'Compressor Overhaul',
+      findsNothing,
     );
 
     await tester.enterText(
@@ -167,10 +157,7 @@ void main() {
 
     expect(repo.submittedEquipmentId, isNull);
     expect(repo.submittedCustomEquipment, 'Deep Blast Freezer');
-    expect(repo.submittedService, 'Compressor Overhaul');
-    expect(repo.submittedIsCustomService, isTrue);
-    expect(repo.submittedFallbackEquipmentId, 10);
-    expect(repo.submittedFallbackService, 'Repair');
+    expect(repo.submittedService, 'Other');
     expect(find.text('Estimate requested!'), findsOneWidget);
     expect(find.text('EST-999001'), findsOneWidget);
   });

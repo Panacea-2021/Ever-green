@@ -194,9 +194,7 @@ bool parseUserIsActive(Map<String, dynamic> json, {bool defaultValue = true}) {
     }
   }
   final status = json['status']?.toString().trim().toLowerCase();
-  if (status == 'inactive' ||
-      status == 'deactivated' ||
-      status == 'disabled') {
+  if (status == 'inactive' || status == 'deactivated' || status == 'disabled') {
     return false;
   }
   if (status == 'active') return true;
@@ -338,7 +336,9 @@ class User {
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
       // Prefer created_by_name (the resolved name from getAllUser) over created_by (the ID/phone)
-      createdBy: json['created_by_name']?.toString() ?? json['created_by']?.toString() ?? json['createdBy']?.toString(),
+      createdBy: json['created_by_name']?.toString() ??
+          json['created_by']?.toString() ??
+          json['createdBy']?.toString(),
     );
   }
 
@@ -364,7 +364,8 @@ class User {
       profilePictureUrl: json['profilePictureUrl'] as String?,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? ''),
-      createdBy: json['createdBy']?.toString() ?? json['created_by']?.toString(),
+      createdBy:
+          json['createdBy']?.toString() ?? json['created_by']?.toString(),
     );
   }
 

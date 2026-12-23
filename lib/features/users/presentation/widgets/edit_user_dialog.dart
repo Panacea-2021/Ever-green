@@ -115,8 +115,7 @@ class _EditUserDialogState extends State<EditUserDialog> {
         ? widget.initialAccessType!.trim()
         : widget.initialRole.label,
   );
-  late final TextEditingController _companySearch =
-      TextEditingController();
+  late final TextEditingController _companySearch = TextEditingController();
   late final Set<int> _selectedCompanies = {...widget.initialCompanyIds};
   String _companyQuery = '';
   bool _passwordVisible = true;
@@ -296,25 +295,29 @@ class _EditUserDialogState extends State<EditUserDialog> {
   Future<void> _pickAvatar() async {
     if (_pickingAvatar) return;
     final hasPhoto = _pickedAvatar != null ||
-        (!_clearAvatar && (widget.initialAvatarUrl?.trim().isNotEmpty ?? false));
+        (!_clearAvatar &&
+            (widget.initialAvatarUrl?.trim().isNotEmpty ?? false));
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text(
           'Profile picture',
-          style: TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
+          style:
+              TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
               leading: const Icon(Icons.camera_alt, color: AppColors.primary),
-              title: const Text('Take photo', style: TextStyle(fontFamily: 'Montserrat')),
+              title: const Text('Take photo',
+                  style: TextStyle(fontFamily: 'Montserrat')),
               onTap: () => Navigator.pop(ctx, 'camera'),
             ),
             ListTile(
-              leading: const Icon(Icons.photo_library, color: AppColors.primary),
+              leading:
+                  const Icon(Icons.photo_library, color: AppColors.primary),
               title: const Text(
                 'Choose from gallery',
                 style: TextStyle(fontFamily: 'Montserrat'),
@@ -323,7 +326,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
             ),
             if (hasPhoto)
               ListTile(
-                leading: const Icon(Icons.delete_outline, color: AppColors.error),
+                leading:
+                    const Icon(Icons.delete_outline, color: AppColors.error),
                 title: const Text(
                   'Remove photo',
                   style: TextStyle(fontFamily: 'Montserrat'),
@@ -573,7 +577,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
                 errorText: _phoneError,
                 onChanged: (value) {
                   final norm = normalizeMobileDigits(value);
-                  final initialNorm = normalizeMobileDigits(widget.initialPhone);
+                  final initialNorm =
+                      normalizeMobileDigits(widget.initialPhone);
                   String? nextErr = Validators.mobileInput(norm);
                   if (nextErr == null &&
                       norm.length == 10 &&
@@ -681,7 +686,8 @@ class _EditUserDialogState extends State<EditUserDialog> {
                     for (final role in widget.roleChoices)
                       DropdownMenuItem(
                         value: role,
-                        child: Text(role.label, overflow: TextOverflow.ellipsis),
+                        child:
+                            Text(role.label, overflow: TextOverflow.ellipsis),
                       ),
                   ],
                   onChanged: (role) {

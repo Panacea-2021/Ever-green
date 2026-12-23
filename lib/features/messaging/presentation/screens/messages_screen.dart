@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -10,6 +11,18 @@ import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/messaging_repository.dart';
 import '../../domain/messaging_models.dart';
+
+class _TicketAttachment {
+  final int id;
+  final String ticketNo;
+  final String name;
+
+  const _TicketAttachment({
+    required this.id,
+    required this.ticketNo,
+    this.name = '',
+  });
+}
 
 /// Text-only direct messaging workspace for Super Admin, EG Manager,
 /// Company Manager, and Client (POC).
@@ -33,11 +46,13 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
 
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _composerController = TextEditingController();
+  final FocusNode _composerFocusNode = FocusNode();
   final ScrollController _threadScrollController = ScrollController();
 
   UserRole? _roleFilter;
   String _searchQuery = '';
   String? _composerError;
+  _TicketAttachment? _selectedTicket;
   Timer? _pollTimer;
 
   bool get _isWebLayout => widget.isWebOverride ?? kIsWeb;
@@ -45,9 +60,12 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
   @override
   void initState() {
     super.initState();
-    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    // Lightweight non-overlapping background poll (conversations + open thread only).
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (mounted) {
-        ref.read(messagingControllerProvider.notifier).refresh();
+        ref
+            .read(messagingControllerProvider.notifier)
+            .refresh(includeContacts: false);
       }
     });
   }
@@ -57,6 +75,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     _pollTimer?.cancel();
     _searchController.dispose();
     _composerController.dispose();
+    _composerFocusNode.dispose();
     _threadScrollController.dispose();
     super.dispose();
   }
@@ -76,16 +95,29 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
       setState(() => _composerError = validated.error);
       return;
     }
+    final text = validated.text!;
     setState(() => _composerError = null);
+    // Clear and scroll immediately for instant WhatsApp-like feedback.
+    _composerController.clear();
+    _composerFocusNode.requestFocus();
+    _scrollToBottom();
     try {
-      await ref
-          .read(messagingControllerProvider.notifier)
-          .sendText(validated.text!);
+      await ref.read(messagingControllerProvider.notifier).sendText(
+        text,
+        ticketId: _selectedTicket?.id,
+        ticketNo: _selectedTicket?.ticketNo,
+      );
+      if (mounted) setState(() => _selectedTicket = null);
       if (!mounted) return;
-      _composerController.clear();
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
+      if (_composerController.text.isEmpty) {
+        _composerController.text = text;
+        _composerController.selection = TextSelection.fromPosition(
+          TextPosition(offset: text.length),
+        );
+      }
       final message =
           e is RepositoryException ? e.message : 'Could not send message';
       ScaffoldMessenger.of(context).showSnackBar(
@@ -181,6 +213,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _green,
                   foregroundColor: Colors.white,
+                  minimumSize: const Size(120, 44),
                 ),
                 child: const Text('Retry'),
               ),
@@ -872,24 +905,218 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                 color: isMine ? Colors.white : _ink,
               ),
             ),
-            const SizedBox(height: 4),
-            Align(
-              alignment: Alignment.bottomRight,
-              child: Text(
-                _formatTime(msg.createdAt),
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 10,
+            if (msg.ticketNo != null && msg.ticketNo!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: 320,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
                   color: isMine
-                      ? Colors.white.withValues(alpha: 0.78)
-                      : _muted,
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : _greenSoft,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isMine
+                        ? Colors.white.withValues(alpha: 0.28)
+                        : _border,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.confirmation_number_outlined,
+                      size: 17,
+                      color: isMine ? Colors.white : _green,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'Ticket ${msg.ticketNo}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: isMine ? Colors.white : _green,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
+            ],
+            const SizedBox(height: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Text(
+                  _formatTime(msg.createdAt),
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 10,
+                    color: isMine
+                        ? Colors.white.withValues(alpha: 0.78)
+                        : _muted,
+                  ),
+                ),
+                if (isMine) ...[
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: msg.isRead ? 'Seen' : 'Sent',
+                    child: Icon(
+                      Icons.done_all_rounded,
+                      size: 15,
+                      color: msg.isRead
+                          ? const Color(0xFF8ECFFF)
+                          : Colors.white.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _showTicketPicker() async {
+    final controller = TextEditingController();
+    final repo = ref.read(messagingRepositoryProvider);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final query = controller.text.trim();
+            return AlertDialog(
+              title: const Text(
+                'Attach a ticket',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              content: SizedBox(
+                width: 460,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: controller,
+                      autofocus: true,
+                      onChanged: (_) => setDialogState(() {}),
+                      decoration: const InputDecoration(
+                        hintText: 'Search by Ticket ID',
+                        prefixIcon: Icon(Icons.search),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 280,
+                      child: query.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'Enter a Ticket ID to search.',
+                                style: TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  color: _muted,
+                                ),
+                              ),
+                            )
+                          : FutureBuilder<List<Map<String, dynamic>>>(
+                              future: repo.searchTasksByTicketId(query),
+                              builder: (context, snapshot) {
+                                if (snapshot.connectionState ==
+                                    ConnectionState.waiting) {
+                                  return const Center(
+                                    child: CircularProgressIndicator(
+                                      color: _green,
+                                    ),
+                                  );
+                                }
+                                if (snapshot.hasError) {
+                                  return const Center(
+                                    child: Text(
+                                      'Could not search tickets.',
+                                      style: TextStyle(color: _muted),
+                                    ),
+                                  );
+                                }
+                                final rows = snapshot.data ?? const [];
+                                if (rows.isEmpty) {
+                                  return const Center(
+                                    child: Text(
+                                      'No matching tickets found.',
+                                      style: TextStyle(color: _muted),
+                                    ),
+                                  );
+                                }
+                                return ListView.separated(
+                                  itemCount: rows.length,
+                                  separatorBuilder: (_, __) =>
+                                      const Divider(height: 1),
+                                  itemBuilder: (_, index) {
+                                    final row = rows[index];
+                                    final id = row['id'] is num
+                                        ? (row['id'] as num).toInt()
+                                        : int.tryParse('${row['id']}') ?? 0;
+                                    final ticketNo =
+                                        '${row['ticket_no'] ?? ''}'.trim();
+                                    final name =
+                                        '${row['name'] ?? ''}'.trim();
+                                    return ListTile(
+                                      leading: const Icon(
+                                        Icons.confirmation_number_outlined,
+                                        color: _green,
+                                      ),
+                                      title: Text(
+                                        ticketNo.isEmpty
+                                            ? 'Ticket #$id'
+                                            : 'Ticket $ticketNo',
+                                        style: const TextStyle(
+                                          fontFamily: 'Montserrat',
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      subtitle: name.isEmpty ? null : Text(name),
+                                      onTap: () {
+                                        setState(() {
+                                          _selectedTicket = _TicketAttachment(
+                                            id: id,
+                                            ticketNo: ticketNo.isEmpty
+                                                ? '#$id'
+                                                : ticketNo,
+                                            name: name,
+                                          );
+                                        });
+                                        Navigator.of(dialogContext).pop();
+                                      },
+                                    );
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    controller.dispose();
   }
 
   Widget _buildTextOnlyComposer({required bool sending}) {
@@ -908,47 +1135,130 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (_selectedTicket != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 420),
+                padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+                decoration: BoxDecoration(
+                  color: _greenSoft,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: _border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.confirmation_number_outlined,
+                      size: 17,
+                      color: _green,
+                    ),
+                    const SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        'Ticket ${_selectedTicket!.ticketNo}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _green,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove ticket',
+                      onPressed: () =>
+                          setState(() => _selectedTicket = null),
+                      icon: const Icon(Icons.close, size: 16),
+                      color: _muted,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              IconButton(
+                tooltip: 'Attach a ticket (optional)',
+                onPressed: sending ? null : _showTicketPicker,
+                icon: const Icon(
+                  Icons.confirmation_number_outlined,
+                  color: _green,
+                ),
+                style: IconButton.styleFrom(
+                  backgroundColor: _greenSoft,
+                  minimumSize: const Size(44, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
-                child: TextField(
-                  key: const ValueKey('messages-text-input'),
-                  controller: _composerController,
-                  minLines: 1,
-                  maxLines: 4,
-                  maxLength: maxTextMessageLength,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _sendMessage(),
-                  onChanged: (_) {
-                    if (_composerError != null) {
-                      setState(() => _composerError = null);
+                child: Focus(
+                  onKeyEvent: (_, event) {
+                    if (_isWebLayout &&
+                        event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.enter &&
+                        !HardwareKeyboard.instance.isShiftPressed) {
+                      if (!sending) _sendMessage();
+                      return KeyEventResult.handled;
                     }
+                    return KeyEventResult.ignored;
                   },
-                  decoration: InputDecoration(
-                    hintText: 'Type a text message (text only)...',
-                    counterText: '',
-                    hintStyle: const TextStyle(
+                  child: TextField(
+                    key: const ValueKey('messages-text-input'),
+                    controller: _composerController,
+                    focusNode: _composerFocusNode,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: maxTextMessageLength,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) {
+                      if (!sending) _sendMessage();
+                    },
+                    onChanged: (_) {
+                      if (_composerError != null) {
+                        setState(() => _composerError = null);
+                      }
+                    },
+                    style: const TextStyle(
                       fontFamily: 'Montserrat',
                       fontSize: 13.5,
-                      color: _muted,
+                      color: _ink,
                     ),
-                    filled: true,
-                    fillColor: _surface,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: _border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: _border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: _green, width: 1.4),
+                    decoration: InputDecoration(
+                      hintText: 'Type a message...',
+                      counterText: '',
+                      hintStyle: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 13.5,
+                        color: _muted,
+                      ),
+                      filled: true,
+                      fillColor: _surface,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(color: _border),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(color: _border),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide:
+                            const BorderSide(color: _green, width: 1.4),
+                      ),
                     ),
                   ),
                 ),
@@ -963,6 +1273,10 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                     backgroundColor: _green,
                     foregroundColor: Colors.white,
                     elevation: 0,
+                    // Override AppTheme's global `Size(double.infinity, 48)` so
+                    // the button doesn't break Row layout and hide the input.
+                    minimumSize: const Size(0, 44),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),

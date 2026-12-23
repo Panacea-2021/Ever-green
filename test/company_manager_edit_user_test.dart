@@ -165,7 +165,8 @@ void main() {
       // for Company Manager.
       expect(find.byType(DropdownButtonFormField<UserRole>), findsNothing);
       expect(find.byKey(const ValueKey('locked-access-type')), findsNothing);
-      final accessTypeFinder = find.byKey(const ValueKey('editable-access-type'));
+      final accessTypeFinder =
+          find.byKey(const ValueKey('editable-access-type'));
       expect(accessTypeFinder, findsOneWidget);
       final editableAccessType = tester.widget<TextField>(accessTypeFinder);
       expect(editableAccessType.enabled, isNot(isFalse));

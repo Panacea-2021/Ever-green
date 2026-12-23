@@ -90,7 +90,9 @@ class _RecordingAmcRepo implements AmcRepository {
 }
 
 void main() {
-  test('duplicateMobileConflictMessage checks users and companies with exclusions', () {
+  test(
+      'duplicateMobileConflictMessage checks users and companies with exclusions',
+      () {
     const existingUsers = [
       User(
         id: '10',

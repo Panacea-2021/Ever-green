@@ -270,8 +270,8 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
     final path = GoRouter.maybeOf(context) != null
         ? GoRouterState.of(context).uri.path
         : Routes.usersList;
-    final onUsersList = path == Routes.usersList ||
-        path.startsWith('${Routes.usersList}/');
+    final onUsersList =
+        path == Routes.usersList || path.startsWith('${Routes.usersList}/');
     if (onUsersList) {
       setHeaderActions([
         WebHeaderAction(
@@ -326,17 +326,24 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
               for (final u in users) {
                 String section;
                 if (u.role == UserRole.superAdmin) {
-                  section = AppLocalizations.of(context)?.superAdmins ?? 'Super Admins';
+                  section = AppLocalizations.of(context)?.superAdmins ??
+                      'Super Admins';
                 } else if (u.role == UserRole.manager) {
-                  section = AppLocalizations.of(context)?.egManagersSection ?? 'EG Managers';
+                  section = AppLocalizations.of(context)?.egManagersSection ??
+                      'EG Managers';
                 } else if (u.role == UserRole.clientAdmin) {
-                  section = AppLocalizations.of(context)?.companyManagersSection ?? 'Company Managers';
+                  section =
+                      AppLocalizations.of(context)?.companyManagersSection ??
+                          'Company Managers';
                 } else if (u.role == UserRole.client) {
                   section = AppLocalizations.of(context)?.pocsSection ?? 'POCs';
                 } else if (u.role.isTechnicianLevel) {
-                  section = AppLocalizations.of(context)?.serviceEngineersSection ?? 'Service Engineers';
+                  section =
+                      AppLocalizations.of(context)?.serviceEngineersSection ??
+                          'Service Engineers';
                 } else {
-                  section = AppLocalizations.of(context)?.othersSection ?? 'Others';
+                  section =
+                      AppLocalizations.of(context)?.othersSection ?? 'Others';
                 }
                 grouped.putIfAbsent(section, () => []).add(u);
               }
@@ -372,7 +379,9 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
                             const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 2,),
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFE8F5E9),
                                 borderRadius: BorderRadius.circular(10),
@@ -585,227 +594,242 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
               ),
             ],
           ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 10, 16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: SizedBox(
-                      width: 86,
-                      height: 104,
-                      child: FittedBox(
-                        fit: BoxFit.cover,
-                        clipBehavior: Clip.hardEdge,
-                        child: _buildAvatar(user),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 10, 16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: SizedBox(
+                        width: 86,
+                        height: 104,
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          clipBehavior: Clip.hardEdge,
+                          child: _buildAvatar(user),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                user.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontFamily: 'Montserrat',
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: _webInk,
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  user.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: 'Montserrat',
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: _webInk,
+                                  ),
                                 ),
                               ),
-                            ),
-                            SizedBox(
-                              width: 32,
-                              height: 28,
-                              child: Center(
-                                child: _busyId == user.id
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: _addGreen,
-                                        ),
-                                      )
-                                    : _buildMoreMenu(user),
+                              SizedBox(
+                                width: 32,
+                                height: 28,
+                                child: Center(
+                                  child: _busyId == user.id
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: _addGreen,
+                                          ),
+                                        )
+                                      : _buildMoreMenu(user),
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: user.isActive
-                                    ? _footerBg
-                                    : const Color(0xFFFDECEC),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: user.isActive ? _green : const Color(0xFFC62828),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    user.isActive ? (AppLocalizations.of(context)?.active ?? 'Active') : (AppLocalizations.of(context)?.inactive ?? 'Inactive'),
-                                    style: TextStyle(
-                                      fontFamily: 'Montserrat',
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: user.isActive ? _green : const Color(0xFFC62828),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (user.role.isTechnicianLevel)
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
                                   vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: _roleBadgeColor(user.role),
+                                  color: user.isActive
+                                      ? _footerBg
+                                      : const Color(0xFFFDECEC),
                                   borderRadius: BorderRadius.circular(20),
                                 ),
-                                child: Text(
-                                  user.role.label,
-                                  style: const TextStyle(
-                                    fontFamily: 'Montserrat',
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF14201A),
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        color: user.isActive
+                                            ? _green
+                                            : const Color(0xFFC62828),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      user.isActive
+                                          ? (AppLocalizations.of(context)
+                                                  ?.active ??
+                                              'Active')
+                                          : (AppLocalizations.of(context)
+                                                  ?.inactive ??
+                                              'Inactive'),
+                                      style: TextStyle(
+                                        fontFamily: 'Montserrat',
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: user.isActive
+                                            ? _green
+                                            : const Color(0xFFC62828),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        _webInfoRow(
-                          Icons.email_outlined,
-                          AppLocalizations.of(context)?.email ?? 'Email',
-                          user.email.isEmpty ? '-' : user.email,
-                        ),
-                        const SizedBox(height: 7),
-                        _webInfoRow(
-                          Icons.phone_outlined,
-                          AppLocalizations.of(context)?.mobile ?? 'Mobile',
-                          user.mobile,
-                        ),
-                        const SizedBox(height: 7),
-                        _webInfoRow(
-                          Icons.business_outlined,
-                          AppLocalizations.of(context)?.company ?? 'Company',
-                          user.companyNames.isEmpty ? (AppLocalizations.of(context)?.notAssigned ?? 'Not Assigned') : user.companyNames,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-              decoration: const BoxDecoration(
-                color: Color(0xFFF5F9F5),
-                border: Border(top: BorderSide(color: _webLine)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.calendar_today_outlined,
-                    size: 14,
-                    color: _addGreen,
-                  ),
-                  const SizedBox(width: 8),
-                  RichText(
-                    text: TextSpan(
-                      style: const TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
+                              if (user.role.isTechnicianLevel)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _roleBadgeColor(user.role),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    user.role.label,
+                                    style: const TextStyle(
+                                      fontFamily: 'Montserrat',
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF14201A),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          _webInfoRow(
+                            Icons.email_outlined,
+                            AppLocalizations.of(context)?.email ?? 'Email',
+                            user.email.isEmpty ? '-' : user.email,
+                          ),
+                          const SizedBox(height: 7),
+                          _webInfoRow(
+                            Icons.phone_outlined,
+                            AppLocalizations.of(context)?.mobile ?? 'Mobile',
+                            user.mobile,
+                          ),
+                          const SizedBox(height: 7),
+                          _webInfoRow(
+                            Icons.business_outlined,
+                            AppLocalizations.of(context)?.company ?? 'Company',
+                            user.companyNames.isEmpty
+                                ? (AppLocalizations.of(context)?.notAssigned ??
+                                    'Not Assigned')
+                                : user.companyNames,
+                          ),
+                        ],
                       ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF5F9F5),
+                  border: Border(top: BorderSide(color: _webLine)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.calendar_today_outlined,
+                      size: 14,
+                      color: _addGreen,
+                    ),
+                    const SizedBox(width: 8),
+                    RichText(
+                      text: TextSpan(
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: 'Created On ',
+                            style: TextStyle(
+                              color: Colors.black.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          TextSpan(
+                            text: ':  ${_formatDate(user.createdAt)}',
+                            style: const TextStyle(color: _webInk),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        TextSpan(
-                          text: 'Created On ',
-                          style: TextStyle(
-                            color: Colors.black.withValues(alpha: 0.45),
-                          ),
+                        const Icon(
+                          Icons.person_add_alt_1_outlined,
+                          size: 14,
+                          color: _addGreen,
                         ),
-                        TextSpan(
-                          text: ':  ${_formatDate(user.createdAt)}',
-                          style: const TextStyle(color: _webInk),
+                        const SizedBox(width: 6),
+                        RichText(
+                          text: TextSpan(
+                            style: const TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            children: [
+                              TextSpan(
+                                text:
+                                    '${AppLocalizations.of(context)?.createdBy ?? 'Created By'}: ',
+                                style: TextStyle(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                ),
+                              ),
+                              TextSpan(
+                                text: _creatorName(user.createdBy) ?? 'null',
+                                style: const TextStyle(
+                                  color: Color(0xFF1A1A1A),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  const Spacer(),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.person_add_alt_1_outlined,
-                        size: 14,
-                        color: _addGreen,
-                      ),
-                      const SizedBox(width: 6),
-                      RichText(
-                        text: TextSpan(
-                          style: const TextStyle(
-                            fontFamily: 'Montserrat',
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          children: [
-                            TextSpan(
-                              text: '${AppLocalizations.of(context)?.createdBy ?? 'Created By'}: ',
-                              style: TextStyle(
-                                color: Colors.black.withValues(alpha: 0.45),
-                              ),
-                            ),
-                            TextSpan(
-                              text: _creatorName(user.createdBy) ?? 'null',
-                              style: const TextStyle(
-                                color: Color(0xFF1A1A1A),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -951,7 +975,8 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
             isDense: true,
             filled: true,
             fillColor: Colors.white,
-            hintText: AppLocalizations.of(context)?.searchUsers ?? 'Search Users',
+            hintText:
+                AppLocalizations.of(context)?.searchUsers ?? 'Search Users',
             hintStyle: TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 16,
@@ -1717,9 +1742,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
         );
     if (!mounted) return;
 
-    if (makingInactive &&
-        user.role.isTechnicianLevel &&
-        result.isLeft()) {
+    if (makingInactive && user.role.isTechnicianLevel && result.isLeft()) {
       final failure = result.fold((l) => l, (_) => null);
       if (failure != null && UsersRepository.isActiveTasksConflict(failure)) {
         await _deactivateWithReassign(
