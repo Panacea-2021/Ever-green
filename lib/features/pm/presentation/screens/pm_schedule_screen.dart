@@ -506,24 +506,39 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 1400
+        final columns = constraints.maxWidth >= 700
             ? 5
-            : constraints.maxWidth >= 1100
-                ? 4
-                : constraints.maxWidth >= 700
-                    ? 3
-                    : constraints.maxWidth >= 480
-                        ? 2
-                        : 1;
-        const gap = 14.0;
+            : constraints.maxWidth >= 480
+                ? 3
+                : constraints.maxWidth >= 340
+                    ? 2
+                    : 1;
+        const gap = 10.0;
+        const tileHeight = 60.0;
         final tileWidth =
             (constraints.maxWidth - gap * (columns - 1)) / columns;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
+        return Column(
           children: [
-            for (var i = 0; i < labels.length; i++)
-              _buildWebTile(i, labels, counts, tileWidth),
+            for (var i = 0; i < labels.length; i += columns)
+              Padding(
+                padding: EdgeInsets.only(
+                  bottom: i + columns < labels.length ? gap : 0,
+                ),
+                child: Row(
+                  children: [
+                    for (var j = i; j < i + columns; j++) ...[
+                      if (j > i) const SizedBox(width: gap),
+                      SizedBox(
+                        width: tileWidth,
+                        height: tileHeight,
+                        child: j < labels.length
+                            ? _buildWebTile(j, labels, counts, tileWidth)
+                            : null,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
           ],
         );
       },
@@ -568,33 +583,32 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(12),
         hoverColor: color.withValues(alpha: 0.04),
         splashColor: color.withValues(alpha: 0.08),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
-          constraints: const BoxConstraints(minHeight: 92),
-          padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: border, width: selected ? 1.4 : 1),
             boxShadow: [
               BoxShadow(
                 color: selected
                     ? color.withValues(alpha: 0.14)
                     : Colors.black.withValues(alpha: 0.04),
-                blurRadius: selected ? 18 : 10,
-                offset: const Offset(0, 6),
+                blurRadius: selected ? 12 : 6,
+                offset: const Offset(0, 3),
               ),
             ],
           ),
           child: Row(
             children: [
               Container(
-                width: 46,
-                height: 46,
+                width: 30,
+                height: 30,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
@@ -604,12 +618,12 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: color.withValues(alpha: 0.12)),
                 ),
-                child: Icon(icon, size: 22, color: color),
+                child: Icon(icon, size: 16, color: color),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -619,20 +633,20 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
                       count == null ? '--' : '$count',
                       style: TextStyle(
                         fontFamily: 'Montserrat',
-                        fontSize: 24,
+                        fontSize: 17,
                         height: 1.0,
                         fontWeight: FontWeight.w800,
                         color: selected ? color : const Color(0xFF16261D),
                       ),
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 3),
                     Text(
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontFamily: 'Montserrat',
-                        fontSize: 12.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: selected
                             ? color.withValues(alpha: 0.9)
@@ -642,11 +656,11 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                width: 22,
-                height: 22,
+                width: 16,
+                height: 16,
                 decoration: BoxDecoration(
                   color: selected ? color : Colors.transparent,
                   shape: BoxShape.circle,
@@ -656,7 +670,7 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
                 ),
                 child: Icon(
                   Icons.check,
-                  size: 13,
+                  size: 10,
                   color: selected ? Colors.white : Colors.transparent,
                 ),
               ),
@@ -2148,6 +2162,10 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
   }
 
   void _openAddSheet() {
+    if (kIsWeb) {
+      _openWebAddDialog();
+      return;
+    }
     final equipController = TextEditingController();
     final companyController = TextEditingController();
     Equipment? equipment;
@@ -2353,6 +2371,471 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
           },
         );
       },
+    );
+  }
+
+  /// Centered "New PM Schedule" dialog (web).
+  void _openWebAddDialog() {
+    final equipController = TextEditingController();
+    final companyController = TextEditingController();
+    Equipment? equipment;
+    Company? company;
+    var saving = false;
+    String? error;
+    PmFrequency frequency = PmFrequency.quarterly;
+    DateTime nextDue = DateTime.now().add(const Duration(days: 30));
+
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialog) {
+            Future<void> submit() async {
+              final selected = equipment;
+              if (selected == null || company == null) {
+                setDialog(() => error = 'Equipment and company are required');
+                return;
+              }
+              setDialog(() {
+                saving = true;
+                error = null;
+              });
+              try {
+                await ref.read(pmApiProvider).create(
+                      equipmentId: selected.id,
+                      frequency: frequency,
+                      nextDue: nextDue,
+                    );
+                ref.invalidate(pmProvider);
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (ctx.mounted) {
+                  setDialog(() {
+                    saving = false;
+                    error = '$e';
+                  });
+                }
+              }
+            }
+
+            return Dialog(
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              insetPadding:
+                  const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 540),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 22, 16, 18),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: _green.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(
+                                Icons.event_repeat_outlined,
+                                color: _green,
+                                size: 22,
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'New PM Schedule',
+                                    style: TextStyle(
+                                      fontFamily: 'Montserrat',
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF16261D),
+                                    ),
+                                  ),
+                                  SizedBox(height: 3),
+                                  Text(
+                                    'Set up recurring preventive maintenance',
+                                    style: TextStyle(
+                                      fontFamily: 'Montserrat',
+                                      fontSize: 12.5,
+                                      color: Color(0xFF66756D),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Close',
+                              onPressed:
+                                  saving ? null : () => Navigator.pop(ctx),
+                              icon: const Icon(
+                                Icons.close,
+                                color: Color(0xFF66756D),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1, color: _webLine),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _webDialogLabel('Equipment'),
+                            _webPickerField(
+                              hint: 'Select equipment',
+                              controller: equipController,
+                              icon: Icons.build_outlined,
+                              onTap: () async {
+                                final picked =
+                                    await _pickEquipment(ctx, company);
+                                if (picked == null) return;
+                                setDialog(() {
+                                  error = null;
+                                  equipment = picked;
+                                  equipController.text = picked.name;
+                                  final c = picked.company;
+                                  if (c != null) {
+                                    company = c;
+                                    companyController.text = c.displayName;
+                                  }
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 16),
+                            _webDialogLabel('Company'),
+                            _webPickerField(
+                              hint: 'Select company',
+                              controller: companyController,
+                              icon: Icons.business_outlined,
+                              onTap: () async {
+                                final picked = await _pickCompany(ctx);
+                                if (picked == null) return;
+                                setDialog(() {
+                                  error = null;
+                                  if (company?.id != picked.id) {
+                                    equipment = null;
+                                    equipController.clear();
+                                  }
+                                  company = picked;
+                                  companyController.text = picked.displayName;
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 18),
+                            _webDialogLabel('Frequency'),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final f in PmFrequency.values)
+                                  _webFrequencyChip(
+                                    f.label,
+                                    selected: frequency == f,
+                                    onTap: () =>
+                                        setDialog(() => frequency = f),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 18),
+                            _webDialogLabel('First visit'),
+                            Material(
+                              color: const Color(0xFFF7F9F7),
+                              borderRadius: BorderRadius.circular(12),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () async {
+                                  final picked = await showDatePicker(
+                                    context: ctx,
+                                    initialDate: nextDue,
+                                    firstDate: DateTime(2020),
+                                    lastDate: DateTime(2035),
+                                  );
+                                  if (picked != null) {
+                                    setDialog(() => nextDue = picked);
+                                  }
+                                },
+                                child: Container(
+                                  height: 48,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: const Color(0xFFE2E8E3),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.calendar_today_outlined,
+                                        size: 18,
+                                        color: _green,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          _fmt(nextDue),
+                                          style: const TextStyle(
+                                            fontFamily: 'Montserrat',
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w500,
+                                            color: Color(0xFF16261D),
+                                          ),
+                                        ),
+                                      ),
+                                      const Text(
+                                        'Change',
+                                        style: TextStyle(
+                                          fontFamily: 'Montserrat',
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: _green,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (error != null) ...[
+                              const SizedBox(height: 14),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFDECEC),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.error_outline,
+                                      size: 18,
+                                      color: Color(0xFFD32F2F),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        error!,
+                                        style: const TextStyle(
+                                          fontFamily: 'Montserrat',
+                                          fontSize: 12.5,
+                                          color: Color(0xFFB71C1C),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Divider(height: 1, color: _webLine),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            SizedBox(
+                              height: 44,
+                              child: OutlinedButton(
+                                onPressed:
+                                    saving ? null : () => Navigator.pop(ctx),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 44),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 22,
+                                  ),
+                                  side: const BorderSide(
+                                    color: Color(0xFFD7E2DA),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Cancel',
+                                  style: TextStyle(
+                                    fontFamily: 'Montserrat',
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF3F4D45),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              height: 44,
+                              child: ElevatedButton(
+                                onPressed: saving ? null : submit,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _green,
+                                  disabledBackgroundColor:
+                                      _green.withValues(alpha: 0.6),
+                                  elevation: 0,
+                                  minimumSize: const Size(0, 44),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: saving
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text(
+                                        'Add Schedule',
+                                        style: TextStyle(
+                                          fontFamily: 'Montserrat',
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _webDialogLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF3F4D45),
+        ),
+      ),
+    );
+  }
+
+  Widget _webPickerField({
+    required String hint,
+    required TextEditingController controller,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: Color(0xFFE2E8E3)),
+    );
+    return TextField(
+      controller: controller,
+      readOnly: true,
+      onTap: onTap,
+      style: const TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 14,
+        color: Color(0xFF16261D),
+      ),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 14,
+          color: Color(0xFF9AA59F),
+        ),
+        prefixIcon: Icon(icon, size: 18, color: const Color(0xFF66756D)),
+        suffixIcon: const Icon(
+          Icons.keyboard_arrow_down_rounded,
+          color: Color(0xFF66756D),
+        ),
+        filled: true,
+        fillColor: const Color(0xFFF7F9F7),
+        isDense: true,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        border: border,
+        enabledBorder: border,
+        focusedBorder: border.copyWith(
+          borderSide: const BorderSide(color: _green, width: 1.4),
+        ),
+      ),
+    );
+  }
+
+  Widget _webFrequencyChip(
+    String label, {
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: selected ? _green : Colors.white,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? _green : const Color(0xFFD7E2DA),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (selected) ...[
+                const Icon(Icons.check, size: 14, color: Colors.white),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? Colors.white : const Color(0xFF3F4D45),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
