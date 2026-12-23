@@ -50,7 +50,6 @@ Future<void> pumpCard(
   TaskItem t, {
   VoidCallback? onReport,
   VoidCallback? onAssign,
-  VoidCallback? onToggleStar,
 }) {
   return tester.pumpWidget(
     MaterialApp(
@@ -61,7 +60,6 @@ Future<void> pumpCard(
             onTap: () {},
             onReport: onReport ?? () {},
             onAssign: onAssign,
-            onToggleStar: onToggleStar,
           ),
         ),
       ),
@@ -82,8 +80,9 @@ void main() {
     expect(find.text('Fridge not cooling'), findsOneWidget);
     expect(find.textContaining('Equipment : ', findRichText: true), findsOneWidget);
     expect(find.textContaining('Company : ', findRichText: true), findsOneWidget);
-    expect(find.textContaining('Ticket ID : TKT-12', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Ticket ID : EG-00012', findRichText: true), findsOneWidget);
     expect(find.textContaining('Created At : 01-10-2026', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Updated At : 02-10-2026', findRichText: true), findsOneWidget);
     expect(find.text('Reassign'), findsOneWidget);
     await tester.tap(find.text('Report'));
     await tester.tap(find.text('Reassign'));
@@ -105,16 +104,14 @@ void main() {
     expect(report.width, greaterThan(card.width * 0.8));
   });
 
-  testWidgets('star is filled for high priority and toggles when allowed', (tester) async {
-    var toggles = 0;
-    await pumpCard(tester, item(row()), onToggleStar: () => toggles++);
-    expect(find.byIcon(Icons.star), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.star));
-    expect(toggles, 1);
+  testWidgets('star is hidden on mobile task cards', (tester) async {
+    await pumpCard(tester, item(row()));
+    expect(find.byIcon(Icons.star), findsNothing);
+    expect(find.byIcon(Icons.star_border), findsNothing);
 
     await pumpCard(tester, item(row(priority: 'medium')));
-    expect(find.byIcon(Icons.star_border), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.star_border));
+    expect(find.byIcon(Icons.star), findsNothing);
+    expect(find.byIcon(Icons.star_border), findsNothing);
   });
 
   testWidgets('individual ticket shows contact and address', (tester) async {

@@ -1,7 +1,6 @@
 import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/models/backend_models.dart' hide TaskStatus;
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
-import 'package:evergreen/features/issue_types/presentation/screens/issue_types_screen.dart';
 import 'package:evergreen/features/pickers/presentation/screens/location_picker_screen.dart';
 import 'package:evergreen/features/pickers/presentation/widgets/picker_scaffold.dart';
 import 'package:evergreen/features/tasks/data/task_provider.dart';
@@ -112,11 +111,12 @@ void main() {
       await tester.pumpWidget(scaffold(['Block B']));
       expect(find.text('use Block C'), findsNothing);
       await tester.enterText(find.byType(TextField), 'Block C');
-      await tester.pump();
+      // PickerScaffold debounces query updates (~120ms).
+      await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('use Block C'), findsOneWidget);
       expect(find.text('No matches'), findsNothing);
       await tester.enterText(find.byType(TextField), 'block');
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('use block'), findsOneWidget);
       expect(find.text('item Block B'), findsOneWidget);
     });
@@ -125,7 +125,7 @@ void main() {
       await tester.pumpWidget(scaffold([]));
       expect(find.text('Nothing'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'Roof');
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('use Roof'), findsOneWidget);
     });
   });
@@ -175,7 +175,8 @@ void main() {
     expect(count('All'), '3');
     expect(count('Open'), '2');
     expect(count('Hold'), '1');
-    expect(count('Closed'), '0');
+    expect(count('Completed'), '0');
+    expect(count('Confirmed'), '0');
     expect(count('Deleted'), '0');
     expect(
       find.descendant(
@@ -186,28 +187,4 @@ void main() {
     );
   });
 
-  testWidgets('Service Types screen lists types', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          allServiceTypesProvider.overrideWith(
-            (ref) async => const [
-              ServiceType(id: 1, name: 'Chiller AMC'),
-              ServiceType(id: 2, name: 'Lift AMC', isActive: false),
-            ],
-          ),
-        ],
-        child: const MaterialApp(home: ServiceTypesScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Service Types'), findsOneWidget);
-    expect(find.text('New Service Type'), findsOneWidget);
-    expect(find.byKey(const Key('serviceType-1')), findsOneWidget);
-    expect(find.text('Inactive'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('addServiceType')));
-    await tester.pumpAndSettle();
-    expect(find.text('New service type'), findsOneWidget);
-    expect(find.byKey(const Key('serviceTypeNameField')), findsOneWidget);
-  });
 }

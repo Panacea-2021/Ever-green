@@ -20,14 +20,14 @@ abstract class WebLoginPopupStyles {
   static const wideBreakpoint = 820.0;
   static const maxWideWidth = 960.0;
   static const maxNarrowWidth = 460.0;
-  static const maxWideHeight = 620.0;
-  static const maxNarrowHeight = 560.0;
+  static const maxWideHeight = 520.0;
+  static const maxNarrowHeight = 480.0;
   static const cardRadius = 24.0;
   static const fieldRadius = 14.0;
   static const buttonHeight = 56.0;
 
-  static const brandImage = 'assets/images/login_bg.png';
-  static const logoImage = 'assets/images/logo.png';
+  static const brandImage = 'assets/images/login_bg.webp';
+  static const logoImage = 'assets/images/logo.webp';
 
   static List<BoxShadow> get cardShadow => [
         BoxShadow(

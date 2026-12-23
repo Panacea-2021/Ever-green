@@ -58,7 +58,7 @@ void main() {
 
     test('pm_schedule frequencies step by months', () {
       expect(
-        pmOccurrence(anchor, PmStep.forPm(PmFrequency.halfYearly), 1),
+        pmOccurrence(anchor, PmStep.forPm(PmFrequency.semiAnnual), 1),
         DateTime(2026, 7, 15),
       );
       expect(

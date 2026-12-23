@@ -2,32 +2,112 @@ name: Staging APK
 
 on:
   push:
-    branches: [staging]
+    branches:
+      - staging
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+    steps:
+      - name: Checkout Staging Branch
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
 
-      - uses: subosito/flutter-action@v2
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - run: flutter pub get
-      - run: flutter build apk --release
+      - name: Create google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
 
-      - uses: actions/upload-artifact@v4
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
         with:
-          name: staging-apk-${{ github.run_number }}
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties', 'pubspec.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp android/ci/maven-mirror.init.gradle ~/.gradle/init.d/maven-mirror.gradle
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Build Release APK
+        run: |
+          for attempt in 1 2 3 4; do
+            if flutter build apk --release \
+              --dart-define=ENVIRONMENT=staging \
+              --dart-define=API_BASE_URL=https://staging-2i9i.onrender.com/; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "Release APK build failed after 4 attempts." >&2
+              exit 1
+            fi
+            delay=$((60 * attempt))
+            echo "Build failed; retrying in ${delay}s (attempt $((attempt + 1))/4)."
+            sleep "$delay"
+          done
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: evergreen-staging-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 14
+
+      - name: Publish Staging Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: staging-apk-latest
+          name: Staging APK (latest)
+          prerelease: true
+          make_latest: false
+          target_commitish: ${{ github.sha }}
+          files: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Send APK download link email
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          to: ${{ secrets.MAIL_TO }}
+          from: EverGreen CI <${{ secrets.MAIL_USERNAME }}>
+          subject: "New EverGreen Staging APK Ready (Run #${{ github.run_number }})"
+          body: |
+            Hi Team,
+
+            A new EverGreen Staging APK has been built successfully!
+
+            Download APK (1-click):
+            https://github.com/${{ github.repository }}/releases/download/staging-apk-latest/app-release.apk
+
+            Branch: staging
+            Commit: ${{ github.sha }}
+            Build Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -23,64 +23,71 @@ class SvcColors {
 class SvcAssets {
   SvcAssets._();
 
-  static const String hero = 'assets/images/get_started_bg.png';
+  static const String hero = 'assets/images/get_started_bg.webp';
 
-  static const String preventive = 'assets/images/login_bg.png';
-  static const String emergency = 'assets/images/home_banner.png';
-  static const String installation = 'assets/images/landing/why_kitchen.png';
-  static const String cleaning = 'assets/images/landing/tech_meera.png';
-  static const String upgrades = 'assets/images/landing/range.png';
-  static const String consultation = 'assets/images/landing/review_photo_1.png';
-  static const String amc = 'assets/images/landing/tech_arjun.png';
+  static const String preventive = 'assets/images/login_bg.webp';
+  static const String emergency = 'assets/images/home_banner.webp';
+  static const String installation = 'assets/images/landing/why_kitchen.webp';
+  static const String cleaning = 'assets/images/landing/tech_meera.webp';
+  static const String upgrades =
+      'assets/images/landing/equipment_upgrades_coffee_machine.webp';
+  static const String consultation = 'assets/images/landing/review_photo_1.webp';
+  static const String amc = 'assets/images/landing/tech_arjun.webp';
 
-  static const String cooking = 'assets/images/landing/range.png';
-  static const String refrigeration = 'assets/images/landing/fridge.png';
-  static const String dishwashing = 'assets/images/equip_fridge.png';
-  static const String foodPrep = 'assets/images/landing/mixer.png';
-  static const String ventilation = 'assets/images/login_bg.png';
+  static const String cooking =
+      'assets/images/landing/equipment_we_service_01.webp';
+  static const String refrigeration =
+      'assets/images/landing/equipment_we_service_02.webp';
+  static const String dishwashing = 'assets/images/equip_fridge.webp';
+  static const String foodPrep =
+      'assets/images/landing/food_prep_stand_mixer.webp';
+  static const String ventilation = 'assets/images/login_bg.webp';
 
-  static const String itCampus = 'assets/images/company_header_bg.png';
-  static const String cafeteria = 'assets/images/landing/tech_sara.png';
-  static const String hostels = 'assets/images/landing/task_steps_bg.png';
-  static const String hotels = 'assets/images/landing/hero_bg.png';
-  static const String hospitals = 'assets/images/landing/tech_leela.png';
-  static const String restaurants = 'assets/images/landing/review_photo_2.png';
+  static const String itCampus = 'assets/images/company_header_bg.webp';
+  static const String cafeteria = 'assets/images/landing/tech_sara.webp';
+  static const String hostels = 'assets/images/landing/task_steps_bg.webp';
+  static const String hotels = 'assets/images/landing/hero_bg.webp';
+  static const String hospitals = 'assets/images/landing/tech_leela.webp';
+  static const String restaurants = 'assets/images/landing/review_photo_2.webp';
 
-  static const String step1 = 'assets/images/landing/tech_nikhil.png';
-  static const String step2 = 'assets/images/landing/review_photo_3.png';
-  static const String step3 = 'assets/images/get_started_bg.png';
-  static const String step4 = 'assets/images/home_banner.png';
+  static const String step1 = 'assets/images/landing/tech_nikhil.webp';
+  static const String step2 = 'assets/images/landing/review_photo_3.webp';
+  static const String step3 = 'assets/images/get_started_bg.webp';
+  static const String step4 = 'assets/images/home_banner.webp';
 
-  static const String chef = 'assets/images/landing/review_photo_1.png';
+  static const String chef = 'assets/images/landing/review_photo_1.webp';
 
-  static const String case1 = 'assets/images/company_header_bg.png';
-  static const String case2 = 'assets/images/landing/task_steps_bg.png';
-  static const String case3 = 'assets/images/landing/hero_bg.png';
+  static const String case1 = 'assets/images/company_header_bg.webp';
+  static const String case2 = 'assets/images/landing/task_steps_bg.webp';
+  static const String case3 = 'assets/images/landing/hero_bg.webp';
 
-  static const String testimonial = 'assets/images/landing/review_photo_4.png';
-  static const String cta = 'assets/images/login_bg.png';
+  static const String testimonial = 'assets/images/landing/review_photo_4.webp';
+  static const String cta = 'assets/images/login_bg.webp';
 
   /// Product cut-outs on white backgrounds; shown whole instead of cropped.
   static const Set<String> cutouts = {
-    'assets/images/landing/range.png',
-    'assets/images/landing/fridge.png',
-    'assets/images/landing/mixer.png',
+    'assets/images/landing/range.webp',
+    'assets/images/landing/fridge.webp',
+    'assets/images/landing/mixer.webp',
+    'assets/images/landing/equipment_we_service_01.webp',
+    'assets/images/landing/equipment_we_service_02.webp',
+    'assets/images/landing/equipment_we_service_03.webp',
   };
 
   /// Crop focus per photo so faces and the work being done stay in frame.
   static const Map<String, Alignment> _focus = {
-    'assets/images/landing/tech_meera.png': Alignment(0, -0.55),
-    'assets/images/landing/tech_arjun.png': Alignment(0, -0.6),
-    'assets/images/landing/tech_nikhil.png': Alignment(0, -0.6),
-    'assets/images/landing/tech_sara.png': Alignment(0, -0.6),
-    'assets/images/landing/tech_leela.png': Alignment(0, -0.6),
-    'assets/images/landing/review_photo_1.png': Alignment(0, -0.55),
-    'assets/images/landing/review_photo_2.png': Alignment(0, -0.6),
-    'assets/images/landing/review_photo_3.png': Alignment(0, -0.6),
-    'assets/images/landing/why_kitchen.png': Alignment(0, -0.45),
-    'assets/images/get_started_bg.png': Alignment(0, 0.15),
-    'assets/images/login_bg.png': Alignment(0, 0.2),
-    'assets/images/home_banner.png': Alignment(0.2, -0.2),
+    'assets/images/landing/tech_meera.webp': Alignment(0, -0.55),
+    'assets/images/landing/tech_arjun.webp': Alignment(0, -0.6),
+    'assets/images/landing/tech_nikhil.webp': Alignment(0, -0.6),
+    'assets/images/landing/tech_sara.webp': Alignment(0, -0.6),
+    'assets/images/landing/tech_leela.webp': Alignment(0, -0.6),
+    'assets/images/landing/review_photo_1.webp': Alignment(0, -0.55),
+    'assets/images/landing/review_photo_2.webp': Alignment(0, -0.6),
+    'assets/images/landing/review_photo_3.webp': Alignment(0, -0.6),
+    'assets/images/landing/why_kitchen.webp': Alignment(0, -0.45),
+    'assets/images/get_started_bg.webp': Alignment(0, 0.15),
+    'assets/images/login_bg.webp': Alignment(0, 0.2),
+    'assets/images/home_banner.webp': Alignment(0.2, -0.2),
   };
 
   static Alignment focusFor(String asset) => _focus[asset] ?? Alignment.center;

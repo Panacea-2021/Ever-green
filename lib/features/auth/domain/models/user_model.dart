@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 /// The four access levels in the app. Drives RBAC gating of menu items,
 /// routes and the audit-log actor role.
 enum UserRole {
@@ -17,9 +19,9 @@ extension UserRoleX on UserRole {
       case UserRole.superAdmin:
         return 'Super Admin';
       case UserRole.manager:
-        return 'Manager';
+        return kIsWeb ? 'EG Manager' : 'Manager';
       case UserRole.seniorTechnician:
-        return 'Senior Service Engineer';
+        return 'Jr. Service Engineer';
       case UserRole.technician:
         return 'Service Engineer';
       case UserRole.coldRoomTechnician:
@@ -54,20 +56,35 @@ extension UserRoleX on UserRole {
 
   /// Maps the backend `access_level` (+ technician `designation`) to a role.
   static UserRole fromBackend(String? accessLevel, String? designation) {
-    switch (accessLevel) {
-      case 'eg_super_admin':
+    final normalized =
+        (accessLevel?.trim().toLowerCase() ?? '').replaceAll(RegExp(r'[\s_-]+'), '');
+    switch (normalized) {
+      case 'egsuperadmin':
+      case 'superadmin':
         return UserRole.superAdmin;
-      case 'eg_admin':
+      case 'egadmin':
+      case 'egmanager':
+      case 'manager':
         return UserRole.manager;
       case 'technician':
-        if (designation == seniorDesignation) {
+      case 'serviceengineer':
+        final normDesignation = designation?.trim();
+        if (normDesignation == seniorDesignation) {
           return UserRole.seniorTechnician;
         }
-        if (designation == coldRoomDesignation) {
+        if (normDesignation == coldRoomDesignation) {
           return UserRole.coldRoomTechnician;
         }
         return UserRole.technician;
-      case 'client_admin':
+      case 'seniortechnician':
+      case 'seniorserviceengineer':
+      case 'jrserviceengineer':
+        return UserRole.seniorTechnician;
+      case 'coldroomtechnician':
+      case 'coldroomserviceengineer':
+        return UserRole.coldRoomTechnician;
+      case 'clientadmin':
+      case 'companymanager':
         return UserRole.clientAdmin;
       default:
         return UserRole.client;
@@ -136,14 +153,52 @@ class UserCompany {
     this.branchName = '',
   });
 
-  factory UserCompany.fromJson(Map<String, dynamic> json) => UserCompany(
-        id: (json['id'] as num).toInt(),
-        name: json['name']?.toString() ?? '',
-        branchName: json['branch_name']?.toString() ?? '',
-      );
+  factory UserCompany.fromJson(Map<String, dynamic> json) {
+    final rawId = json['id'] ?? json['company_id'] ?? json['company_link'];
+    final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId') ?? 0;
+    return UserCompany(
+      id: id,
+      name: (json['name'] ?? json['company_name'])?.toString() ?? '',
+      branchName: (json['branch_name'] ?? json['branchName'])?.toString() ?? '',
+    );
+  }
 
   Map<String, dynamic> toJson() =>
       {'id': id, 'name': name, 'branch_name': branchName};
+}
+
+/// Parses `is_active` / `isActive` / `active` / `status` defensively so inactive
+/// values (`false`, `0`, `'0'`, `'false'`, `'inactive'`, etc.) never slip
+/// through as active.
+bool parseUserIsActive(Map<String, dynamic> json, {bool defaultValue = true}) {
+  final raw = json.containsKey('is_active')
+      ? json['is_active']
+      : (json.containsKey('isActive') ? json['isActive'] : json['active']);
+  if (raw != null) {
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    final normalized = raw.toString().trim().toLowerCase();
+    if (normalized == 'false' ||
+        normalized == '0' ||
+        normalized == 'no' ||
+        normalized == 'inactive' ||
+        normalized == 'deactivated' ||
+        normalized == 'disabled') {
+      return false;
+    }
+    if (normalized == 'true' ||
+        normalized == '1' ||
+        normalized == 'yes' ||
+        normalized == 'active') {
+      return true;
+    }
+  }
+  final status = json['status']?.toString().trim().toLowerCase();
+  if (status == 'inactive' || status == 'deactivated' || status == 'disabled') {
+    return false;
+  }
+  if (status == 'active') return true;
+  return defaultValue;
 }
 
 class User {
@@ -153,6 +208,8 @@ class User {
   final String name;
   final UserRole role;
   final String phone;
+  final String branchName;
+  final String address;
   final String location;
   final String? designation;
   final List<UserCompany> companies;
@@ -162,6 +219,7 @@ class User {
   final String? profilePictureUrl;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final String? createdBy;
 
   const User({
     required this.id,
@@ -169,6 +227,8 @@ class User {
     required this.name,
     this.role = UserRole.client,
     this.phone = '',
+    this.branchName = '',
+    this.address = '',
     this.location = '',
     this.designation,
     this.companies = const [],
@@ -178,6 +238,7 @@ class User {
     this.profilePictureUrl,
     this.createdAt,
     this.updatedAt,
+    this.createdBy,
   });
 
   int get backendId => int.tryParse(id) ?? 0;
@@ -191,39 +252,93 @@ class User {
     final companies = <UserCompany>[];
     if (links is List) {
       for (final link in links) {
-        final company = link is Map ? link['company'] : null;
-        if (company is Map<String, dynamic>) {
-          companies.add(UserCompany.fromJson(company));
+        if (link is! Map) continue;
+        final company = link['company'];
+        if (company is Map) {
+          final parsed = UserCompany.fromJson(
+            Map<String, dynamic>.from(company),
+          );
+          if (parsed.id > 0) companies.add(parsed);
+        } else {
+          final linkId = link['company_link'] ?? link['company_id'];
+          final id =
+              linkId is num ? linkId.toInt() : int.tryParse('$linkId') ?? 0;
+          if (id > 0) {
+            companies.add(UserCompany(id: id, name: ''));
+          }
         }
       }
     }
     // `getAllUser` flattens the links into `companies`.
     final flat = json['companies'];
     if (companies.isEmpty && flat is List) {
-      companies.addAll(
-        flat
-            .whereType<Map<String, dynamic>>()
-            .where((c) => c['id'] is num)
-            .map(UserCompany.fromJson),
+      for (final c in flat.whereType<Map>()) {
+        final parsed = UserCompany.fromJson(Map<String, dynamic>.from(c));
+        if (parsed.id > 0) companies.add(parsed);
+      }
+    }
+    if (companies.isEmpty && json['company'] is Map) {
+      final parsed = UserCompany.fromJson(
+        Map<String, dynamic>.from(json['company'] as Map),
       );
+      if (parsed.id > 0) companies.add(parsed);
+    }
+    if (companies.isEmpty) {
+      final directId = json['company_link'] ?? json['company_id'];
+      final id =
+          directId is num ? directId.toInt() : int.tryParse('$directId') ?? 0;
+      if (id > 0) {
+        companies.add(
+          UserCompany(
+            id: id,
+            name: json['company_name']?.toString() ?? '',
+          ),
+        );
+      }
     }
     final designation = json['designation']?.toString();
+    final rawBranch =
+        (json['branch_name'] ?? json['branchName'])?.toString().trim();
+    final resolvedBranch = (rawBranch != null && rawBranch.isNotEmpty)
+        ? rawBranch
+        : (companies.isNotEmpty ? companies.first.branchName : '');
+    final isSuperAdminFlag =
+        json['is_super_admin'] == true || json['isSuperAdmin'] == true;
+    String? rawAccessLevel;
+    for (final candidate in [
+      json['access_level'],
+      json['accessLevel'],
+      json['role'],
+    ]) {
+      final text = candidate?.toString().trim() ?? '';
+      if (text.isNotEmpty) {
+        rawAccessLevel = text;
+        break;
+      }
+    }
     return User(
       id: '${json['id']}',
       email: json['email']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
-      role:
-          UserRoleX.fromBackend(json['access_level']?.toString(), designation),
+      role: isSuperAdminFlag
+          ? UserRole.superAdmin
+          : UserRoleX.fromBackend(rawAccessLevel, designation),
       phone: json['phone']?.toString() ?? '',
+      branchName: resolvedBranch,
+      address: (json['address'] ?? json['company_address'])?.toString() ?? '',
       location: json['location']?.toString() ?? '',
       designation: designation,
       companies: companies,
-      isActive: json['is_active'] != false,
+      isActive: parseUserIsActive(json),
       bio: json['bio']?.toString(),
       dateOfBirth: DateTime.tryParse(json['date_of_birth']?.toString() ?? ''),
       profilePictureUrl: json['avatar_url']?.toString(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
       updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
+      // Prefer created_by_name (the resolved name from getAllUser) over created_by (the ID/phone)
+      createdBy: json['created_by_name']?.toString() ??
+          json['created_by']?.toString() ??
+          json['createdBy']?.toString(),
     );
   }
 
@@ -235,18 +350,22 @@ class User {
       name: json['name']?.toString() ?? '',
       role: UserRoleX.fromKey(json['role'] as String?),
       phone: json['phone']?.toString() ?? '',
+      branchName: (json['branchName'] ?? json['branch_name'])?.toString() ?? '',
+      address: json['address']?.toString() ?? '',
       location: json['location']?.toString() ?? '',
       designation: json['designation']?.toString(),
       companies: (json['companies'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(UserCompany.fromJson)
           .toList(),
-      isActive: json['isActive'] != false,
+      isActive: parseUserIsActive(json),
       bio: json['bio']?.toString(),
       dateOfBirth: DateTime.tryParse(json['dateOfBirth']?.toString() ?? ''),
       profilePictureUrl: json['profilePictureUrl'] as String?,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
       updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? ''),
+      createdBy:
+          json['createdBy']?.toString() ?? json['created_by']?.toString(),
     );
   }
 
@@ -257,6 +376,8 @@ class User {
       'name': name,
       'role': role.key,
       'phone': phone,
+      'branchName': branchName,
+      'address': address,
       'location': location,
       'designation': designation,
       'companies': companies.map((c) => c.toJson()).toList(),
@@ -266,6 +387,7 @@ class User {
       'profilePictureUrl': profilePictureUrl,
       'createdAt': createdAt?.toIso8601String(),
       'updatedAt': updatedAt?.toIso8601String(),
+      'createdBy': createdBy,
     };
   }
 
@@ -275,6 +397,8 @@ class User {
     String? name,
     UserRole? role,
     String? phone,
+    String? branchName,
+    String? address,
     String? location,
     String? designation,
     List<UserCompany>? companies,
@@ -284,6 +408,7 @@ class User {
     String? profilePictureUrl,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? createdBy,
   }) {
     return User(
       id: id ?? this.id,
@@ -291,6 +416,8 @@ class User {
       name: name ?? this.name,
       role: role ?? this.role,
       phone: phone ?? this.phone,
+      branchName: branchName ?? this.branchName,
+      address: address ?? this.address,
       location: location ?? this.location,
       designation: designation ?? this.designation,
       companies: companies ?? this.companies,
@@ -300,6 +427,7 @@ class User {
       profilePictureUrl: profilePictureUrl ?? this.profilePictureUrl,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      createdBy: createdBy ?? this.createdBy,
     );
   }
 }

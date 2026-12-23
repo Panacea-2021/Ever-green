@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +23,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
     with WebHeaderActionsMixin {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  String _appliedQuery = '';
+  Timer? _searchTimer;
 
   // null = All; otherwise filter by this entity.
   AuditEntity? _entityFilter;
@@ -36,9 +40,42 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _searchController.dispose();
     _webScroll.dispose();
     super.dispose();
+  }
+
+  AuditLogFilter get _auditFilter => AuditLogFilter(
+        entity: _entityFilter,
+        dateFrom: _dateRange?.start,
+        dateTo: _dateRange?.end,
+        search: _appliedQuery,
+      );
+
+  void _onSearchChanged(String value) {
+    setState(() => _query = value);
+    _searchTimer?.cancel();
+    _searchTimer = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      final next = value.trim();
+      if (_appliedQuery != next) {
+        setState(() => _appliedQuery = next);
+      }
+    });
+  }
+
+  void _submitSearch([String? value]) {
+    _searchTimer?.cancel();
+    final next = (value ?? _searchController.text).trim();
+    final unchanged = _appliedQuery == next && _query == (value ?? _searchController.text);
+    setState(() {
+      _query = value ?? _searchController.text;
+      _appliedQuery = next;
+    });
+    if (unchanged) {
+      ref.invalidate(auditLogProvider(_auditFilter));
+    }
   }
 
   static const _entityFilters = <(String, AuditEntity?, IconData)>[
@@ -46,7 +83,11 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
     ('Users', AuditEntity.user, Icons.people_outline_rounded),
     ('Tasks', AuditEntity.task, Icons.task_alt_rounded),
     ('AMCs', AuditEntity.amc, Icons.handshake_outlined),
-    ('Equipment', AuditEntity.equipment, Icons.precision_manufacturing_outlined),
+    (
+      'Equipment',
+      AuditEntity.equipment,
+      Icons.precision_manufacturing_outlined
+    ),
   ];
 
   static const _dateFilters = <(String, RangePreset?, IconData)>[
@@ -66,23 +107,19 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
 
     final canFilterEntity =
         Permissions.canFilterAuditByEntity(ref.watch(currentUserRoleProvider));
-    final async = ref.watch(auditLogProvider(_entityFilter));
+    final filter = AuditLogFilter(
+      entity: _entityFilter,
+      dateFrom: _dateRange?.start,
+      dateTo: _dateRange?.end,
+      search: _appliedQuery,
+    );
+    final async = ref.watch(auditLogProvider(filter));
     final feed = async.valueOrNull;
     final all = feed?.items ?? const <AuditLogEntry>[];
-    final filtered = all.where((e) {
-      if (_entityFilter != null && e.entity != _entityFilter) return false;
-      if (_dateRange != null && !_dateRange!.contains(e.timestamp)) {
-        return false;
-      }
-      if (_query.isEmpty) return true;
-      final q = _query.toLowerCase();
-      return e.actorName.toLowerCase().contains(q) ||
-          e.entityName.toLowerCase().contains(q) ||
-          (e.details ?? '').toLowerCase().contains(q) ||
-          e.action.label.toLowerCase().contains(q);
-    }).toList();
+    final filtered = all;
 
-    if (kIsWeb) return _webBuild(async, filtered, canFilterEntity, feed?.total ?? 0);
+    if (kIsWeb)
+      return _webBuild(async, filtered, canFilterEntity, feed?.total ?? 0);
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
@@ -92,7 +129,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
           children: [
             Positioned.fill(
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 color: Colors.white.withValues(alpha: 0.78),
                 colorBlendMode: BlendMode.srcOver,
@@ -114,6 +151,13 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                     const SizedBox(height: 10),
                   ],
                   _buildDateFilters(),
+                  if (_dateRange?.preset == RangePreset.custom) ...[
+                    const SizedBox(height: 10),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _webCustomFromToRow(),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   _buildResultSummary(filtered.length),
                   const SizedBox(height: 6),
@@ -171,8 +215,35 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
   }
 
   Widget _webFilterBar(bool canFilterEntity, int total) {
-    final hasFilters = _entityFilter != null || _dateRange != null || _query.isNotEmpty;
-    
+    final hasFilters =
+        _entityFilter != null || _dateRange != null || _query.isNotEmpty;
+
+    final entityChips = _entityFilters
+        .map(
+          (filter) => _WebChip(
+            label: filter.$1,
+            icon: filter.$3,
+            selected: _entityFilter == filter.$2,
+            onTap: () => setState(() => _entityFilter = filter.$2),
+          ),
+        )
+        .toList();
+    final dateChips = _dateFilters
+        .map(
+          (filter) => _WebChip(
+            label: filter.$2 == RangePreset.custom &&
+                    _dateRange?.preset == RangePreset.custom
+                ? _customRangeLabel(_dateRange!)
+                : filter.$1,
+            icon: filter.$3,
+            selected: (filter.$2 == null && _dateRange == null) ||
+                (filter.$2 != null && _dateRange?.preset == filter.$2),
+            onTap: () => _onDateChipTap(filter.$2),
+          ),
+        )
+        .toList();
+    final customSelected = _dateRange?.preset == RangePreset.custom;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -188,71 +259,111 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         ],
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Type and Date Filters in a single row
-          Row(
-            children: [
-              // Entity type filters
-              if (canFilterEntity) ...[
-                _buildFilterSection(
-                  'Type',
-                  _entityFilters.map((f) => _WebChip(
-                    label: f.$1,
-                    icon: f.$3,
-                    selected: _entityFilter == f.$2,
-                    onTap: () => setState(() => _entityFilter = f.$2),
-                  )).toList(),
-                ),
-                const SizedBox(width: 16),
-                Container(width: 1, height: 40, color: _line),
-                const SizedBox(width: 16),
-              ],
-              // Date filters
-              Expanded(
-                child: _buildFilterSection(
-                  'Time',
-                  _dateFilters.map((f) => _WebChip(
-                    label: f.$2 == RangePreset.custom && _dateRange?.preset == RangePreset.custom
-                        ? _dateRange!.summary
-                        : f.$1,
-                    icon: f.$3,
-                    selected: (f.$2 == null && _dateRange == null) ||
-                        (f.$2 != null && _dateRange?.preset == f.$2),
-                    onTap: () => _onDateChipTap(f.$2),
-                  )).toList(),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Container(width: 1, height: 40, color: _line),
-              const SizedBox(width: 16),
-              // Stats badge
-              _webStatsBadge(total, hasFilters),
-            ],
+          if (canFilterEntity) ...[
+            _webFilterRow('Type', entityChips),
+            const SizedBox(height: 12),
+          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 900) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _webFilterRow('Time', dateChips),
+                    if (customSelected) ...[
+                      const SizedBox(height: 12),
+                      _webCustomFromToRow(),
+                    ],
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: _webStatsBadge(total, hasFilters),
+                    ),
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: _webFilterRow('Time', dateChips)),
+                      const SizedBox(width: 16),
+                      Container(width: 1, height: 40, color: _line),
+                      const SizedBox(width: 16),
+                      _webStatsBadge(total, hasFilters),
+                    ],
+                  ),
+                  if (customSelected) ...[
+                    const SizedBox(height: 12),
+                    _webCustomFromToRow(),
+                  ],
+                ],
+              );
+            },
           ),
         ],
       ),
     );
   }
 
-  Widget _buildFilterSection(String label, List<Widget> chips) {
+  /// From / To fields (DD-MM-YYYY) shown when Custom is active.
+  Widget _webCustomFromToRow() {
+    final range = _dateRange!;
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: Colors.black.withValues(alpha: 0.35),
-            letterSpacing: 0.5,
+        Expanded(
+          child: _FromToDateField(
+            label: 'From',
+            value: _fmtDdMmYyyy(range.start),
+            onTap: () => _openCustomRangeDialog(focusStart: true),
           ),
         ),
-        const SizedBox(width: 12),
-        ...chips.map((chip) => Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: chip,
-        )),
+        const SizedBox(width: 16),
+        Expanded(
+          child: _FromToDateField(
+            label: 'To',
+            value: _fmtDdMmYyyy(range.end),
+            onTap: () => _openCustomRangeDialog(focusStart: false),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _webFilterRow(String label, List<Widget> chips) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 42,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Colors.black.withValues(alpha: 0.35),
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < chips.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  chips[i],
+                ],
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -269,10 +380,12 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                 _dateRange = null;
                 _entityFilter = null;
                 _query = '';
+                _appliedQuery = '';
                 _searchController.clear();
               }),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: Colors.red.shade50,
                   borderRadius: BorderRadius.circular(8),
@@ -281,7 +394,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.filter_alt_off_rounded, size: 14, color: Colors.red.shade700),
+                    Icon(Icons.filter_alt_off_rounded,
+                        size: 14, color: Colors.red.shade700),
                     const SizedBox(width: 6),
                     Text(
                       'Clear',
@@ -352,9 +466,12 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         ],
       ),
       child: TextField(
+        key: const ValueKey('audit-web-search-field'),
         controller: _searchController,
         cursorColor: _green,
-        onChanged: (v) => setState(() => _query = v),
+        textInputAction: TextInputAction.search,
+        onChanged: _onSearchChanged,
+        onSubmitted: _submitSearch,
         style: const TextStyle(
           fontFamily: 'Montserrat',
           fontSize: 14,
@@ -372,29 +489,72 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
             fontWeight: FontWeight.w500,
             color: Colors.black.withValues(alpha: 0.35),
           ),
-          prefixIcon: Padding(
-            padding: const EdgeInsets.only(left: 16, right: 12),
-            child: Icon(
+          prefixIcon: IconButton(
+            key: const ValueKey('audit-web-search-icon'),
+            tooltip: 'Search',
+            padding: const EdgeInsets.only(left: 12, right: 8),
+            constraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+            icon: Icon(
               Icons.search_rounded,
               size: 20,
-              color: Colors.black.withValues(alpha: 0.4),
+              color: Colors.black.withValues(alpha: 0.45),
             ),
+            onPressed: _submitSearch,
           ),
-          prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
-          suffixIcon: _query.isNotEmpty
-              ? IconButton(
+          prefixIconConstraints:
+              const BoxConstraints(minWidth: 0, minHeight: 0),
+          suffixIcon: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_query.isNotEmpty)
+                IconButton(
+                  key: const ValueKey('audit-web-search-clear'),
+                  tooltip: 'Clear search',
                   icon: Icon(
                     Icons.close_rounded,
                     size: 18,
                     color: Colors.black.withValues(alpha: 0.4),
                   ),
                   onPressed: () {
+                    _searchTimer?.cancel();
                     _searchController.clear();
-                    setState(() => _query = '');
+                    setState(() {
+                      _query = '';
+                      _appliedQuery = '';
+                    });
                   },
-                )
-              : null,
-          contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: TextButton(
+                  key: const ValueKey('audit-search-button'),
+                  onPressed: _submitSearch,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: _green,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 34),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: const Text(
+                    'Search',
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          contentPadding:
+              const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide.none,
@@ -417,12 +577,13 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         n is ScrollUpdateNotification &&
         (n.scrollDelta ?? 0) > 0 &&
         n.metrics.extentAfter < 300) {
-      ref.read(auditLogProvider(_entityFilter).notifier).loadMore();
+      ref.read(auditLogProvider(_auditFilter).notifier).loadMore();
     }
     return false;
   }
 
-  Widget _webList(AsyncValue<AuditLogFeed> async, List<AuditLogEntry> filtered) {
+  Widget _webList(
+      AsyncValue<AuditLogFeed> async, List<AuditLogEntry> filtered) {
     final feed = async.valueOrNull;
     if (feed == null) {
       if (async.hasError) {
@@ -450,7 +611,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
             return Center(
               child: TextButton(
                 onPressed: () => ref
-                    .read(auditLogProvider(_entityFilter).notifier)
+                    .read(auditLogProvider(_auditFilter).notifier)
                     .loadMore(),
                 child: const Text(
                   'Retry loading more',
@@ -521,11 +682,13 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
                           color: color.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: color.withValues(alpha: 0.2)),
+                          border:
+                              Border.all(color: color.withValues(alpha: 0.2)),
                         ),
                         child: Text(
                           '${e.action.label} ${e.entity.label}',
@@ -597,7 +760,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                             color: _green.withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.person_rounded, size: 16, color: _green),
+                          child: const Icon(Icons.person_rounded,
+                              size: 16, color: _green),
                         ),
                         const SizedBox(width: 10),
                         Flexible(
@@ -613,14 +777,16 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                               children: [
                                 TextSpan(
                                   text: e.actorName,
-                                  style: const TextStyle(color: Color(0xFF14201A)),
+                                  style:
+                                      const TextStyle(color: Color(0xFF14201A)),
                                 ),
                                 if (e.actorRole.isNotEmpty)
                                   TextSpan(
                                     text: '  •  ${e.actorRole}',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w500,
-                                      color: Colors.black.withValues(alpha: 0.4),
+                                      color:
+                                          Colors.black.withValues(alpha: 0.4),
                                     ),
                                   ),
                               ],
@@ -654,9 +820,9 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
   // ════════════════════════════════════════════════════════════════════════════
 
   Future<void> _refresh() async {
-    ref.invalidate(auditLogProvider(_entityFilter));
+    ref.invalidate(auditLogProvider(_auditFilter));
     try {
-      await ref.read(auditLogProvider(_entityFilter).future);
+      await ref.read(auditLogProvider(_auditFilter).future);
     } catch (_) {
       // Rendered as the error state.
     }
@@ -689,7 +855,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (n.metrics.extentAfter < 300) {
-          ref.read(auditLogProvider(_entityFilter).notifier).loadMore();
+          ref.read(auditLogProvider(_auditFilter).notifier).loadMore();
         }
         return false;
       },
@@ -703,7 +869,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
             return Center(
               child: TextButton(
                 onPressed: () => ref
-                    .read(auditLogProvider(_entityFilter).notifier)
+                    .read(auditLogProvider(_auditFilter).notifier)
                     .loadMore(),
                 child: const Text(
                   'Retry loading more',
@@ -734,7 +900,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.cloud_off_outlined, size: 72, color: Colors.grey.shade300),
+            Icon(Icons.cloud_off_outlined,
+                size: 72, color: Colors.grey.shade300),
             const SizedBox(height: 16),
             Text(
               "Couldn't load activity",
@@ -777,7 +944,8 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
           if (!kIsWeb) ...[
             GestureDetector(
               onTap: () => context.pop(),
-              child: const Icon(Icons.arrow_back, color: Colors.black, size: 24),
+              child:
+                  const Icon(Icons.arrow_back, color: Colors.black, size: 24),
             ),
             const SizedBox(width: 14),
             const Text(
@@ -822,10 +990,13 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
         shadowColor: Colors.black.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(32),
         child: TextField(
+          key: const ValueKey('audit-mobile-search-field'),
           controller: _searchController,
           cursorColor: _green,
           textAlignVertical: TextAlignVertical.center,
-          onChanged: (v) => setState(() => _query = v),
+          textInputAction: TextInputAction.search,
+          onChanged: _onSearchChanged,
+          onSubmitted: _submitSearch,
           style: const TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 16,
@@ -843,11 +1014,35 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
               fontWeight: FontWeight.w500,
               color: Colors.black.withValues(alpha: 0.2),
             ),
-            prefixIcon: Icon(
-              Icons.search,
-              size: 24,
-              color: Colors.black.withValues(alpha: 0.4),
+            prefixIcon: IconButton(
+              key: const ValueKey('audit-mobile-search-button'),
+              tooltip: 'Search',
+              icon: Icon(
+                Icons.search,
+                size: 24,
+                color: Colors.black.withValues(alpha: 0.45),
+              ),
+              onPressed: _submitSearch,
             ),
+            suffixIcon: _query.isNotEmpty
+                ? IconButton(
+                    key: const ValueKey('audit-mobile-search-clear'),
+                    tooltip: 'Clear search',
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: Colors.black.withValues(alpha: 0.45),
+                    ),
+                    onPressed: () {
+                      _searchTimer?.cancel();
+                      _searchController.clear();
+                      setState(() {
+                        _query = '';
+                        _appliedQuery = '';
+                      });
+                    },
+                  )
+                : null,
             contentPadding: const EdgeInsets.symmetric(vertical: 14),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(32),
@@ -915,7 +1110,9 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                   fontFamily: 'Montserrat',
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: isSelected ? Colors.white : Colors.black.withValues(alpha: 0.6),
+                  color: isSelected
+                      ? Colors.white
+                      : Colors.black.withValues(alpha: 0.6),
                   letterSpacing: -0.3,
                 ),
               ),
@@ -947,7 +1144,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
           final selected = (preset == null && _dateRange == null) ||
               (preset != null && _dateRange?.preset == preset);
           final label = preset == RangePreset.custom && selected
-              ? _dateRange!.summary
+              ? _customRangeLabel(_dateRange!)
               : c.key;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -998,35 +1195,46 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
       return;
     }
     if (preset == RangePreset.custom) {
-      final now = DateTime.now();
-      final initial = _dateRange ??
-          DateRange.custom(now.subtract(const Duration(days: 7)), now);
-      final picked = await showDateRangePicker(
-        context: context,
-        firstDate: DateTime(2020),
-        lastDate: DateTime(2035),
-        initialDateRange: DateTimeRange(start: initial.start, end: initial.end),
-        builder: (context, child) => Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: _green,
-              onPrimary: Colors.white,
-              onSurface: Color(0xFF1C2B20),
-            ),
-          ),
-          child: child!,
-        ),
-      );
-      if (picked != null) {
-        setState(() => _dateRange = DateRange.custom(picked.start, picked.end));
-      }
+      await _openCustomRangeDialog();
       return;
     }
     setState(() => _dateRange = DateRange.fromPreset(preset));
   }
 
+  Future<void> _openCustomRangeDialog({bool focusStart = true}) async {
+    final now = DateTime.now();
+    final initial = _dateRange ??
+        DateRange.custom(now.subtract(const Duration(days: 7)), now);
+    final picked = await showDialog<DateTimeRange>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => _CustomDateRangeDialog(
+        initialStart: initial.start,
+        initialEnd:
+            DateTime(initial.end.year, initial.end.month, initial.end.day),
+        focusStart: focusStart,
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() => _dateRange = DateRange.custom(picked.start, picked.end));
+    }
+  }
+
+  static String _fmtDdMmYyyy(DateTime d) {
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    return '$dd-$mm-${d.year}';
+  }
+
+  static String _customRangeLabel(DateRange range) =>
+      '${_fmtDdMmYyyy(range.start)} → ${_fmtDdMmYyyy(range.end)}';
+
   Widget _buildResultSummary(int count) {
-    final rangeLabel = _dateRange == null ? 'All time' : _dateRange!.summary;
+    final rangeLabel = _dateRange == null
+        ? 'All time'
+        : _dateRange!.preset == RangePreset.custom
+            ? _customRangeLabel(_dateRange!)
+            : _dateRange!.summary;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Row(
@@ -1054,6 +1262,7 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen>
                   _dateRange = null;
                   _entityFilter = null;
                   _query = '';
+                  _appliedQuery = '';
                   _searchController.clear();
                 });
               },
@@ -1441,6 +1650,363 @@ class _WebActivityHoverCardState extends State<_WebActivityHoverCard> {
           ],
         ),
         child: widget.child,
+      ),
+    );
+  }
+}
+
+/// From / To date field matching the Activity History custom-range UX.
+class _FromToDateField extends StatelessWidget {
+  const _FromToDateField({
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Colors.black.withValues(alpha: 0.55),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFD5DFD8)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      value,
+                      style: const TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1C2B20),
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.calendar_today_outlined,
+                    size: 18,
+                    color: Colors.black.withValues(alpha: 0.55),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dual-calendar dialog: From / To fields + two calendars with year/month pick.
+class _CustomDateRangeDialog extends StatefulWidget {
+  const _CustomDateRangeDialog({
+    required this.initialStart,
+    required this.initialEnd,
+    this.focusStart = true,
+  });
+
+  final DateTime initialStart;
+  final DateTime initialEnd;
+  final bool focusStart;
+
+  @override
+  State<_CustomDateRangeDialog> createState() => _CustomDateRangeDialogState();
+}
+
+class _CustomDateRangeDialogState extends State<_CustomDateRangeDialog> {
+  static const Color _green = Color(0xFF106220);
+  static final DateTime _first = DateTime(2020);
+  static final DateTime _last = DateTime(2035, 12, 31);
+
+  late DateTime _start;
+  late DateTime _end;
+  late bool _editingStart;
+
+  @override
+  void initState() {
+    super.initState();
+    _start = DateTime(
+      widget.initialStart.year,
+      widget.initialStart.month,
+      widget.initialStart.day,
+    );
+    _end = DateTime(
+      widget.initialEnd.year,
+      widget.initialEnd.month,
+      widget.initialEnd.day,
+    );
+    _editingStart = widget.focusStart;
+  }
+
+  String _fmt(DateTime d) {
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    return '$dd-$mm-${d.year}';
+  }
+
+  void _onPicked(DateTime day) {
+    setState(() {
+      final d = DateTime(day.year, day.month, day.day);
+      if (_editingStart) {
+        _start = d;
+        if (_end.isBefore(_start)) _end = _start;
+      } else {
+        _end = d;
+        if (_end.isBefore(_start)) _start = _end;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mediaSize = MediaQuery.sizeOf(context);
+    final wide = mediaSize.width >= 720;
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 740,
+          maxHeight: mediaSize.height * 0.94,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Select date range',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1C2B20),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Tap a calendar header year to jump by year. Use From / To to choose which date you are setting.',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 12,
+                  color: Colors.black.withValues(alpha: 0.5),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _FromToDateField(
+                      label: 'From',
+                      value: _fmt(_start),
+                      onTap: () => setState(() => _editingStart = true),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: _FromToDateField(
+                      label: 'To',
+                      value: _fmt(_end),
+                      onTap: () => setState(() => _editingStart = false),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _editingStart ? 'Selecting start date' : 'Selecting end date',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _green.withValues(alpha: 0.9),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _calendar(true, compact: true)),
+                          const SizedBox(width: 12),
+                          Expanded(child: _calendar(false, compact: true)),
+                        ],
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            _calendar(true),
+                            const SizedBox(height: 12),
+                            _calendar(false),
+                          ],
+                        ),
+                      ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF1C2B20),
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _green,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(
+                      context,
+                      DateTimeRange(start: _start, end: _end),
+                    ),
+                    child: const Text(
+                      'Apply',
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _calendar(bool forStart, {bool compact = false}) {
+    final selected = forStart ? _start : _end;
+    final active = _editingStart == forStart;
+    final picker = Theme(
+      data: Theme.of(context).copyWith(
+        colorScheme: const ColorScheme.light(
+          primary: _green,
+          onPrimary: Colors.white,
+          onSurface: Color(0xFF1C2B20),
+        ),
+      ),
+      child: CalendarDatePicker(
+        key: ValueKey('${forStart}_${selected.year}_${selected.month}'),
+        initialDate: selected,
+        firstDate: _first,
+        lastDate: _last,
+        currentDate: DateTime.now(),
+        onDateChanged: (d) {
+          setState(() => _editingStart = forStart);
+          _onPicked(d);
+        },
+      ),
+    );
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7FAF7),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: active ? _green : const Color(0xFFE3ECE5),
+          width: active ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            forStart ? 'From calendar' : 'To calendar',
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: active ? _green : Colors.black54,
+            ),
+          ),
+          if (compact)
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: 312,
+                  height: 300,
+                  child: picker,
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              height: 300,
+              child: picker,
+            ),
+        ],
       ),
     );
   }

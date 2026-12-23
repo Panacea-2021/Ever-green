@@ -5,9 +5,10 @@ import '../../auth/domain/models/user_model.dart';
 
 /// The result groups shown as tabs on the global search screen.
 enum SearchTab {
-  companies('Companies'),
+  companies('AMCs'),
   equipments('Equipments'),
   tasks('Tasks'),
+  reports('Reports'),
   serviceEngineers('Service Engineers');
 
   const SearchTab(this.label);
@@ -17,9 +18,13 @@ enum SearchTab {
 /// Tabs [role] may see: each tab's results open a screen the role is allowed
 /// to reach, and its data comes from an endpoint the backend serves to it.
 List<SearchTab> searchTabsFor(UserRole role) => [
-      if (Permissions.canAccessRoute(role, Routes.amcs)) SearchTab.companies,
+      // Client / Company Manager already have Company's List — hide Companies
+      // from Search so they only browse Equipments, Tasks and Reports here.
+      if (Permissions.canAccessRoute(role, Routes.amcs) && !role.isClientSide)
+        SearchTab.companies,
       SearchTab.equipments,
       SearchTab.tasks,
+      SearchTab.reports,
       // `getAllUser` lists service engineers only for admins and senior
       // service engineers.
       if (Permissions.canAccessRoute(role, Routes.technicianTasks) &&
@@ -27,6 +32,35 @@ List<SearchTab> searchTabsFor(UserRole role) => [
           role != UserRole.coldRoomTechnician)
         SearchTab.serviceEngineers,
     ];
+
+/// Tabs shown by the web Search module. Technician roles get Tasks and Reports
+/// on web; every other role keeps [searchTabsFor].
+List<SearchTab> webSearchTabsFor(UserRole role) => role.isTechnicianLevel
+    ? const [SearchTab.tasks, SearchTab.reports]
+    : searchTabsFor(role);
+
+/// Tabs shown by the mobile Search module. Technician and Jr. Service
+/// Engineer see Tasks and Reports. Every other role keeps its existing tabs.
+List<SearchTab> mobileSearchTabsFor(UserRole role) {
+  if (role == UserRole.technician || role == UserRole.seniorTechnician) {
+    return const [SearchTab.tasks, SearchTab.reports];
+  }
+  final tabs = searchTabsFor(role);
+  if (role.isTechnicianLevel) {
+    return tabs.where((t) => t != SearchTab.equipments).toList();
+  }
+  return tabs;
+}
+
+/// Technician visibility rule for `getAllTasks` rows, mirroring
+/// `TaskItem.visibleToTechnician`: unassigned open tickets are visible to
+/// every eligible technician; assigned or accepted tickets only to their
+/// owner.
+bool taskVisibleToTechnician(ServiceTask task, int userId) {
+  final ownerId = task.acceptedBy?.id ?? task.technician?.id;
+  if (ownerId == null) return task.status == TaskStatus.open;
+  return ownerId == userId;
+}
 
 /// Whether every whitespace-separated word of [query] appears
 /// (case-insensitively) in at least one of [fields]. A blank query matches
@@ -66,6 +100,8 @@ Iterable<String?> companySearchFields(Company c) => [
     ];
 
 /// [companyName] covers equipment rows that arrive without a nested company.
+/// Matches name, make, model, serials, floor, location, description, and
+/// related equipment metadata so Search can find a unit by any of those.
 Iterable<String?> equipmentSearchFields(Equipment e, {String? companyName}) => [
       e.name,
       e.make,
@@ -73,8 +109,17 @@ Iterable<String?> equipmentSearchFields(Equipment e, {String? companyName}) => [
       e.serialNumber,
       e.egSerialNumber,
       e.location,
+      e.floor,
+      e.description,
+      e.specifications,
+      e.type,
+      e.manufacturerDate?.year.toString(),
+      e.tmFrequency?.label,
+      e.tmFrequency?.key,
+      e.status.label,
       e.company?.name,
       e.company?.branchName,
+      e.company?.location,
       companyName,
     ];
 
@@ -82,6 +127,13 @@ Iterable<String?> taskSearchFields(ServiceTask t) {
   final contact = taskContact(t);
   return [
     t.ticketNo,
+    if (t.ticketNo.isNotEmpty) '#${t.ticketNo}',
+    t.displayTicketNo,
+    if (t.displayTicketNo.isNotEmpty) '#${t.displayTicketNo}',
+    if (t.id > 0) '${t.id}',
+    if (t.id > 0) '#${t.id}',
+    if ((t.taskUserId ?? 0) > 0) '${t.taskUserId}',
+    if ((t.taskUserId ?? 0) > 0) '#${t.taskUserId}',
     t.name,
     t.description,
     t.company?.name,
@@ -98,6 +150,9 @@ Iterable<String?> taskSearchFields(ServiceTask t) {
     contact.address,
   ];
 }
+
+/// Searchable fields for a ticket's Service Report entry in the Reports tab.
+Iterable<String?> reportSearchFields(ServiceTask t) => taskSearchFields(t);
 
 Iterable<String?> engineerSearchFields(User u) => [
       u.name,

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/permissions.dart';
 import '../../../core/data/evergreen_repository.dart';
+import '../../../core/models/backend_models.dart' show Company;
 import '../../../core/router/routes.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
@@ -18,15 +19,184 @@ bool _canQueryUsers(UserRole role) =>
 
 bool canDeleteUsers(UserRole role) => role == UserRole.superAdmin;
 
+/// Roles an actor is allowed to assign when creating or editing a user.
+/// - Only Super Admin may create another Super Admin (on Web).
+/// - EG Manager cannot create or promote users to EG Manager or Super Admin.
+/// - Company Manager (client admin) may only create Company POCs.
+List<UserRole> creatableUserRolesFor(
+  UserRole actor, {
+  bool allowSuperAdmin = false,
+}) =>
+    UserRole.values.where((r) {
+      if (r == UserRole.superAdmin &&
+          !(allowSuperAdmin && actor == UserRole.superAdmin)) {
+        return false;
+      }
+      if (actor == UserRole.manager &&
+          (r == UserRole.manager || r == UserRole.superAdmin)) {
+        return false;
+      }
+      if (actor == UserRole.clientAdmin) return r == UserRole.client;
+      return true;
+    }).toList();
+
 /// Users visible to the signed-in admin (backend-scoped for client admins).
 /// Empty for roles the backend refuses.
 final usersListProvider = FutureProvider.autoDispose<List<User>>((ref) {
+  cacheFor(ref, listCacheDuration);
   final role = ref.watch(currentUserRoleProvider);
   if (!_canQueryUsers(role)) {
     return Future.value(const <User>[]);
   }
-  return ref.watch(evergreenRepositoryProvider).getUsers();
+  // Company Managers (client admins) only manage POC users of their companies.
+  final accessLevel = role == UserRole.clientAdmin ? 'client' : null;
+  return ref
+      .watch(evergreenRepositoryProvider)
+      .getUsers(accessLevel: accessLevel);
 });
+
+/// Returns the existing Company Manager's display name for [company] if one is
+/// already assigned (excluding [excludeUserId] when editing that user), or null
+/// when the company has no Company Manager.
+String? existingCompanyManagerName({
+  required Company company,
+  required List<User> users,
+  bool usersLoaded = true,
+  String? excludeUserId,
+}) {
+  for (final u in users) {
+    if (u.role != UserRole.clientAdmin) continue;
+    if (excludeUserId != null && u.id == excludeUserId) continue;
+    if (u.companies.any((c) => c.id == company.id)) {
+      final name = u.name.trim();
+      if (name.isNotEmpty) return name;
+      final email = u.email.trim();
+      return email.isNotEmpty ? email : 'Assigned';
+    }
+  }
+  if (!usersLoaded &&
+      (company.managerCount > 0 ||
+          company.managerName.trim().isNotEmpty ||
+          company.poc != null)) {
+    final pocId = company.poc?.id.toString();
+    if (excludeUserId != null && pocId == excludeUserId) return null;
+    if (company.managerName.trim().isNotEmpty)
+      return company.managerName.trim();
+    if (company.poc != null && company.poc!.name.trim().isNotEmpty) {
+      return company.poc!.name.trim();
+    }
+    return 'Assigned';
+  }
+  return null;
+}
+
+/// Maps `companyId -> existing Company Manager name` across [companies].
+Map<int, String> existingCompanyManagersByCompany({
+  required List<Company> companies,
+  required List<User> users,
+  bool usersLoaded = true,
+  String? excludeUserId,
+}) {
+  final map = <int, String>{};
+  for (final c in companies) {
+    final name = existingCompanyManagerName(
+      company: c,
+      users: users,
+      usersLoaded: usersLoaded,
+      excludeUserId: excludeUserId,
+    );
+    if (name != null) map[c.id] = name;
+  }
+  return map;
+}
+
+/// Normalizes a phone string to digits only (taking the last 10 digits when a
+/// country prefix such as +91 is included).
+String normalizeMobileDigits(String raw) {
+  final digits = raw.replaceAll(RegExp(r'\D'), '');
+  if (digits.length > 10) return digits.substring(digits.length - 10);
+  return digits;
+}
+
+/// Collects normalized 10-digit mobile numbers already belonging to [users] and
+/// [companies], excluding [excludeUserId], [excludeCompanyId], and
+/// [excludePhone].
+Set<String> existingMobileNumbers({
+  Iterable<User> users = const [],
+  Iterable<Company> companies = const [],
+  String? excludeUserId,
+  int? excludeCompanyId,
+  String? excludePhone,
+}) {
+  final result = <String>{};
+  final excludedId = excludeUserId?.trim();
+  final excludedPhoneNorm =
+      excludePhone == null ? '' : normalizeMobileDigits(excludePhone);
+
+  void addPhone(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return;
+    final norm = normalizeMobileDigits(raw);
+    if (norm.length != 10) return;
+    if (excludedPhoneNorm.isNotEmpty && norm == excludedPhoneNorm) return;
+    result.add(norm);
+  }
+
+  for (final u in users) {
+    if (excludedId != null &&
+        excludedId.isNotEmpty &&
+        (u.id == excludedId || '${u.backendId}' == excludedId)) {
+      continue;
+    }
+    addPhone(u.phone);
+  }
+
+  for (final c in companies) {
+    if (excludeCompanyId != null && c.id == excludeCompanyId) continue;
+    final pocId = c.poc?.id.toString();
+    final pocMatchesExcluded =
+        excludedId != null && excludedId.isNotEmpty && pocId == excludedId;
+    if (!pocMatchesExcluded) {
+      addPhone(c.poc?.phone);
+    }
+    addPhone(c.managerPhone);
+    for (final client in c.clients) {
+      final clientId = client['id']?.toString();
+      if (excludedId != null &&
+          excludedId.isNotEmpty &&
+          clientId == excludedId) {
+        continue;
+      }
+      addPhone('${client['phone'] ?? client['mobile'] ?? ''}');
+    }
+  }
+  return result;
+}
+
+/// Returns a conflict message if [phone] already exists on another user or
+/// company contact (excluding [excludeUserId], [excludeCompanyId], and
+/// [excludePhone]), or `null` when unique.
+String? duplicateMobileConflictMessage({
+  required String phone,
+  Iterable<User> users = const [],
+  Iterable<Company> companies = const [],
+  String? excludeUserId,
+  int? excludeCompanyId,
+  String? excludePhone,
+}) {
+  final normalized = normalizeMobileDigits(phone);
+  if (normalized.length != 10) return null;
+  final existing = existingMobileNumbers(
+    users: users,
+    companies: companies,
+    excludeUserId: excludeUserId,
+    excludeCompanyId: excludeCompanyId,
+    excludePhone: excludePhone,
+  );
+  if (existing.contains(normalized)) {
+    return 'Mobile number ($normalized) already exists. Please use a different mobile number.';
+  }
+  return null;
+}
 
 /// A managed application user (distinct from the logged-in auth [User]).
 class AppUser {
@@ -43,6 +213,7 @@ class AppUser {
   final List<UserCompany> companies;
   final String? avatarUrl;
   final DateTime? createdAt;
+  final String? createdBy;
 
   const AppUser({
     required this.id,
@@ -56,6 +227,7 @@ class AppUser {
     this.companies = const [],
     this.avatarUrl,
     this.createdAt,
+    this.createdBy,
   });
 
   factory AppUser.fromUser(User user) => AppUser(
@@ -70,6 +242,7 @@ class AppUser {
         companies: user.companies,
         avatarUrl: user.profilePictureUrl,
         createdAt: user.createdAt,
+        createdBy: user.createdBy,
       );
 
   bool get isActive => active;
@@ -98,6 +271,7 @@ class AppUser {
       companies: companies,
       avatarUrl: avatarUrl,
       createdAt: createdAt,
+      createdBy: createdBy,
     );
   }
 
@@ -116,7 +290,7 @@ class AppUser {
       name: json['name'] as String? ?? '',
       mobile: json['mobile'] as String? ?? '',
       role: UserRoleX.fromKey(json['role'] as String?),
-      active: json['active'] as bool? ?? true,
+      active: parseUserIsActive(json),
       email: json['email'] as String? ?? '',
     );
   }

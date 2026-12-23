@@ -504,50 +504,50 @@ class LandingAssets {
   static const String _basePath = 'assets/images/landing';
 
   // Hero and backgrounds
-  static const String heroBg = '$_basePath/hero_bg.png';
+  static const String heroBg = '$_basePath/hero_bg.webp';
   static const String heroVideo = 'assets/videos/landing_hero.mp4';
-  static const String termsHero = '$_basePath/terms_hero.png';
+  static const String termsHero = '$_basePath/terms_hero.webp';
   static const String privacyHero = '$_basePath/privacy_policy_hero.jpg';
-  static const String contactHero = '$_basePath/contact_hero.png';
-  static const String contactHyderabad = '$_basePath/contact_hyderabad.png';
-  static const String contactBengaluru = '$_basePath/contact_bengaluru.png';
+  static const String contactHero = '$_basePath/contact_hero.webp';
+  static const String contactHyderabad = '$_basePath/contact_hyderabad.webp';
+  static const String contactBengaluru = '$_basePath/contact_bengaluru.webp';
   static const String contactMapHyderabad =
-      '$_basePath/contact_map_hyderabad.png';
+      '$_basePath/contact_map_hyderabad.webp';
   static const String contactMapBengaluru =
-      '$_basePath/contact_map_bengaluru.png';
-  static const String taskStepsBg = '$_basePath/task_steps_bg.png';
-  static const String taskStepsBanner = '$_basePath/task_steps_banner.png';
-  static const String phoneMockup = '$_basePath/phone_mockup.png';
-  static const String whyKitchen = '$_basePath/why_kitchen.png';
+      '$_basePath/contact_map_bengaluru.webp';
+  static const String taskStepsBg = '$_basePath/task_steps_bg.webp';
+  static const String taskStepsBanner = '$_basePath/task_steps_banner.webp';
+  static const String phoneMockup = '$_basePath/phone_mockup.webp';
+  static const String whyKitchen = '$_basePath/why_kitchen.webp';
   static const String whyChooseUs = '$_basePath/why_choose_us.jpg';
-  static const String whyChooseUsBanner = '$_basePath/why_choose_us_banner.png';
+  static const String whyChooseUsBanner = '$_basePath/why_choose_us_banner.webp';
   static const String howItWorks = '$_basePath/how_it_works.jpg';
   static const String featuredTechnicians =
       '$_basePath/featured_technicians.jpg';
   static const String featuredTechniciansBanner =
-      '$_basePath/featured_technicians_banner.png';
+      '$_basePath/featured_technicians_banner.webp';
   static const String servicesPage = '$_basePath/services_page.jpg';
-  static const String reviewsBanner = '$_basePath/reviews_banner.png';
+  static const String reviewsBanner = '$_basePath/reviews_banner.webp';
 
   // Technician photos
-  static const String techMeera = '$_basePath/tech_meera.png';
-  static const String techArjun = '$_basePath/tech_arjun.png';
-  static const String techSara = '$_basePath/tech_sara.png';
-  static const String techNikhil = '$_basePath/tech_nikhil.png';
-  static const String techLeela = '$_basePath/tech_leela.png';
+  static const String techMeera = '$_basePath/tech_meera.webp';
+  static const String techArjun = '$_basePath/tech_arjun.webp';
+  static const String techSara = '$_basePath/tech_sara.webp';
+  static const String techNikhil = '$_basePath/tech_nikhil.webp';
+  static const String techLeela = '$_basePath/tech_leela.webp';
 
   // Review photos
-  static const String reviewPhoto1 = '$_basePath/review_photo_1.png';
-  static const String reviewPhoto2 = '$_basePath/review_photo_2.png';
-  static const String reviewPhoto3 = '$_basePath/review_photo_3.png';
-  static const String reviewPhoto4 = '$_basePath/review_photo_4.png';
-  static const String reviewPhoto5 = '$_basePath/review_photo_5.png';
+  static const String reviewPhoto1 = '$_basePath/review_photo_1.webp';
+  static const String reviewPhoto2 = '$_basePath/review_photo_2.webp';
+  static const String reviewPhoto3 = '$_basePath/review_photo_3.webp';
+  static const String reviewPhoto4 = '$_basePath/review_photo_4.webp';
+  static const String reviewPhoto5 = '$_basePath/review_photo_5.webp';
 
   // App section images
-  static const String appLogoMark = '$_basePath/app_logo_mark.png';
-  static const String mixer = '$_basePath/mixer.png';
-  static const String range = '$_basePath/range.png';
-  static const String fridge = '$_basePath/fridge.png';
+  static const String appLogoMark = 'assets/images/logo.webp';
+  static const String mixer = '$_basePath/mixer.webp';
+  static const String range = '$_basePath/range.webp';
+  static const String fridge = '$_basePath/fridge.webp';
 
   // Icons - Steps
   static const String iconRegister = '$_basePath/icon_register.svg';

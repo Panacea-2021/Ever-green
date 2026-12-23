@@ -1,7 +1,9 @@
+import 'package:evergreen/core/auth/permissions.dart';
 import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
 import 'package:evergreen/shared/providers/auth_state_provider.dart';
 import 'package:evergreen/shared/widgets/app_drawer.dart';
+import 'package:evergreen/web/widgets/web_side_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -80,20 +82,22 @@ void main() {
   });
 
   testWidgets(
-      'POC drawer: no Users List / AMC Renewals; has history + password',
+      'POC drawer: no Company List / Users / Renewals; has history + password',
       (tester) async {
     final titles = await _drawerTitles(tester, UserRole.client);
+    expect(titles, isNot(contains("Company's List")));
     expect(titles, isNot(contains('Users List')));
     expect(titles, isNot(contains('AMC Renewals')));
     expect(titles, contains('Activity History'));
     expect(titles, contains('Change Password'));
   });
 
-  testWidgets('Client Admin drawer keeps users + renewals, adds password',
+  testWidgets('Client Admin drawer keeps users but no renewals, adds password',
       (tester) async {
     final titles = await _drawerTitles(tester, UserRole.clientAdmin);
     expect(titles, contains('Users List'));
-    expect(titles, contains('AMC Renewals'));
+    // AMC Renewals is admin-only
+    expect(titles, isNot(contains('AMC Renewals')));
     expect(titles, contains('Activity History'));
     expect(titles, contains('Change Password'));
   });
@@ -109,8 +113,8 @@ void main() {
       expect(titles, contains('Activity History'), reason: '$role');
       expect(titles, contains('Change Password'), reason: '$role');
       expect(titles, isNot(contains('Users List')), reason: '$role');
-      // Service engineers may read the renewals of the companies they serve.
-      expect(titles, contains('AMC Renewals'), reason: '$role');
+      // Service engineers cannot access AMC Renewals.
+      expect(titles, isNot(contains('AMC Renewals')), reason: '$role');
     }
   });
 
@@ -123,11 +127,33 @@ void main() {
     }
   });
 
-  testWidgets('Service Types only for Super Admin and Manager', (tester) async {
+  testWidgets('Service Types module is not in the drawer for any role',
+      (tester) async {
     for (final role in UserRole.values) {
       final titles = await _drawerTitles(tester, role);
-      final admin = role == UserRole.superAdmin || role == UserRole.manager;
-      expect(titles.contains('Service Types'), admin, reason: '$role');
+      expect(titles.contains('Service Types'), isFalse, reason: '$role');
+    }
+  });
+
+  testWidgets(
+      'Issue Types module is removed from drawer, web sidebar, and route permissions for any role',
+      (tester) async {
+    for (final role in UserRole.values) {
+      final titles = await _drawerTitles(tester, role);
+      expect(titles.contains('Issue Types'), isFalse, reason: 'drawer:$role');
+      final webEntries = WebSideNav.entriesFor(role);
+      expect(
+        webEntries.any(
+          (e) => e.label == 'Issue Types' || e.route == '/issue-types',
+        ),
+        isFalse,
+        reason: 'web:$role',
+      );
+      expect(
+        Permissions.canAccessRoute(role, '/issue-types'),
+        isFalse,
+        reason: 'route:$role',
+      );
     }
   });
 

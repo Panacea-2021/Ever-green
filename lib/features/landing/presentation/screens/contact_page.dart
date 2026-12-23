@@ -16,6 +16,9 @@ class ContactPage extends StatefulWidget {
 
 class _ContactPageState extends State<ContactPage> {
   final _scroll = ScrollController();
+  final _hyderabadMapKey = GlobalKey();
+  final _bengaluruMapKey = GlobalKey();
+  String? _selectedCity;
 
   @override
   void initState() {
@@ -41,6 +44,22 @@ class _ContactPageState extends State<ContactPage> {
     }
   }
 
+  void _selectCity(String city) {
+    setState(() => _selectedCity = city);
+    final mapKey = city == 'HYDERABAD' ? _hyderabadMapKey : _bengaluruMapKey;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final mapContext = mapKey.currentContext;
+      if (mounted && mapContext != null) {
+        Scrollable.ensureVisible(
+          mapContext,
+          duration: const Duration(milliseconds: 520),
+          curve: Curves.easeInOutCubic,
+          alignment: 0.3,
+        );
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -52,7 +71,12 @@ class _ContactPageState extends State<ContactPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _ContactHero(onClose: _close),
-              const _ContactCities(),
+              _ContactCities(
+                selectedCity: _selectedCity,
+                onSelectCity: _selectCity,
+                hyderabadMapKey: _hyderabadMapKey,
+                bengaluruMapKey: _bengaluruMapKey,
+              ),
               ServicesCtaSection(
                 onAssessment: () => showWebLoginPopup(context),
                 onContact: () {
@@ -206,7 +230,17 @@ class _CityInfo {
 }
 
 class _ContactCities extends StatelessWidget {
-  const _ContactCities();
+  const _ContactCities({
+    required this.selectedCity,
+    required this.onSelectCity,
+    required this.hyderabadMapKey,
+    required this.bengaluruMapKey,
+  });
+
+  final String? selectedCity;
+  final ValueChanged<String> onSelectCity;
+  final GlobalKey hyderabadMapKey;
+  final GlobalKey bengaluruMapKey;
 
   static const _cities = [
     _CityInfo(
@@ -264,17 +298,21 @@ class _ContactCities extends StatelessWidget {
               child: isMobile
                   ? Column(
                       children: [
-                        _CityCard(city: _cities[0]),
+                        _buildCityCard(_cities[0], hyderabadMapKey),
                         const SizedBox(height: 28),
-                        _CityCard(city: _cities[1]),
+                        _buildCityCard(_cities[1], bengaluruMapKey),
                       ],
                     )
                   : Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(child: _CityCard(city: _cities[0])),
+                        Expanded(
+                          child: _buildCityCard(_cities[0], hyderabadMapKey),
+                        ),
                         const SizedBox(width: 28),
-                        Expanded(child: _CityCard(city: _cities[1])),
+                        Expanded(
+                          child: _buildCityCard(_cities[1], bengaluruMapKey),
+                        ),
                       ],
                     ),
             ),
@@ -283,12 +321,29 @@ class _ContactCities extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildCityCard(_CityInfo city, GlobalKey mapKey) {
+    return _CityCard(
+      city: city,
+      selected: selectedCity == city.name,
+      onSelect: () => onSelectCity(city.name),
+      mapKey: mapKey,
+    );
+  }
 }
 
 class _CityCard extends StatelessWidget {
-  const _CityCard({required this.city});
+  const _CityCard({
+    required this.city,
+    required this.selected,
+    required this.onSelect,
+    required this.mapKey,
+  });
 
   final _CityInfo city;
+  final bool selected;
+  final VoidCallback onSelect;
+  final GlobalKey mapKey;
 
   void _open(String url) {
     // Visual contact actions; links stay on the card.
@@ -296,82 +351,183 @@ class _CityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Image.asset(
-              city.photo,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(
-                color: const Color(0xFFE8EEE9),
-              ),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onSelect,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeInOut,
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFFF2F8F3) : Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          foregroundDecoration: BoxDecoration(
+            border: Border.all(
+              color: selected ? LandingColors.primary : Colors.transparent,
+              width: 1.5,
             ),
+            borderRadius: BorderRadius.circular(18),
           ),
-        ),
-        const SizedBox(height: 20),
-        Text(
-          city.name,
-          style: const TextStyle(
-            fontFamily: LandingTypography.fontFamily,
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.4,
-            color: LandingColors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: 14),
-        _InfoRow(
-          icon: Icons.mail_outline,
-          label: city.email,
-          onTap: () => _open('mailto:${city.email}'),
-        ),
-        const SizedBox(height: 8),
-        _InfoRow(
-          icon: Icons.phone_outlined,
-          label: city.phone,
-          onTap: () => _open('tel:${city.phone.replaceAll(' ', '')}'),
-        ),
-        const SizedBox(height: 16),
-        MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: () => _open(city.mapsUrl),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: AspectRatio(
-                aspectRatio: 2.1,
-                child: Image.asset(
-                  city.map,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    color: const Color(0xFFF1F3F1),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.map_outlined,
-                      color: LandingColors.textMuted,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Image.asset(
+                    city.photo,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      color: const Color(0xFFE8EEE9),
                     ),
                   ),
                 ),
               ),
-            ),
+              const SizedBox(height: 20),
+              Text(
+                city.name,
+                style: const TextStyle(
+                  fontFamily: LandingTypography.fontFamily,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.4,
+                  color: LandingColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _InfoRow(
+                icon: Icons.mail_outline,
+                label: city.email,
+                onTap: () {
+                  _open('mailto:${city.email}');
+                  onSelect();
+                },
+              ),
+              const SizedBox(height: 8),
+              _InfoRow(
+                icon: Icons.phone_outlined,
+                label: city.phone,
+                onTap: () {
+                  _open('tel:${city.phone.replaceAll(' ', '')}');
+                  onSelect();
+                },
+              ),
+              const SizedBox(height: 16),
+              GestureDetector(
+                onTap: () {
+                  _open(city.mapsUrl);
+                  onSelect();
+                },
+                child: KeyedSubtree(
+                  key: mapKey,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: AspectRatio(
+                      aspectRatio: 2.1,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.asset(
+                            city.map,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              color: const Color(0xFFF1F3F1),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.map_outlined,
+                                color: LandingColors.textMuted,
+                              ),
+                            ),
+                          ),
+                          AnimatedOpacity(
+                            opacity: selected ? 1 : 0,
+                            duration: const Duration(milliseconds: 280),
+                            child: IgnorePointer(
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Positioned(
+                                    top: 8,
+                                    child: _ApproximateLocationLabel(
+                                      city: city.name,
+                                    ),
+                                  ),
+                                  const Padding(
+                                    padding: EdgeInsets.only(bottom: 8),
+                                    child: Icon(
+                                      Icons.location_on,
+                                      color: Color(0xFF176B36),
+                                      size: 42,
+                                      shadows: [
+                                        Shadow(
+                                          color: Colors.white,
+                                          blurRadius: 8,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                city.address,
+                style: const TextStyle(
+                  fontFamily: LandingTypography.fontFamily,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
+                  height: 1.5,
+                  color: Color(0xFF5C6B60),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 12),
-        Text(
-          city.address,
-          style: const TextStyle(
-            fontFamily: LandingTypography.fontFamily,
-            fontSize: 13,
-            fontWeight: FontWeight.w400,
-            height: 1.5,
-            color: Color(0xFF5C6B60),
+      ),
+    );
+  }
+}
+
+class _ApproximateLocationLabel extends StatelessWidget {
+  const _ApproximateLocationLabel({required this.city});
+
+  final String city;
+
+  @override
+  Widget build(BuildContext context) {
+    final cityName = city == 'HYDERABAD' ? 'Hyderabad' : 'Bengaluru';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x33000000),
+            blurRadius: 8,
+            offset: Offset(0, 2),
           ),
+        ],
+      ),
+      child: Text(
+        '$cityName · Approximate location',
+        style: const TextStyle(
+          fontFamily: LandingTypography.fontFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: LandingColors.textPrimary,
         ),
-      ],
+      ),
     );
   }
 }

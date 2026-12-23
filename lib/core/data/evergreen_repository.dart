@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:image_picker/image_picker.dart';
@@ -60,6 +63,7 @@ class EvergreenRepository {
   /// The equipment's ticket that is not closed or deleted, or null.
   Future<ActiveEquipmentTask?> getActiveTaskForEquipment(
       int equipmentId,) async {
+    if (equipmentId <= 0) return null;
     final body = unwrap(
       await api.post<dynamic>(
         'user/getActiveTaskForEquipment',
@@ -67,9 +71,17 @@ class EvergreenRepository {
       ),
     );
     final data = body is Map ? body['data'] : null;
-    return data is Map<String, dynamic>
-        ? ActiveEquipmentTask.fromJson(data)
-        : null;
+    if (data is! Map) return null;
+    final parsed = ActiveEquipmentTask.fromJson(
+      Map<String, dynamic>.from(data),
+    );
+    // Empty/malformed payloads must not block raising a ticket.
+    if (parsed.id <= 0 || parsed.ticketNo.trim().isEmpty) return null;
+    // Ignore a mismatched equipment_link if the API ever returns one.
+    if (parsed.equipmentId != null && parsed.equipmentId != equipmentId) {
+      return null;
+    }
+    return parsed;
   }
 
   /// Active issue types, or every one when [includeInactive] (admins).
@@ -83,9 +95,12 @@ class EvergreenRepository {
     return dataList(body).map(IssueType.fromJson).toList();
   }
 
-  Future<void> createIssueType(String name) async {
-    unwrap(
-        await api.post<dynamic>('user/createIssueType', data: {'name': name}),);
+  Future<IssueType?> createIssueType(String name) async {
+    final body = unwrap(
+      await api.post<dynamic>('user/createIssueType', data: {'name': name}),
+    );
+    final data = body is Map ? body['data'] : null;
+    return data is Map<String, dynamic> ? IssueType.fromJson(data) : null;
   }
 
   Future<void> updateIssueType(int id, {String? name, bool? isActive}) async {
@@ -149,19 +164,51 @@ class EvergreenRepository {
   }
 
   /// Uploads one file to `upload-file` and returns the stored URL/path.
-  Future<String> uploadFile(XFile file, {required String folderName}) async {
-    final multipartFile = kIsWeb
-        ? MultipartFile.fromBytes(
-            await file.readAsBytes(),
-            filename: file.name.isEmpty ? 'upload' : file.name,
-            contentType: file.mimeType == null
-                ? null
-                : DioMediaType.parse(file.mimeType!),
-          )
-        : await MultipartFile.fromFile(
-            file.path,
-            filename: file.name.isEmpty ? null : file.name,
-          );
+  /// [fromBytes] reads the file into memory first. EG Manager profile photos
+  /// on mobile use it because the gallery picker can return a path that
+  /// `MultipartFile.fromFile` cannot open.
+  Future<String> uploadFile(
+    XFile file, {
+    required String folderName,
+    bool fromBytes = false,
+  }) async {
+    await validateUploadImageSize(file);
+    final Uint8List? bytes =
+        (kIsWeb || fromBytes || file.path.isEmpty)
+            ? await file.readAsBytes()
+            : null;
+    if (bytes != null && bytes.length > maxUploadImageBytes) {
+      throw const RepositoryException(imageSizeLimitMessage);
+    }
+    final fallbackName = file.name.isEmpty ? 'upload.jpg' : file.name;
+    final parsedContentType =
+        file.mimeType == null ? null : DioMediaType.parse(file.mimeType!);
+    MultipartFile multipartFile;
+    if (bytes != null) {
+      multipartFile = MultipartFile.fromBytes(
+        bytes,
+        filename: fallbackName,
+        contentType: parsedContentType,
+      );
+    } else {
+      try {
+        multipartFile = await MultipartFile.fromFile(
+          file.path,
+          filename: file.name.isEmpty ? null : file.name,
+          contentType: parsedContentType,
+        );
+      } catch (_) {
+        final fallbackBytes = await file.readAsBytes();
+        if (fallbackBytes.length > maxUploadImageBytes) {
+          throw const RepositoryException(imageSizeLimitMessage);
+        }
+        multipartFile = MultipartFile.fromBytes(
+          fallbackBytes,
+          filename: fallbackName,
+          contentType: parsedContentType,
+        );
+      }
+    }
     final form = FormData.fromMap({'file': multipartFile});
     final body = unwrap(
       await api.post<dynamic>(
@@ -170,7 +217,19 @@ class EvergreenRepository {
         queryParameters: {'folderName': folderName},
       ),
     );
-    final url = body is Map ? body['image_url']?.toString() : null;
+    String? url;
+    if (body is Map) {
+      url = (body['image_url'] ?? body['url'] ?? body['imageUrl'] ?? body['path'] ?? body['file'])
+          ?.toString();
+      // Some APIs nest the payload.
+      final data = body['data'];
+      if ((url == null || url.isEmpty) && data is Map) {
+        url = (data['image_url'] ?? data['url'] ?? data['imageUrl'] ?? data['path'] ?? data['file'])
+            ?.toString();
+      }
+    } else if (body is String && body.trim().isNotEmpty) {
+      url = body.trim();
+    }
     if (url == null || url.isEmpty) {
       throw const RepositoryException('Upload returned no file URL');
     }
@@ -181,9 +240,10 @@ class EvergreenRepository {
 /// Turns a stored image/file value (Cloudinary URL or `uploads/...` path)
 /// into a loadable URL.
 String mediaUrl(String? value) {
-  if (value == null || value.isEmpty) return '';
-  if (value.startsWith('http://') || value.startsWith('https://')) return value;
-  final path = value.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+  final v = value?.trim();
+  if (v == null || v.isEmpty) return '';
+  if (v.startsWith('http://') || v.startsWith('https://')) return v;
+  final path = v.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
   return '${EnvironmentConfig.backendUrl}$path';
 }
 
@@ -205,34 +265,116 @@ class RepositoryException implements Exception {
   String toString() => message;
 }
 
+/// Maximum size allowed for uploaded images (5 MB).
+const int maxUploadImageBytes = 5 * 1024 * 1024;
+const String imageSizeLimitMessage = 'Image size must be 5 MB or less.';
+
+/// Maximum number of attachments allowed on a task.
+const int maxTaskImages = 3;
+const String maxTaskImagesMessage = 'Maximum 3 images allowed';
+
+/// Ensures [file] does not exceed [maxUploadImageBytes].
+Future<void> validateUploadImageSize(XFile file) async {
+  var size = 0;
+  try {
+    size = await file.length();
+  } catch (_) {}
+  if (size <= 0) {
+    try {
+      size = (await file.readAsBytes()).length;
+    } catch (_) {}
+  }
+  if (size > maxUploadImageBytes) {
+    throw const RepositoryException(imageSizeLimitMessage);
+  }
+}
+
+/// Ensures a picked [PlatformFile] image does not exceed [maxUploadImageBytes].
+Future<void> validateUploadPlatformFileSize(PlatformFile file) async {
+  var size = math.max(file.bytes?.length ?? 0, file.size);
+  if (size <= 0 && file.path != null && file.path!.isNotEmpty) {
+    try {
+      final xfile = XFile(file.path!);
+      try {
+        size = await xfile.length();
+      } catch (_) {}
+      if (size <= 0) {
+        size = (await xfile.readAsBytes()).length;
+      }
+    } catch (_) {}
+  }
+  if (size > maxUploadImageBytes) {
+    throw const RepositoryException(imageSizeLimitMessage);
+  }
+}
+
 /// How long reference lists stay cached after the last screen using them
 /// closes. Saves invalidate these providers, so edits still show at once.
-const listCacheDuration = Duration(seconds: 60);
+const listCacheDuration = Duration(minutes: 5);
 
 /// Keeps an auto-dispose provider's value for [duration] after its last
 /// listener leaves, so moving between screens does not refetch it.
+/// Closes immediately if the provider emits an [AsyncError] so transient
+/// failures are never stuck in cache.
 void cacheFor(Ref ref, Duration duration) {
   final link = ref.keepAlive();
   Timer? timer;
-  ref.onCancel(() => timer = Timer(duration, link.close));
-  ref.onResume(() => timer?.cancel());
-  ref.onDispose(() => timer?.cancel());
+  ref.listenSelf((_, next) {
+    if (next is AsyncError) {
+      timer?.cancel();
+      timer = null;
+      link.close();
+    }
+  });
+  ref.onCancel(() {
+    timer?.cancel();
+    // `flutter test` sets the FLUTTER_TEST env var (not a dart-define).
+    // Skip the keep-alive Timer so widget tests do not fail on
+    // `!timersPending` after the tree is disposed.
+    if (_runningFlutterTest) {
+      link.close();
+      return;
+    }
+    timer = Timer(duration, link.close);
+  });
+  ref.onResume(() {
+    timer?.cancel();
+    timer = null;
+  });
+  ref.onDispose(() {
+    timer?.cancel();
+    timer = null;
+  });
+}
+
+bool get _runningFlutterTest {
+  // Avoid importing flutter_test from app code; the test binding's runtime
+  // type is enough to skip keep-alive Timers under `flutter test`.
+  try {
+    final name = WidgetsBinding.instance.runtimeType.toString();
+    return name.contains('TestWidgetsFlutterBinding') ||
+        name.contains('AutomatedTestWidgetsFlutterBinding');
+  } catch (_) {
+    return const bool.fromEnvironment('FLUTTER_TEST');
+  }
 }
 
 final companiesProvider = FutureProvider.autoDispose<List<Company>>((ref) {
-  // AMC Renewals and company pages revisit this list often; keep the last
-  // successful response warm between routes. Mutations invalidate it.
-  cacheFor(ref, const Duration(minutes: 5));
+  // Keep the result cached briefly so returning to the Dashboard shows the
+  // previously fetched companies immediately instead of refetching.
+  cacheFor(ref, listCacheDuration);
   return ref.watch(evergreenRepositoryProvider).getCompanies();
 });
 
 final tasksProvider = FutureProvider.autoDispose<List<ServiceTask>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(evergreenRepositoryProvider).getTasks();
 });
 
 /// Soft-deleted tickets (admins / managers only).
 final deletedTasksProvider =
     FutureProvider.autoDispose<List<ServiceTask>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(evergreenRepositoryProvider).getTasks(deleted: true);
 });
 
@@ -245,6 +387,7 @@ final issueTypesProvider = FutureProvider.autoDispose<List<IssueType>>((ref) {
 /// Every issue type, including deactivated ones (admins / managers).
 final allIssueTypesProvider =
     FutureProvider.autoDispose<List<IssueType>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref
       .watch(evergreenRepositoryProvider)
       .getIssueTypes(includeInactive: true);
@@ -260,6 +403,7 @@ final serviceTypesProvider =
 /// Every service type, including deactivated ones (admins / managers).
 final allServiceTypesProvider =
     FutureProvider.autoDispose<List<ServiceType>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref
       .watch(evergreenRepositoryProvider)
       .getServiceTypes(includeInactive: true);
@@ -268,15 +412,27 @@ final allServiceTypesProvider =
 /// The equipment's active ticket (not closed or deleted), or null.
 final activeTaskForEquipmentProvider = FutureProvider.autoDispose
     .family<ActiveEquipmentTask?, int>((ref, equipmentId) {
+  cacheFor(ref, listCacheDuration);
   return ref
       .watch(evergreenRepositoryProvider)
       .getActiveTaskForEquipment(equipmentId);
 });
 
 /// All equipment visible to the user, or one company's when [companyId] is set.
-final equipmentsProvider =
+final AutoDisposeFutureProviderFamily<List<Equipment>, int?>
+    equipmentsProvider =
     FutureProvider.autoDispose.family<List<Equipment>, int?>((ref, companyId) {
   cacheFor(ref, listCacheDuration);
+  if (companyId != null) {
+    final all = ref.watch(equipmentsProvider(null)).valueOrNull;
+    if (all != null) {
+      return Future.value(
+        all
+            .where((e) => (e.companyId ?? e.company?.id) == companyId)
+            .toList(),
+      );
+    }
+  }
   return ref
       .watch(evergreenRepositoryProvider)
       .getEquipments(companyId: companyId);

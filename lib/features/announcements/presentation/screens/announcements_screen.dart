@@ -1,10 +1,15 @@
+﻿import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/permissions.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../web/theme/web_tokens.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import '../../../../web/widgets/web_search_state.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../data/announcement_provider.dart';
@@ -22,17 +27,41 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
   final _title = TextEditingController();
   final _message = TextEditingController();
   final _search = TextEditingController();
+  final _pageScroll = ScrollController();
   final Set<String> _activeRecipientFilters = {};
   final Set<String> _selectedPeople = {};
   final Set<String> _excludedPeople = {};
   bool _allEligible = false;
   bool _sending = false;
 
+  Timer? _inboxTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // The inbox is loaded once and cached, so without this a new announcement
+    // only shows up after the app is restarted. Refresh when the screen opens
+    // and keep checking while it stays open.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshInbox());
+    _inboxTimer =
+        Timer.periodic(const Duration(seconds: 30), (_) => _refreshInbox());
+  }
+
+  void _refreshInbox() {
+    if (!mounted) return;
+    ref
+        .read(announcementControllerProvider.notifier)
+        .refreshInbox()
+        .catchError((_) {});
+  }
+
   @override
   void dispose() {
+    _inboxTimer?.cancel();
     _title.dispose();
     _message.dispose();
     _search.dispose();
+    _pageScroll.dispose();
     super.dispose();
   }
 
@@ -44,7 +73,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     final canCreate = Permissions.canCreateAnnouncements(role);
     final announcementState = ref.watch(announcementControllerProvider);
 
-    return announcementState.when(
+    final body = announcementState.when(
       loading: () => const Center(
         child: CircularProgressIndicator(color: WebTokens.green),
       ),
@@ -97,20 +126,25 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
         return ColoredBox(
           color: WebTokens.cream,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            controller: _pageScroll,
+            padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 12 : 24),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1200),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _pageHeading(data.unreadCountFor(currentUser?.id ?? '')),
-                    if (canCreate && data.managementError != null) ...[
+                    _pageHeading(),
+                    if (!kIsWeb &&
+                        canCreate &&
+                        data.managementError != null) ...[
                       const SizedBox(height: 18),
                       _managementLoadError(data.managementError!),
                     ],
                     const SizedBox(height: 18),
-                    if (canCreate && data.managementError == null) ...[
+                    if (canCreate &&
+                        (data.managementError == null ||
+                            (kIsWeb && recipients.isNotEmpty))) ...[
                       const SizedBox(height: 24),
                       const _SectionHeading(
                         title: 'Create announcement',
@@ -131,11 +165,16 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                         sending: _sending,
                         onSearchChanged: () => setState(() {}),
                         onSelectAll: _toggleAll,
+                        onClearSelection: _clearSelection,
                         onToggleFilter: (filterKey) =>
                             _toggleRecipientFilter(filterKey, recipients),
                         onTogglePerson: _togglePerson,
                         onSend: () => _send(selectedRecipients),
                       ),
+                    ],
+                    if (canCreate &&
+                        (data.managementError == null ||
+                            (kIsWeb && history.isNotEmpty))) ...[
                       const SizedBox(height: 28),
                       const _SectionHeading(
                         title: 'Announcement history',
@@ -145,7 +184,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                       _HistoryCard(
                         announcements: history,
                         onOpen: (announcement) =>
-                            _showAnnouncement(announcement, history: true),
+                            context.push('/announcements/?history=1'),
                       ),
                       const SizedBox(height: 28),
                     ],
@@ -173,9 +212,39 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
         );
       },
     );
+
+    if (kIsWeb) {
+      return Scaffold(
+        backgroundColor: WebTokens.cream,
+        body: body,
+      );
+    }
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F8F5),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18),
+          color: const Color(0xFF155622),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(
+          AppLocalizations.of(context)?.announcements ?? 'Announcements',
+          style: const TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF155622),
+          ),
+        ),
+      ),
+      body: SafeArea(top: false, child: body),
+    );
   }
 
-  Widget _pageHeading(int unreadCount) => Container(
+  Widget _pageHeading() => Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
         decoration: BoxDecoration(
@@ -220,22 +289,6 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                '$unreadCount unread',
-                style: WebTokens.bodyText(
-                  12,
-                  color: Colors.white,
-                  weight: FontWeight.w700,
-                ),
-              ),
-            ),
           ],
         ),
       );
@@ -272,7 +325,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                '${message == 'Access denied' ? 'Access denied. Ask your Super Admin to verify your Manager role and company assignment.' : 'Announcement management could not be loaded: $message.'} '
+                '${message == 'Access denied' ? 'Access denied. Ask your Super Admin to verify your ${UserRole.manager.label} role and company assignment.' : 'Announcement management could not be loaded: $message.'} '
                 'Your notifications are still available below.',
                 style: WebTokens.bodyText(13, color: WebTokens.ink),
               ),
@@ -327,6 +380,15 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     });
   }
 
+  void _clearSelection() {
+    setState(() {
+      _allEligible = false;
+      _activeRecipientFilters.clear();
+      _selectedPeople.clear();
+      _excludedPeople.clear();
+    });
+  }
+
   void _toggleRecipientFilter(String filterKey, List<User> users) {
     setState(() {
       if (_activeRecipientFilters.contains(filterKey)) {
@@ -367,6 +429,13 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
 
   Future<void> _send(List<AnnouncementRecipient> recipients) async {
     if (_title.text.trim().isEmpty || _message.text.trim().isEmpty) {
+      if (_pageScroll.hasClients) {
+        _pageScroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
       _showMessage('Add a title and message before sending.');
       return;
     }
@@ -385,10 +454,17 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
       _message.clear();
       setState(() {
         _allEligible = false;
+        _activeRecipientFilters.clear();
         _selectedPeople.clear();
         _excludedPeople.clear();
       });
-      _showMessage('Announcement sent successfully.');
+      if (kIsWeb) {
+        if (mounted) {
+          showWebSuccessToast(context, 'Announcement sent successfully!');
+        }
+      } else {
+        _showMessage('Announcement sent successfully.');
+      }
     } catch (error) {
       _showMessage('Could not send announcement: $error');
     } finally {
@@ -407,20 +483,9 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     } catch (error) {
       _showMessage('Could not mark announcement as read: $error');
     }
-    if (mounted) await _showAnnouncement(announcement);
+    if (!mounted) return;
+    context.push('/announcements/${announcement.id}');
   }
-
-  Future<void> _showAnnouncement(
-    Announcement announcement, {
-    bool history = false,
-  }) =>
-      showDialog<void>(
-        context: context,
-        builder: (context) => _AnnouncementDetailsDialog(
-          announcement: announcement,
-          history: history,
-        ),
-      );
 
   void _showMessage(String message) {
     if (!mounted) return;
@@ -445,6 +510,7 @@ class _ComposerCard extends StatelessWidget {
     required this.sending,
     required this.onSearchChanged,
     required this.onSelectAll,
+    required this.onClearSelection,
     required this.onToggleFilter,
     required this.onTogglePerson,
     required this.onSend,
@@ -463,6 +529,7 @@ class _ComposerCard extends StatelessWidget {
   final bool sending;
   final VoidCallback onSearchChanged;
   final VoidCallback onSelectAll;
+  final VoidCallback onClearSelection;
   final ValueChanged<String> onToggleFilter;
   final void Function(User, bool) onTogglePerson;
   final VoidCallback onSend;
@@ -502,6 +569,19 @@ class _ComposerCard extends StatelessWidget {
                     style: WebTokens.heading(16),
                   ),
                 ),
+                TextButton(
+                  onPressed: onClearSelection,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    'Unselect All',
+                    style: WebTokens.bodyText(12, color: WebTokens.green, weight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Text(
                   '${selectedRecipients.length} selected',
                   style: WebTokens.bodyText(
@@ -843,67 +923,6 @@ class _InboxRow extends StatelessWidget {
               ? const _StatusPill(label: 'Read', color: WebTokens.faint)
               : const _StatusPill(label: 'Unread', color: WebTokens.green),
         ),
-      );
-}
-
-class _AnnouncementDetailsDialog extends StatelessWidget {
-  const _AnnouncementDetailsDialog({
-    required this.announcement,
-    this.history = false,
-  });
-
-  final Announcement announcement;
-  final bool history;
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text(announcement.title, style: WebTokens.heading(20)),
-        content: SizedBox(
-          width: 560,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(announcement.message, style: WebTokens.bodyText(14)),
-                const SizedBox(height: 18),
-                Text(
-                  'From ${announcement.senderName} · '
-                  '${_formatDate(announcement.createdAt)}',
-                  style: WebTokens.bodyText(12),
-                ),
-                if (history) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    'Recipients (${announcement.recipients.length})',
-                    style: WebTokens.bodyText(
-                      13,
-                      color: WebTokens.ink,
-                      weight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  for (final recipient in announcement.recipients)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(
-                        '${recipient.name} · ${recipient.role.label}',
-                        style: WebTokens.bodyText(12),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  const _StatusPill(label: 'Sent', color: WebTokens.green),
-                ],
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
-        ],
       );
 }
 

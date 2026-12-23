@@ -8,6 +8,7 @@ import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
 import '../../domain/models/amc_contract.dart';
 
+
 const Color _trendDown = Color(0xFFBF0F0F);
 const Color _trendUp = Color(0xFF106220);
 
@@ -82,7 +83,7 @@ class CompanyDetailsScreen extends ConsumerWidget {
 
   /// Stock header used when the company has no image or it fails to load.
   static Widget _defaultHeader() => Image.asset(
-        'assets/images/company_header_bg.png',
+        'assets/images/company_header_bg.webp',
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) => Container(
           decoration: BoxDecoration(
@@ -98,9 +99,9 @@ class CompanyDetailsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final id = int.tryParse(companyId);
+    final companiesAsync = ref.watch(companiesProvider);
     Company? company;
-    for (final c
-        in ref.watch(companiesProvider).valueOrNull ?? const <Company>[]) {
+    for (final c in companiesAsync.valueOrNull ?? const <Company>[]) {
       if (c.id == id) company = c;
     }
     final name = company?.name ?? companyName ?? '';
@@ -119,17 +120,20 @@ class CompanyDetailsScreen extends ConsumerWidget {
       ref.watch(equipmentsProvider(id)),
       where: (e) => true,
       createdAt: (e) => DateTime.tryParse('${e.raw['created_at'] ?? ''}'),
-      onRetry: () => ref.invalidate(equipmentsProvider(id)),
+      onRetry: () => ref.invalidate(equipmentsProvider),
     );
 
-    final headerImage = mediaUrl(company?.logo ?? imageUrl);
+    final headerImage = mediaUrl(company?.imageUrl ?? company?.logo ?? imageUrl);
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: SizedBox(
-        width: double.infinity,
-        height: double.infinity,
-        child: Stack(
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            SizedBox(
+              width: double.infinity,
+              height: 780,
+              child: Stack(
           children: [
             // Header Image - 344px height, full width
             Positioned(
@@ -179,10 +183,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Company Name - left: 16px (centered calc), top: 338px
+            // Company Name - left: 16px, positioned cleanly below the 344px header image
             Positioned(
               left: 16,
-              top: 338,
+              top: 362,
               right: 16,
               child: Text(
                 name,
@@ -198,10 +202,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Location Icon - left: 16px, top: 377px, size: 16px
+            // Location Icon - left: 16px, top: 398px, size: 16px
             Positioned(
               left: 16,
-              top: 377,
+              top: 398,
               child: SvgPicture.asset(
                 'assets/images/location_green.svg',
                 width: 16,
@@ -209,10 +213,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Location Text - left: 38px, top: 376px
+            // Location Text - left: 38px, top: 397px
             Positioned(
               left: 38,
-              top: 376,
+              top: 397,
               right: 16,
               child: Text(
                 place,
@@ -228,10 +232,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Tasks Card - left: 16px, top: 425px, w: 361px, h: 151px
+            // Tasks Card - left: 16px, top: 444px, w: 361px, h: 151px
             Positioned(
               left: 16,
-              top: 425,
+              top: 444,
               child: _buildStatCard(
                 context,
                 title: 'Tasks',
@@ -247,10 +251,10 @@ class CompanyDetailsScreen extends ConsumerWidget {
               ),
             ),
 
-            // Equipments Card - left: 16px, top: 591px, w: 361px, h: 151px
+            // Equipments Card - left: 16px, top: 610px, w: 361px, h: 151px
             Positioned(
               left: 16,
-              top: 591,
+              top: 610,
               child: _buildStatCard(
                 context,
                 title: 'Equipments',
@@ -265,6 +269,14 @@ class CompanyDetailsScreen extends ConsumerWidget {
                 },
               ),
             ),
+          ],
+        ),
+            ),
+            _CompanyContactsSection(
+              company: company,
+              loading: companiesAsync.isLoading && company == null,
+            ),
+            const SizedBox(height: 32),
           ],
         ),
       ),
@@ -381,7 +393,7 @@ class CompanyDetailsScreen extends ConsumerWidget {
                 child: Transform.rotate(
                   angle: 3.14159, // 180 degrees
                   child: Image.asset(
-                    'assets/images/bar_chart.png',
+                    'assets/images/bar_chart.webp',
                     width: 61,
                     height: 41,
                     fit: BoxFit.cover,
@@ -434,4 +446,229 @@ class CompanyDetailsScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The company's manager and POCs, read from the company already loaded
+/// for this page. That list includes them, so contacts do not wait for
+/// every user in the system.
+class _CompanyContactsSection extends StatelessWidget {
+  const _CompanyContactsSection({
+    required this.company,
+    required this.loading,
+  });
+
+  final Company? company;
+  final bool loading;
+
+  static const Color _green = Color(0xFF106220);
+
+  @override
+  Widget build(BuildContext context) {
+    final manager = _managerOf(company);
+    final pocs = _pocsOf(company);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Company Contacts',
+            style: TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+              color: Colors.black,
+              letterSpacing: -0.5,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else ...[
+            _card(
+              icon: Icons.manage_accounts_outlined,
+              title: 'Company Manager',
+              children: [
+                if (manager == null)
+                  _row(Icons.person_outline, 'Name', 'Not Assigned')
+                else ..._person(manager),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _card(
+              icon: Icons.people_outline,
+              title: 'Points of Contact',
+              count: pocs.length,
+              children: [
+                if (pocs.isEmpty)
+                  _row(Icons.person_outline, 'POC', 'Not Assigned')
+                else
+                  for (var i = 0; i < pocs.length; i++) ...[
+                    if (i > 0) ...[
+                      const SizedBox(height: 12),
+                      const Divider(height: 1),
+                      const SizedBox(height: 12),
+                    ],
+                    ..._person(pocs[i]),
+                  ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static _Contact? _managerOf(Company? company) {
+    if (company == null) return null;
+    final name = company.managerName.trim();
+    final email = (company.pocEmail ?? '').trim();
+    final phone = company.managerPhone.trim();
+    if (name.isEmpty && email.isEmpty && phone.isEmpty) return null;
+    return _Contact(name: name, email: email, phone: phone);
+  }
+
+  static List<_Contact> _pocsOf(Company? company) {
+    if (company == null) return const [];
+    final pocs = <_Contact>[];
+    for (final raw in company.clients) {
+      final name = '${raw['name'] ?? raw['full_name'] ?? ''}'.trim();
+      final email = '${raw['email'] ?? ''}'.trim();
+      final phone = '${raw['phone'] ?? ''}'.trim();
+      if (name.isEmpty && email.isEmpty && phone.isEmpty) continue;
+      pocs.add(_Contact(name: name, email: email, phone: phone));
+    }
+    return pocs;
+  }
+
+  List<Widget> _person(_Contact u) {
+    final name = u.name.isNotEmpty ? u.name : 'Unknown';
+    final email = u.email.isEmpty ? 'Not Available' : u.email;
+    final mobile = u.phone.isEmpty ? 'Not Available' : u.phone;
+    return [
+      _row(Icons.person_outline, 'Name', name),
+      const SizedBox(height: 8),
+      _row(Icons.email_outlined, 'Email', email),
+      const SizedBox(height: 8),
+      _row(Icons.phone_outlined, 'Mobile', mobile),
+    ];
+  }
+
+  Widget _card({
+    required IconData icon,
+    required String title,
+    required List<Widget> children,
+    int? count,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0xBFE0D9EE),
+            blurRadius: 32,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: _green.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: _green, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0x99000000),
+                ),
+              ),
+              if (count != null && count > 0) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: _green.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _green,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 14),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _row(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: _green),
+        const SizedBox(width: 8),
+        Text(
+          '$label: ',
+          style: const TextStyle(
+            fontFamily: 'Montserrat',
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: Color(0x99000000),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'Montserrat',
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.black,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Contact {
+  const _Contact({
+    required this.name,
+    required this.email,
+    required this.phone,
+  });
+
+  final String name;
+  final String email;
+  final String phone;
 }
