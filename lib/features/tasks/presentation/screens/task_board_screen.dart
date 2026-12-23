@@ -168,8 +168,6 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     final user = ref.watch(currentUserProvider);
     final async = ref.watch(taskBoardItemsProvider);
     final all = async.value ?? const <TaskItem>[];
-    final liveTasksLoaded =
-        ref.watch(taskItemsProvider.select((v) => v.hasValue));
     final knownBranches = ref.exists(branchesProvider)
         ? [
             for (final b
@@ -268,11 +266,8 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       });
 
     // The Deleted list is visible to every role; each role only sees the
-    // deleted tasks its own data visibility allows. It is a second full
-    // getAllTasks call, so it waits for the main list.
-    final deletedAsync = liveTasksLoaded
-        ? ref.watch(deletedTasksProvider)
-        : const AsyncLoading<List<ServiceTask>>();
+    // deleted tasks its own data visibility allows.
+    final deletedAsync = ref.watch(deletedTaskBoardProvider);
     final deletedItems = (deletedAsync.valueOrNull ?? const [])
         .map(TaskItem.fromService)
         .where((t) => t.matchesQuery(_query) && _matchesDateRange(t))
@@ -1226,7 +1221,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
   Widget _deletedList() {
     final role = ref.watch(currentUserRoleProvider);
-    final async = ref.watch(deletedTasksProvider);
+    final async = ref.watch(deletedTaskBoardProvider);
     final user = ref.watch(currentUserProvider);
     final knownBranches = ref.exists(branchesProvider)
         ? [

@@ -87,4 +87,37 @@ void main() {
     expect(sub.read().isLoading, isTrue);
     expect(sub.read().hasValue, isFalse);
   });
+
+  test('deleted view shows the saved list until the live one arrives',
+      () async {
+    final store = _InMemoryKeyValueStore()
+      ..data['task_board_deleted_snapshot_v1_12'] =
+          jsonEncode([_row(3, 'Removed duplicate')]);
+    final live = Completer<List<ServiceTask>>();
+    final container = ProviderContainer(
+      overrides: [
+        keyValueStoreProvider.overrideWithValue(store),
+        currentUserProvider.overrideWithValue(_manager),
+        deletedTasksProvider.overrideWith((ref) => live.future),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(deletedTaskBoardProvider, (_, __) {});
+
+    await container.read(deletedTaskBoardSnapshotProvider.future);
+    expect(sub.read().value?.map((t) => t.name), ['Removed duplicate']);
+
+    live.complete([
+      ServiceTask.fromJson(_row(3, 'Removed duplicate')),
+      ServiceTask.fromJson(_row(4, 'Wrong equipment')),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(sub.read().value?.length, 2);
+    final saved =
+        jsonDecode(store.data['task_board_deleted_snapshot_v1_12']!) as List;
+    expect(saved.length, 2);
+    expect(store.data.containsKey('task_board_snapshot_v1_12'), isFalse);
+  });
 }
