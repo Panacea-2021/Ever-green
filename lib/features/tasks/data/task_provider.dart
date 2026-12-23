@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -525,6 +525,13 @@ class TaskActions {
     ]);
   }
 
+  /// The create call answers in well under a second; an early full task-list
+  /// poll would only compete with it for the connection.
+  @visibleForTesting
+  static Duration createPollInitialDelay = const Duration(seconds: 6);
+  @visibleForTesting
+  static Duration createPollInterval = const Duration(seconds: 2);
+
   /// Creates a task via `user/createTask` while concurrently polling
   /// [tasksProvider] so slow notification/email delivery on the backend does
   /// not hold up the UI once the ticket row exists.
@@ -540,6 +547,8 @@ class TaskActions {
 
     await runWithCreateConfirmationPoll<bool>(
       alreadyExisted: alreadyExisted,
+      initialDelay: createPollInitialDelay,
+      interval: createPollInterval,
       submit: () async {
         await _post('user/createTask', body);
         return true;

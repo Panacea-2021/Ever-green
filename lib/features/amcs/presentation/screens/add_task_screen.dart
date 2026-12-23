@@ -602,19 +602,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       if (ref.exists(allIssueTypesProvider))
         ...(ref.read(allIssueTypesProvider).valueOrNull ?? const <IssueType>[]),
     ];
+    // No refetch on a miss: the backend matches issue_type_name
+    // case-insensitively (or creates it), so Save never waits on a list reload.
     matchedIssueType = matchIn(candidateIssueTypes);
-    if (matchedIssueType == null) {
-      try {
-        final fresh = await ref.refresh(issueTypesProvider.future);
-        matchedIssueType = matchIn(fresh);
-      } catch (_) {}
-    }
-    if (matchedIssueType == null) {
-      try {
-        final freshAll = await ref.refresh(allIssueTypesProvider.future);
-        matchedIssueType = matchIn(freshAll);
-      } catch (_) {}
-    }
     final location = _locationController.text.trim();
     final floor = _resolveFloorForTask(editing);
     // Persist the ticket values the list endpoint does not reliably return.

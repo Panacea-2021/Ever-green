@@ -299,6 +299,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   /// Newly picked local logo file (uploaded on save).
   XFile? _selectedImage;
 
+  /// Upload of [_selectedImage] started as soon as it was picked, so Save does
+  /// not wait for the file transfer.
+  Future<String>? _logoUpload;
+  XFile? _logoUploadFor;
+
   /// Logo already stored on the company (edit mode).
   String? _existingLogo;
 
@@ -386,6 +391,8 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     _endDate = c.isAmc ? c.amcEndDay : null;
     _existingLogo = c.logo ?? c.imageUrl;
     _selectedImage = null;
+    _logoUpload = null;
+    _logoUploadFor = null;
   }
 
   @override
@@ -1143,7 +1150,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     try {
       String? logo;
       if (_selectedImage != null) {
-        logo = await repo.uploadLogo(_selectedImage!);
+        logo = await _logoUrlFor(_selectedImage!);
       }
 
       final webCreate = _isWeb && original == null;
@@ -1303,6 +1310,9 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           _selectedImage = file;
           _webErrors.remove('companyImage');
         });
+        _logoUploadFor = file;
+        _logoUpload = ref.read(amcRepositoryProvider).uploadLogo(file)
+          ..ignore();
       }
     } on RepositoryException catch (e) {
       if (mounted) {
@@ -1320,7 +1330,24 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
     }
   }
 
+  /// The uploaded URL for [file], reusing the upload started when it was
+  /// picked and retrying once if that attempt failed.
+  Future<String> _logoUrlFor(XFile file) async {
+    final pending = identical(_logoUploadFor, file) ? _logoUpload : null;
+    if (pending != null) {
+      try {
+        return await pending;
+      } catch (_) {}
+    }
+    final retry = ref.read(amcRepositoryProvider).uploadLogo(file);
+    _logoUploadFor = file;
+    _logoUpload = retry..ignore();
+    return retry;
+  }
+
   void _removeCompanyImage() {
+    _logoUpload = null;
+    _logoUploadFor = null;
     setState(() {
       _selectedImage = null;
       _existingLogo = null;

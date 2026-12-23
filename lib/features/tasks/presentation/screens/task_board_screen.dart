@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
-import '../../../../core/models/backend_models.dart' show Company;
+import '../../../../core/models/backend_models.dart' show Company, ServiceTask;
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
@@ -17,6 +17,7 @@ import '../../../../web/theme/web_tokens.dart';
 import '../../../auth/domain/models/user_model.dart';
 import '../../../branches/data/branch_provider.dart';
 import '../../../profile/data/my_companies_provider.dart';
+import '../../data/task_board_snapshot.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
 import '../widgets/task_action_handler.dart';
@@ -165,8 +166,10 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   Widget build(BuildContext context) {
     final role = ref.watch(currentUserRoleProvider);
     final user = ref.watch(currentUserProvider);
-    final async = ref.watch(taskItemsProvider);
+    final async = ref.watch(taskBoardItemsProvider);
     final all = async.value ?? const <TaskItem>[];
+    final liveTasksLoaded =
+        ref.watch(taskItemsProvider.select((v) => v.hasValue));
     final knownBranches = ref.exists(branchesProvider)
         ? [
             for (final b
@@ -265,8 +268,11 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       });
 
     // The Deleted list is visible to every role; each role only sees the
-    // deleted tasks its own data visibility allows.
-    final deletedAsync = ref.watch(deletedTasksProvider);
+    // deleted tasks its own data visibility allows. It is a second full
+    // getAllTasks call, so it waits for the main list.
+    final deletedAsync = liveTasksLoaded
+        ? ref.watch(deletedTasksProvider)
+        : const AsyncLoading<List<ServiceTask>>();
     final deletedItems = (deletedAsync.valueOrNull ?? const [])
         .map(TaskItem.fromService)
         .where((t) => t.matchesQuery(_query) && _matchesDateRange(t))
