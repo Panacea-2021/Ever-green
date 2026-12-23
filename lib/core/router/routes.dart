@@ -32,6 +32,7 @@ abstract class Routes {
   // Feature routes
   static const String notifications = '/notifications';
   static const String announcements = '/announcements';
+  static const String announcementDetails = '/announcements/:id';
   static const String messages = '/messages';
   static const String scanner = '/scanner';
   static const String assignTasks = '/assign-tasks';
@@ -49,6 +50,8 @@ abstract class Routes {
   // Users routes
   static const String usersList = '/users-list';
   static const String addUser = '/add-user';
+  static const String editUser = '/edit-user';
+  static const String editUserPath = '/edit-user/:id';
   static const String selectAmc = '/select-amc';
 
   // Technicians routes

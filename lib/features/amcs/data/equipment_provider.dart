@@ -336,9 +336,39 @@ class EquipmentApi {
     if (filePath == null && fileBytes == null) {
       throw ArgumentError('An Excel file path or its bytes must be provided.');
     }
-    final file = filePath != null
-        ? await MultipartFile.fromFile(filePath, filename: fileName)
-        : MultipartFile.fromBytes(fileBytes!, filename: fileName);
+    final trimmedName = fileName.trim();
+    final lowerName = trimmedName.toLowerCase();
+    final safeName = trimmedName.isEmpty
+        ? 'upload.xlsx'
+        : ((lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls'))
+            ? trimmedName
+            : '$trimmedName.xlsx');
+    final contentType = DioMediaType.parse(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    MultipartFile file;
+    if (fileBytes != null) {
+      file = MultipartFile.fromBytes(
+        fileBytes,
+        filename: safeName,
+        contentType: contentType,
+      );
+    } else {
+      try {
+        file = await MultipartFile.fromFile(
+          filePath!,
+          filename: safeName,
+          contentType: contentType,
+        );
+      } catch (_) {
+        final fallbackBytes = await XFile(filePath!).readAsBytes();
+        file = MultipartFile.fromBytes(
+          fallbackBytes,
+          filename: safeName,
+          contentType: contentType,
+        );
+      }
+    }
     final form = FormData.fromMap({
       ...fields,
       'file': file,

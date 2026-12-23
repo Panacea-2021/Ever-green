@@ -1,5 +1,6 @@
 import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/models/backend_models.dart' as backend;
+import 'package:evergreen/core/utils/task_meta.dart';
 import 'package:evergreen/features/amcs/data/equipment_provider.dart';
 import 'package:evergreen/features/amcs/presentation/screens/add_task_screen.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
@@ -46,6 +47,7 @@ class _RecordingTaskActions extends TaskActions {
     backend.IssueType? issueType,
     String? issueTypeName,
     required String name,
+    String? location,
   }) onCreate;
 
   @override
@@ -66,6 +68,7 @@ class _RecordingTaskActions extends TaskActions {
         issueType: issueType,
         issueTypeName: issueTypeName,
         name: name,
+        location: location,
       );
 }
 
@@ -86,7 +89,8 @@ void main() {
     backend.IssueType(id: 7, name: 'Wire Fail'),
   ];
 
-  Future<({String? issueTypeName, String? name}) Function()> pumpCreateTask(
+  Future<({String? issueTypeName, String? name, String? location}) Function()>
+      pumpCreateTask(
     WidgetTester tester, {
     required bool isWeb,
     required _RecordingRepo repo,
@@ -98,6 +102,7 @@ void main() {
 
     String? lastIssueTypeName;
     String? lastName;
+    String? lastLocation;
     final router = GoRouter(
       initialLocation: '/',
       routes: [
@@ -129,17 +134,17 @@ void main() {
           ),
           companiesProvider.overrideWith((ref) async => const [company]),
           equipmentsProvider(10).overrideWith((ref) async => const [equipment]),
-          issueTypesProvider
-              .overrideWith((ref) async => existingIssueTypes),
+          issueTypesProvider.overrideWith((ref) async => existingIssueTypes),
           tasksProvider
               .overrideWith((ref) async => const <backend.ServiceTask>[]),
           activeTaskForEquipmentProvider(42).overrideWith((ref) async => null),
           taskActionsProvider.overrideWith((ref) {
             return _RecordingTaskActions(
               ref,
-              ({issueType, issueTypeName, required name}) async {
+              ({issueType, issueTypeName, required name, location}) async {
                 lastIssueTypeName = issueTypeName;
                 lastName = name;
+                lastLocation = location;
                 if (stayAfterCreate) {
                   throw const RepositoryException('Recorded in test');
                 }
@@ -155,7 +160,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    return () => (issueTypeName: lastIssueTypeName, name: lastName);
+    return () => (
+          issueTypeName: lastIssueTypeName,
+          name: lastName,
+          location: lastLocation,
+        );
   }
 
   testWidgets(
@@ -189,6 +198,10 @@ void main() {
     expect(repo.createdIssueTypes, isEmpty);
     expect(result().issueTypeName, 'Compressor Fan Noise');
     expect(result().name, 'Fan vibrating');
+    expect(
+      taskIssueTypeFromLocation(result().location),
+      'Compressor Fan Noise',
+    );
   });
 
   testWidgets('web Create Task sends typed issue type as issue_type_name',
@@ -224,7 +237,8 @@ void main() {
     expect(result().name, 'Loose cable');
   });
 
-  testWidgets('Create Task requires non-empty typed Issue Type', (tester) async {
+  testWidgets('Create Task requires non-empty typed Issue Type',
+      (tester) async {
     final repo = _RecordingRepo(existingIssueTypes);
     final result = await pumpCreateTask(tester, isWeb: true, repo: repo);
 

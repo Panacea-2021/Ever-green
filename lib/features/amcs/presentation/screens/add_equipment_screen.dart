@@ -285,13 +285,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
                   ? Opacity(
                       opacity: 0.25,
                       child: Image.asset(
-                        'assets/images/home_bg.png',
+                        'assets/images/home_bg.webp',
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                       ),
                     )
                   : Image.asset(
-                      'assets/images/home_bg.png',
+                      'assets/images/home_bg.webp',
                       fit: BoxFit.cover,
                       color: Colors.white.withValues(alpha: 0.78),
                       colorBlendMode: BlendMode.srcOver,
@@ -1929,7 +1929,11 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     try {
       final url = await ref
           .read(evergreenRepositoryProvider)
-          .uploadFile(file, folderName: 'equipment_info');
+          .uploadFile(
+            file,
+            folderName: 'equipment_info',
+            fromBytes: !kIsWeb,
+          );
       if (mounted) setState(() => _imageUrl = url);
     } catch (e) {
       _snack('Image upload failed: $e', error: true);

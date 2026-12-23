@@ -259,12 +259,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         if (!mounted || epoch != _pushPrefEpoch) return;
         if (permission == 'granted') {
           await _savePushPref(prefs, true);
+          // Bump catch-up epoch BEFORE enabling the watcher provider so the
+          // very first check runs in catch-up mode instead of clearing muted_at.
+          _requestMutedCatchup();
           _syncPushProvider(true);
           if (!mounted || epoch != _pushPrefEpoch) return;
           setState(() => _pushNotifications = true);
           // Register web FCM token if Firebase Web + VAPID key are configured.
           unawaited(push.registerForUser());
-          _requestMutedCatchup();
           showBrowserNotification(
             'EverGreen Notifications Enabled',
             body: 'You will now receive live ticket and service alerts.',
@@ -310,9 +312,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         return;
       }
       await _savePushPref(prefs, true);
+      // Bump catch-up epoch BEFORE enabling the watcher provider so the
+      // very first check runs in catch-up mode instead of clearing muted_at.
+      _requestMutedCatchup();
       _syncPushProvider(true);
       setState(() => _pushNotifications = true);
-      _requestMutedCatchup();
       showNotificationPopup(
         title: 'Push Notifications Enabled',
         body: 'You will now receive live ticket and service alerts.',
@@ -397,7 +401,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               child: Opacity(
                 opacity: 0.3,
                 child: Image.asset(
-                  'assets/images/home_bg.png',
+                  'assets/images/home_bg.webp',
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => Container(color: Colors.white),
                 ),

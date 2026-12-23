@@ -62,6 +62,11 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
   static final RegExp _gstPattern =
       RegExp(r'^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
 
+  /// Company Manager Name: letters, spaces, hyphens, apostrophes only.
+  /// Blocks digits/symbols on typing and paste.
+  static final TextInputFormatter _managerNameFormatter =
+      FilteringTextInputFormatter.allow(RegExp(r"[a-zA-Z\s\-']"));
+
   static bool _isValidMobile(String value) =>
       Validators.isValidMobileNumber(value);
 
@@ -1444,7 +1449,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
             // Faint background
             Positioned.fill(
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 color: Colors.white.withValues(alpha: 0.78),
                 colorBlendMode: BlendMode.srcOver,
@@ -1509,7 +1514,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           children: [
             Positioned.fill(
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 color: const Color(0xFFF5F8F4).withValues(alpha: 0.9),
                 colorBlendMode: BlendMode.srcOver,
@@ -1882,11 +1887,13 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
           WebForm.labeledField(
             'Name',
             _webField(
+              key: const ValueKey('create-company-manager-name-field'),
               controller: _nameController,
               hint: 'Enter name',
               icon: Icons.person_outline,
               hasError: _webErrors.containsKey('managerName'),
               onChanged: _onManagerNameChanged,
+              inputFormatters: [_managerNameFormatter],
             ),
           ),
         ),
@@ -1998,6 +2005,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
       Icon(icon, size: 20, color: const Color(0xFF278245));
 
   Widget _webField({
+    Key? key,
     required TextEditingController controller,
     required String hint,
     required IconData icon,
@@ -2015,6 +2023,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
         );
     const errorRed = Color(0xFFD32F2F);
     return TextField(
+      key: key,
       controller: controller,
       keyboardType: keyboardType,
       textCapitalization: capitalization,
@@ -2943,6 +2952,7 @@ class _CreateAmcScreenState extends ConsumerState<CreateAmcScreen>
                   hint: 'Enter name',
                   hasError: _webErrors.containsKey('managerName'),
                   onChanged: _onManagerNameChanged,
+                  inputFormatters: [_managerNameFormatter],
                 ),
               ),
             ),

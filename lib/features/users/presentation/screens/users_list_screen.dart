@@ -11,10 +11,8 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/widgets/count_badge.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../auth/domain/models/user_model.dart';
-import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../data/user_provider.dart';
 import '../../data/users_repository.dart';
-import '../widgets/edit_user_dialog.dart';
 import '../../../../web/widgets/web_filter_tiles.dart';
 import '../../../../web/widgets/web_header_actions.dart';
 import '../../../../web/widgets/web_success_toast.dart';
@@ -142,7 +140,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
             // Faint background
             Positioned.fill(
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 color: Colors.white.withValues(alpha: 0.78),
                 colorBlendMode: BlendMode.srcOver,
@@ -1489,7 +1487,7 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
 
   Widget _buildAvatar(AppUser user) {
     Widget fallback() => Image.asset(
-          'assets/images/user_avatar.png',
+          'assets/images/user_avatar.webp',
           width: 108,
           height: 135,
           fit: BoxFit.cover,
@@ -1592,152 +1590,39 @@ class _UsersListScreenState extends ConsumerState<UsersListScreen>
   }
 
   Future<void> _editUser(AppUser user) async {
-    // Super Admin may set a new password for any user. Stored passwords are
-    // bcrypt hashes and cannot be shown, so the field starts empty: leaving it
-    // empty keeps the current password, typing or generating one replaces it.
-    final actorRole = ref.read(currentUserRoleProvider);
-    final viewerIsSuperAdmin = actorRole == UserRole.superAdmin;
-    final roleChoices = creatableUserRolesFor(
-      actorRole,
-      allowSuperAdmin: _isWeb && viewerIsSuperAdmin,
-    );
-    final selectedCompanies = user.companies.map((c) => c.id).toSet();
-    List<backend.Company> companies;
-    try {
-      companies = await ref.read(repo.companiesProvider.future);
-    } catch (e) {
-      if (mounted) _snack('Could not load companies: $e', error: true);
-      return;
-    }
-    if (!mounted) return;
-    final signedInUser = ref.read(currentUserProvider);
-    final ownCompanyIds = {
-      for (final c in signedInUser?.companies ?? const <UserCompany>[]) c.id,
-    };
-    var dialogCompanies =
-        actorRole == UserRole.clientAdmin && ownCompanyIds.isNotEmpty
-            ? companies.where((c) => ownCompanyIds.contains(c.id)).toList()
-            : companies;
-    if (actorRole == UserRole.clientAdmin &&
-        dialogCompanies.isEmpty &&
-        user.companies.isNotEmpty) {
-      dialogCompanies = [
-        for (final c in user.companies)
-          if (ownCompanyIds.isEmpty || ownCompanyIds.contains(c.id))
-            backend.Company(id: c.id, name: c.name, branchName: c.branchName),
-      ];
-    }
-    final usersAsync = ref.read(usersListProvider);
-    final enforceSingleManager = _isWeb &&
-        (actorRole == UserRole.superAdmin || actorRole == UserRole.manager);
-    final existingManagersByCompany = enforceSingleManager
-        ? existingCompanyManagersByCompany(
-            companies: companies,
-            users: usersAsync.valueOrNull ?? const <User>[],
-            usersLoaded: usersAsync.hasValue,
-            excludeUserId: user.id,
-          )
-        : const <int, String>{};
-    final existingPhones = existingMobileNumbers(
-      users: usersAsync.valueOrNull ?? const <User>[],
-      companies: companies,
-      excludeUserId: user.id,
-      excludePhone: user.mobile,
-    );
-    final edit = await showDialog<EditUserDialogResult>(
-      context: context,
-      builder: (dialogContext) => EditUserDialog(
-        userName: user.name,
-        initialPhone: user.mobile,
-        initialEmail: user.email,
-        initialRole: user.role,
-        initialAccessType: user.designation,
-        roleChoices: roleChoices,
-        companies: dialogCompanies,
-        initialCompanyIds: selectedCompanies,
-        initialAvatarUrl: user.avatarUrl,
-        showPassword: viewerIsSuperAdmin,
-        existingManagersByCompany: existingManagersByCompany,
-        existingPhones: existingPhones,
-      ),
-    );
-    if (edit == null || !mounted) return;
-    setState(() => _busyId = user.id);
-    String? avatarUrl;
-    try {
-      if (edit.pickedAvatar != null) {
-        avatarUrl = await ref.read(repo.evergreenRepositoryProvider).uploadFile(
-              edit.pickedAvatar!,
-              folderName: 'avatar',
-              fromBytes: !kIsWeb,
-            );
-      } else if (edit.clearAvatar) {
-        avatarUrl = '';
+    List<User> users;
+    final cachedUsers = ref.read(usersListProvider).valueOrNull;
+    if (cachedUsers != null) {
+      users = cachedUsers;
+    } else {
+      try {
+        users = await ref.read(usersListProvider.future);
+      } catch (e) {
+        if (mounted) _snack('Could not load user: $e', error: true);
+        return;
       }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _busyId = null);
-      _snack('Photo upload failed: $e', error: true);
+    }
+    if (!mounted) return;
+    User? fullUser;
+    for (final u in users) {
+      if (u.id == user.id) {
+        fullUser = u;
+        break;
+      }
+    }
+    if (fullUser == null) {
+      _snack('User could not be found.', error: true);
       return;
     }
-    final result = await ref.read(usersRepositoryProvider).updateUser(
-          user.backendId,
-          name: edit.name,
-          phone: edit.phone,
-          email: edit.email,
-          role: edit.role,
-          companyIds: edit.companyIds,
-          designation: edit.designation,
-          password: edit.password,
-          avatarUrl: avatarUrl,
-        );
-    if (!mounted) return;
-    setState(() => _busyId = null);
-    result.fold(
-      (failure) => _snack(failure.displayMessage, error: true),
-      (message) async {
-        if (_isWeb) {
-          showWebSuccessToast(
-            context,
-            message.isNotEmpty ? message : 'User updated successfully!',
-          );
-        } else {
-          _snack(message);
-        }
-        final signedIn = ref.read(currentUserProvider);
-        if (signedIn?.id == user.id) {
-          ref.read(authStateProvider.notifier).updateUser(
-                signedIn!.copyWith(
-                  name: edit.name,
-                  phone: edit.phone,
-                  email: edit.email,
-                  role: edit.role,
-                  designation: edit.designation ?? edit.role.designation,
-                  profilePictureUrl: avatarUrl ?? signedIn.profilePictureUrl,
-                  companies: [
-                    for (final company in companies)
-                      if (edit.companyIds.contains(company.id))
-                        UserCompany(
-                          id: company.id,
-                          name: company.name,
-                          branchName: company.branchName,
-                        ),
-                  ],
-                ),
-              );
-          if (signedIn.phone != edit.phone) {
-            _snack('Mobile number updated. Sign in again with the new number.');
-            await ref.read(authRepositoryProvider).logout();
-            ref.read(authStateProvider.notifier).logout();
-            if (mounted) context.go(Routes.login);
-            return;
-          }
-        }
-        ref.invalidate(usersListProvider);
-        ref.invalidate(repo.techniciansProvider);
-        ref.invalidate(repo.companiesProvider);
-      },
+    final result = await context.push<String>(
+      '${Routes.editUser}/${Uri.encodeComponent(fullUser.id)}',
+      extra: fullUser,
     );
+    if (!mounted) return;
+    if (result != null && result.isNotEmpty && !_isWeb) {
+      _snack(result);
+    }
+    ref.invalidate(usersListProvider);
   }
 
   String _localizedTabLabel(BuildContext context, String label) {

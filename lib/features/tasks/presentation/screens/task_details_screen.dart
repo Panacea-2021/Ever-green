@@ -13,6 +13,7 @@ import '../../../../core/data/evergreen_repository.dart'
 import '../../../../core/models/backend_models.dart'
     show CallType, Equipment, IssueType;
 import '../../../../core/router/routes.dart';
+import '../../../../core/utils/task_meta.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../amcs/data/equipment_provider.dart' show equipmentInfoProvider;
@@ -78,7 +79,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
   static const Color _greenTitle = Color(0xFF11682E);
   static const Color _blueTitle = Color(0xFF5B899E);
   static const Color _lightGreenBg = Color(0xFFEBF0EA);
-  static const String _defaultImage = 'assets/images/task_img_1.png';
+  static const String _defaultImage = 'assets/images/task_img_1.webp';
   bool _refreshedMissingIssueType = false;
 
   @override
@@ -190,7 +191,8 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
                 Text(
                   'Task #$taskId was not found or you do not have access.',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontFamily: 'Montserrat', fontSize: 16),
+                  style:
+                      const TextStyle(fontFamily: 'Montserrat', fontSize: 16),
                 ),
                 const SizedBox(height: 12),
                 TextButton(
@@ -215,6 +217,9 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
     String resolveFloor() {
       final direct = (equipment?.floor ?? '').trim();
       if (direct.isNotEmpty) return direct;
+      final fromTicket =
+          (taskFloorFromLocation(task?.source?.location) ?? '').trim();
+      if (fromTicket.isNotEmpty) return fromTicket;
       final raw = task?.source?.raw ?? const <String, dynamic>{};
       final rawTask = raw['task'] is Map ? raw['task'] as Map : raw;
       final rawTaskEq =
@@ -253,7 +258,8 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
         final f = (cached?.floor ?? '').trim();
         if (f.isNotEmpty) return f;
       }
-      final cid = equipment?.company?.id ?? equipment?.companyId ?? task?.companyId;
+      final cid =
+          equipment?.company?.id ?? equipment?.companyId ?? task?.companyId;
       if (cid != null && ref.exists(equipmentsProvider(cid))) {
         final cached = matchIn(ref.watch(equipmentsProvider(cid)).valueOrNull);
         final f = (cached?.floor ?? '').trim();
@@ -323,6 +329,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             ref.invalidate(issueTypesProvider);
+            ref.invalidate(allIssueTypesProvider);
           });
         }
       }
@@ -453,8 +460,10 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
             task.serviceStatus == ServiceStatus.closed ||
             task.serviceStatus == ServiceStatus.completed)
         : stat.toLowerCase() == 'closed';
-    final canEdit =
-        taskMenuFor(role).contains(TaskMenuItem.edit) && (kIsWeb || !isClosed);
+    final canEdit = task != null &&
+        !task.isDeleted &&
+        taskMenuFor(role).contains(TaskMenuItem.edit) &&
+        (kIsWeb || !isClosed);
 
     final editButton = canEdit
         ? _buildBottomButtons(
@@ -472,6 +481,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
             created,
             sNo,
             desc,
+            branch: task?.branch ?? task?.branchName ?? '',
           )
         : null;
 
@@ -530,17 +540,36 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
             ],
           ),
         ),
+        if (task != null && task.isDeleted) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text(
+              'Deleted Task Information',
+              style: TextStyle(
+                fontFamily: 'Montserrat',
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF14201A),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: kIsWeb ? 14 : 20),
         if (individual)
-          _buildContactCard(context, task!, resolvedTechMob, acceptedBy,
-              technicianLabel: technicianLabel)
+          _buildContactCard(
+            context,
+            task!,
+            resolvedTechMob,
+            task?.isDeleted == true ? null : acceptedBy,
+            technicianLabel: technicianLabel,
+          )
         else
           _buildCompanyCard(
             company,
             client,
             mob,
             techMobile: resolvedTechMob,
-            acceptedBy: acceptedBy,
+            acceptedBy: task?.isDeleted == true ? null : acceptedBy,
             technicianLabel: technicianLabel,
             raisedBy:
                 raisedByName.trim().isNotEmpty ? raisedByName.trim() : null,
@@ -561,6 +590,47 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           priority: task?.priority.label,
           workDone: task?.resolutionNotes,
           feedback: task?.feedback,
+          branch: () {
+            final b = (task?.branch ?? '').trim();
+            if (b.isNotEmpty) return b;
+            final bn = (task?.branchName ?? '').trim();
+            if (bn.isNotEmpty) return bn;
+            // Show Branch field for regular/individual tasks; '-' when missing.
+            return '';
+          }(),
+          address: () {
+            if (individual) return task?.address ?? '';
+            if (task?.isDeleted == true) {
+              final parts = <String>[
+                if ((task?.address ?? '').trim().isNotEmpty) task!.address.trim(),
+                if ((task?.source?.location ?? '').trim().isNotEmpty)
+                  task!.source!.location!.trim(),
+              ];
+              final seen = <String>{};
+              final unique = <String>[];
+              for (final p in parts) {
+                final k = p.toLowerCase();
+                if (seen.add(k)) unique.add(p);
+              }
+              if (unique.isNotEmpty) return unique.join(', ');
+            }
+            return null;
+          }(),
+          subject: task?.title ?? '',
+          companyName: (task?.source?.company?.name ?? '').trim().isNotEmpty
+              ? task!.source!.company!.name
+              : ((task?.companyName ?? '').trim().isNotEmpty ? task!.companyName : null),
+          equipmentName: (task?.source?.equipment?.name ?? '').trim().isNotEmpty
+              ? task!.source!.equipment!.name
+              : null,
+          contactDetails: () {
+            final name = (task?.contactName ?? '').trim();
+            final phone = (task?.contactPhone ?? '').trim();
+            if (name.isEmpty && phone.isEmpty) return null;
+            if (name.isEmpty) return phone;
+            if (phone.isEmpty) return name;
+            return '$name ($phone)';
+          }(),
         ),
         if (task != null && actions.isNotEmpty) ...[
           const SizedBox(height: kIsWeb ? 14 : 20),
@@ -610,6 +680,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
                 created: created,
                 sNo: sNo,
                 desc: desc,
+                branch: task?.branch ?? task?.branchName ?? '',
               ),
             ),
         ]);
@@ -699,7 +770,8 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
               right: 12,
               bottom: 12,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.55),
                   borderRadius: BorderRadius.circular(20),
@@ -1450,7 +1522,9 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
   }
 
   Widget _buildDeletionInfoCard(TaskItem task) {
-    final deletedBy = task.source?.deletedByName ?? 'Unknown';
+    final deletedBy = (task.source?.deletedByName?.trim().isNotEmpty == true)
+        ? task.source!.deletedByName!.trim()
+        : 'Not Available';
     final deletedAt = task.source?.deletedAt;
     final reason = task.source?.deleteReason;
     String fmt(DateTime? d) {
@@ -1458,7 +1532,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
       final l = d.toLocal();
       String two(int n) => n.toString().padLeft(2, '0');
       return '${two(l.day)}-${two(l.month)}-${l.year} '
-          '${two(l.hour)}:${two(l.minute)}';
+          '${two(l.hour)}:${two(l.minute)}:${two(l.second)}';
     }
 
     Widget row(String label, String value) => Padding(
@@ -1534,7 +1608,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           ),
           const SizedBox(height: 16),
           row('Deleted By', deletedBy),
-          row('Deleted Date & Time', fmt(deletedAt)),
+          row('Deleted On', fmt(deletedAt)),
           row(
               'Deletion Reason',
               (reason == null || reason.trim().isEmpty)
@@ -1559,6 +1633,12 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
     String? priority,
     String? workDone,
     String? feedback,
+    String? branch,
+    String? address,
+    String? subject,
+    String? companyName,
+    String? equipmentName,
+    String? contactDetails,
   }) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 11),
@@ -1619,6 +1699,28 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
                         ),
                         const SizedBox(height: 12),
 
+                        if (companyName != null && companyName.trim().isNotEmpty) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Company Name', companyName.trim()),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (equipmentName != null && equipmentName.trim().isNotEmpty) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Equipment', equipmentName.trim()),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (contactDetails != null && contactDetails.trim().isNotEmpty) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Contact Details', contactDetails.trim()),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+
                         Align(
                           alignment: Alignment.centerLeft,
                           child: _infoField(
@@ -1627,6 +1729,14 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
+
+                        if (subject != null && subject.trim().isNotEmpty) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField('Subject', subject.trim()),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
 
                         if (priority != null && priority.isNotEmpty) ...[
                           Align(
@@ -1644,7 +1754,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
                           const SizedBox(height: 12),
                         ],
 
-                        // Technician
+
                         Align(
                           alignment: Alignment.centerLeft,
                           child: _infoField(
@@ -1654,15 +1764,36 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
                         ),
                         const SizedBox(height: 12),
 
-                        // Created on
+                        // Created date
                         Align(
                           alignment: Alignment.centerLeft,
                           child: _infoField(
-                            'Created on',
+                            'Created Date',
                             createdOn.isEmpty ? '-' : createdOn,
                           ),
                         ),
                         const SizedBox(height: 12),
+
+                        if (branch != null) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField(
+                              'Branch',
+                              branch.trim().isEmpty ? '-' : branch.trim(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (address != null) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _infoField(
+                              'Address / Location',
+                              address.trim().isEmpty ? '-' : address.trim(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
 
                         if (serialNo != null) ...[
                           Align(
@@ -1793,22 +1924,41 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
                         'Ticket ID',
                         ticketNo.isEmpty ? '-' : ticketNo,
                       ),
+                      if (companyName != null && companyName.trim().isNotEmpty)
+                        _mobileDetailRow('Company Name', companyName.trim()),
+                      if (equipmentName != null && equipmentName.trim().isNotEmpty)
+                        _mobileDetailRow('Equipment', equipmentName.trim()),
+                      if (contactDetails != null && contactDetails.trim().isNotEmpty)
+                        _mobileDetailRow('Contact Details', contactDetails.trim()),
                       _mobileDetailRow(
                         'Issue Type',
                         issueType.isEmpty ? '-' : issueType,
                       ),
+                      if (subject != null && subject.trim().isNotEmpty)
+                        _mobileDetailRow('Subject', subject.trim()),
                       if (priority != null && priority.isNotEmpty)
                         _mobileDetailRow('Priority', priority),
                       if (serviceType != null)
                         _mobileDetailRow('Service Type', serviceType),
+
                       _mobileDetailRow(
                         'Service Engineer',
                         technician.isEmpty ? '-' : technician,
                       ),
                       _mobileDetailRow(
-                        'Created On',
+                        'Created Date',
                         createdOn.isEmpty ? '-' : createdOn,
                       ),
+                      if (branch != null)
+                        _mobileDetailRow(
+                          'Branch',
+                          branch.trim().isEmpty ? '-' : branch.trim(),
+                        ),
+                      if (address != null)
+                        _mobileDetailRow(
+                          'Address / Location',
+                          address.trim().isEmpty ? '-' : address.trim(),
+                        ),
                       if (serialNo != null)
                         _mobileDetailRow(
                           'Equipment S.No',
@@ -2060,11 +2210,12 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
     required String created,
     required String sNo,
     required String desc,
+    required String branch,
   }) {
     if (task != null && task.isIndividual) {
       context.push(
         '${Routes.createIndividualTask}?taskId=${task.id}',
-        extra: {'isEdit': true, 'task': task},
+        extra: {'isEdit': true, 'task': task, 'branch': branch},
       );
       return;
     }
@@ -2086,6 +2237,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           'createdOn': created,
           'serialNumber': sNo,
           'description': desc,
+          'branch': branch,
         },
       },
     );
@@ -2106,6 +2258,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
     String created,
     String sNo,
     String desc,
+    String? branch,
   ) {
     return Material(
       color: _green,
@@ -2127,6 +2280,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           created: created,
           sNo: sNo,
           desc: desc,
+          branch: branch ?? (task?.branch ?? task?.branchName ?? ''),
         ),
         borderRadius: BorderRadius.circular(12),
         hoverColor: Colors.white.withValues(alpha: 0.12),
@@ -2170,8 +2324,9 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
     String techMob,
     String created,
     String sNo,
-    String desc,
-  ) {
+    String desc, {
+    String? branch,
+  }) {
     final button = Material(
       color: _green,
       borderRadius: BorderRadius.circular(12),
@@ -2193,6 +2348,7 @@ class _TaskDetailsScreenState extends ConsumerState<TaskDetailsScreen> {
           created: created,
           sNo: sNo,
           desc: desc,
+          branch: branch ?? (task?.branch ?? task?.branchName ?? ''),
         ),
         borderRadius: BorderRadius.circular(12),
         hoverColor: Colors.white.withValues(alpha: 0.12),

@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -184,7 +184,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                       _HistoryCard(
                         announcements: history,
                         onOpen: (announcement) =>
-                            _showAnnouncement(announcement, history: true),
+                            context.push('/announcements/?history=1'),
                       ),
                       const SizedBox(height: 28),
                     ],
@@ -483,20 +483,9 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     } catch (error) {
       _showMessage('Could not mark announcement as read: $error');
     }
-    if (mounted) await _showAnnouncement(announcement);
+    if (!mounted) return;
+    context.push('/announcements/${announcement.id}');
   }
-
-  Future<void> _showAnnouncement(
-    Announcement announcement, {
-    bool history = false,
-  }) =>
-      showDialog<void>(
-        context: context,
-        builder: (context) => _AnnouncementDetailsDialog(
-          announcement: announcement,
-          history: history,
-        ),
-      );
 
   void _showMessage(String message) {
     if (!mounted) return;
@@ -934,67 +923,6 @@ class _InboxRow extends StatelessWidget {
               ? const _StatusPill(label: 'Read', color: WebTokens.faint)
               : const _StatusPill(label: 'Unread', color: WebTokens.green),
         ),
-      );
-}
-
-class _AnnouncementDetailsDialog extends StatelessWidget {
-  const _AnnouncementDetailsDialog({
-    required this.announcement,
-    this.history = false,
-  });
-
-  final Announcement announcement;
-  final bool history;
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text(announcement.title, style: WebTokens.heading(20)),
-        content: SizedBox(
-          width: 560,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(announcement.message, style: WebTokens.bodyText(14)),
-                const SizedBox(height: 18),
-                Text(
-                  'From ${announcement.senderName} · '
-                  '${_formatDate(announcement.createdAt)}',
-                  style: WebTokens.bodyText(12),
-                ),
-                if (history) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    'Recipients (${announcement.recipients.length})',
-                    style: WebTokens.bodyText(
-                      13,
-                      color: WebTokens.ink,
-                      weight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  for (final recipient in announcement.recipients)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(
-                        '${recipient.name} · ${recipient.role.label}',
-                        style: WebTokens.bodyText(12),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  const _StatusPill(label: 'Sent', color: WebTokens.green),
-                ],
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
-        ],
       );
 }
 

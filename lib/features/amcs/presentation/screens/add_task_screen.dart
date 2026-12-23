@@ -9,6 +9,7 @@ import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/router/routes.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../core/models/backend_models.dart' hide TaskStatus;
+import '../../../../core/utils/task_meta.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../../web/widgets/web_form_kit.dart';
@@ -81,6 +82,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   /// Selected branch (backend company id).
   int? _companyId;
   int? _equipmentId;
+
   /// Kept locally so Create Task does not need to watch the full company
   /// equipment list just to show the selected unit.
   Equipment? _pickedEquipment;
@@ -199,6 +201,37 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     return '';
   }
 
+  /// Floor is an equipment attribute, not a form field. Resolve it from every
+  /// source available at Save time so it can be stored with the ticket and
+  /// redisplayed after refresh.
+  String _resolveFloorForTask(TaskItem? editing) {
+    String floorOf(Equipment? e) => (e?.floor ?? '').trim();
+    final direct = floorOf(_pickedEquipment);
+    if (direct.isNotEmpty) return direct;
+    final original = floorOf(editing?.source?.equipment);
+    if (original.isNotEmpty) return original;
+
+    final equipmentId = _equipmentId ?? editing?.equipmentId;
+    if (equipmentId != null && equipmentId > 0) {
+      final infoFloor = floorOf(
+        ref.read(equipmentInfoProvider('$equipmentId')).valueOrNull?.equipment,
+      );
+      if (infoFloor.isNotEmpty) return infoFloor;
+      for (final companyId in <int?>[_companyId, null]) {
+        final list = ref.read(equipmentsProvider(companyId)).valueOrNull ??
+            const <Equipment>[];
+        for (final e in list) {
+          if (e.id == equipmentId) {
+            final floor = floorOf(e);
+            if (floor.isNotEmpty) return floor;
+          }
+        }
+      }
+    }
+    final fromTicket = taskFloorFromLocation(editing?.source?.location) ?? '';
+    return fromTicket.trim();
+  }
+
   void _prefillFrom(TaskItem t) {
     _prefilledEdit = true;
     _companyId = t.companyId ?? _companyId;
@@ -211,7 +244,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     } else if (t.callType != null) {
       _pendingEditCallType = t.callType;
     }
-    final location = t.source?.location ?? '';
+    final location = stripTaskMetaFromLocation(t.source?.location ?? '');
     if (location.isNotEmpty) {
       _locationController.text = location;
       _locationEdited = true;
@@ -478,8 +511,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
   ) async {
     final subject = _subjectController.text.trim();
     final l10n = AppLocalizations.of(context);
-    if (_companyName == null) return _snack(l10n?.pleaseSelectCompany ?? 'Please select a company');
-    if (_companyId == null) return _snack(l10n?.pleaseSelectBranch ?? 'Please select a branch');
+    if (_companyName == null)
+      return _snack(l10n?.pleaseSelectCompany ?? 'Please select a company');
+    if (_companyId == null)
+      return _snack(l10n?.pleaseSelectBranch ?? 'Please select a branch');
     if (kIsWeb && !_isEdit) {
       final latestCompanies = await _cachedOrFetchCompanies();
       if (!mounted) return;
@@ -502,12 +537,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       _snack(_inactiveCompanyMessage);
       return;
     }
-    if (_equipmentId == null) return _snack(l10n?.pleaseSelectEquipment ?? 'Please select equipment');
+    if (_equipmentId == null)
+      return _snack(l10n?.pleaseSelectEquipment ?? 'Please select equipment');
     if (!_isEdit && activeTask != null) {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text(
             'Task already present',
             style: TextStyle(
@@ -539,7 +576,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (issueTypeText.length > 60) {
       return _snack('Issue type must be at most 60 characters');
     }
-    if (subject.isEmpty) return _snack(l10n?.pleaseEnterSubject ?? 'Please enter a subject');
+    if (subject.isEmpty)
+      return _snack(l10n?.pleaseEnterSubject ?? 'Please enter a subject');
     // Free-text issue type for every role (incl. company manager / POC).
     // Backend find-or-creates via issue_type_name — do not call createIssueType
     // (that endpoint is admin-only and caused the permission toast). Still
@@ -547,21 +585,46 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     // that inspect issue_type_link / call_type also bind it immediately.
     IssueType? matchedIssueType;
     final normalizedIssueType = issueTypeText.toLowerCase();
+    IssueType? matchIn(List<IssueType> list) {
+      for (final it in list) {
+        if (it.name.trim().toLowerCase() == normalizedIssueType ||
+            (it.callType != null &&
+                (it.callType!.label.toLowerCase() == normalizedIssueType ||
+                    it.callType!.key == normalizedIssueType))) {
+          return it;
+        }
+      }
+      return null;
+    }
+
     final candidateIssueTypes = <IssueType>[
       ...issueTypes,
       if (ref.exists(allIssueTypesProvider))
         ...(ref.read(allIssueTypesProvider).valueOrNull ?? const <IssueType>[]),
     ];
-    for (final it in candidateIssueTypes) {
-      if (it.name.trim().toLowerCase() == normalizedIssueType ||
-          (it.callType != null &&
-              (it.callType!.label.toLowerCase() == normalizedIssueType ||
-                  it.callType!.key == normalizedIssueType))) {
-        matchedIssueType = it;
-        break;
-      }
+    matchedIssueType = matchIn(candidateIssueTypes);
+    if (matchedIssueType == null) {
+      try {
+        final fresh = await ref.refresh(issueTypesProvider.future);
+        matchedIssueType = matchIn(fresh);
+      } catch (_) {}
+    }
+    if (matchedIssueType == null) {
+      try {
+        final freshAll = await ref.refresh(allIssueTypesProvider.future);
+        matchedIssueType = matchIn(freshAll);
+      } catch (_) {}
     }
     final location = _locationController.text.trim();
+    final floor = _resolveFloorForTask(editing);
+    // Persist the ticket values the list endpoint does not reliably return.
+    // The markers are stripped when the form is reopened and read by Task
+    // Details, so Issue Type and Floor survive a refresh.
+    final persistedLocation = withTaskMeta(
+      location,
+      issueType: issueTypeText,
+      floor: floor,
+    );
 
     final actions = ref.read(taskActionsProvider);
     final description = _descriptionController.text.trim();
@@ -572,9 +635,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
               b.name,
           ]
         : const <String>[];
-    final companyBranch = _selectedCompany?.branchName.trim() ??
-        editing?.branchName.trim() ??
-        '';
+    final companyBranch =
+        _selectedCompany?.branchName.trim() ?? editing?.branchName.trim() ?? '';
     final locBranchKey = extractKnownBranchKeyFromText(
       location,
       knownBranches: knownBranches,
@@ -592,11 +654,14 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         }
       }
     }
-    final branchArg = resolvedBranch.trim().isEmpty ? null : resolvedBranch.trim();
+    final branchArg =
+        resolvedBranch.trim().isEmpty ? null : resolvedBranch.trim();
 
     final bool ok;
     if (_isEdit) {
-      if (editing == null) return _snack(l10n?.taskNoLongerAvailable ?? 'This task is no longer available');
+      if (editing == null)
+        return _snack(
+            l10n?.taskNoLongerAvailable ?? 'This task is no longer available');
       ok = await runTaskAction(
         context,
         () => actions.update(
@@ -606,7 +671,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           issueType: matchedIssueType,
           issueTypeName: issueTypeText,
           equipmentId: editing.equipmentId ?? _equipmentId,
-          location: location,
+          location: persistedLocation,
           branchName: branchArg,
           imageFiles: List.of(_selectedImages),
           retainedImages: List.of(_existingImages),
@@ -615,7 +680,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       );
     } else {
       final user = ref.read(currentUserProvider);
-      if (user == null) return _snack(l10n?.pleaseSignInAgain ?? 'Please sign in again');
+      if (user == null)
+        return _snack(l10n?.pleaseSignInAgain ?? 'Please sign in again');
       ok = await runTaskAction(
         context,
         () => actions.create(
@@ -625,7 +691,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
           issueType: matchedIssueType,
           issueTypeName: issueTypeText,
           clientId: user.backendId,
-          location: location,
+          location: persistedLocation,
           branchName: branchArg,
           imageFiles: List.of(_selectedImages),
         ),
@@ -754,8 +820,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         : null;
     final equipmentList = equipments?.valueOrNull ?? const <Equipment>[];
     if (needsEquipmentResolve && equipmentList.isNotEmpty) {
-      final byId =
-          _equipmentId ?? widget.preselectEquipmentId ?? (_isEdit ? _equipmentId : null);
+      final byId = _equipmentId ??
+          widget.preselectEquipmentId ??
+          (_isEdit ? _equipmentId : null);
       final preName = widget.preselectEquipment?.trim().toLowerCase() ?? '';
       final specs = widget.preselectEquipmentSpecs ?? const <String, String>{};
       final preEg = (specs['egSerialNumber'] ?? '').trim().toLowerCase();
@@ -852,8 +919,10 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final pendingCallType = _pendingEditCallType;
     if ((pendingIssueTypeId != null || pendingCallType != null) &&
         (issueTypesAsync.hasValue || issueTypesAsync.hasError)) {
-      final allTypes = pendingIssueTypeId != null && !issueTypes.any((it) => it.id == pendingIssueTypeId)
-          ? (ref.watch(allIssueTypesProvider).valueOrNull ?? const <IssueType>[])
+      final allTypes = pendingIssueTypeId != null &&
+              !issueTypes.any((it) => it.id == pendingIssueTypeId)
+          ? (ref.watch(allIssueTypesProvider).valueOrNull ??
+              const <IssueType>[])
           : const <IssueType>[];
       final combinedTypes = [...issueTypes, ...allTypes];
       var resolvedFromList = false;
@@ -918,7 +987,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             child: Opacity(
               opacity: 0.25,
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),
@@ -935,7 +1004,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                   child: waitingForEdit
                       ? const Center(
                           child: CircularProgressIndicator(
-                              color: Color(0xFF106220),),
+                            color: Color(0xFF106220),
+                          ),
                         )
                       : SingleChildScrollView(
                           padding: const EdgeInsets.all(16),
@@ -973,11 +1043,12 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
 
                               // Subject Field
                               WebForm.labeledField(
-                                l10n?.subject ?? 'Subject',
+                                '${l10n?.subject ?? 'Subject'} *',
                                 _buildTextField(
                                   label: l10n?.subject ?? 'Subject',
                                   controller: _subjectController,
-                                  hintText: l10n?.enterSubject ?? 'Enter subject',
+                                  hintText:
+                                      l10n?.enterSubject ?? 'Enter subject',
                                 ),
                               ),
 
@@ -1062,7 +1133,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             child: Opacity(
               opacity: 0.25,
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),
@@ -1078,158 +1149,161 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
               : SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
                   child: WebForm.split(
-                        _webSection(
-                          header: true,
-                          children: [
-                            _webLabelled(
-                              l10n?.company ?? 'Company',
-                              _companyField(companies, _companyLocked),
-                              Icons.apartment_rounded,
-                            ),
-                            const SizedBox(height: 18),
-                            _webLabelled(
-                              l10n?.branch ?? 'Branch',
-                              _branchDropdown(
-                                companies,
-                                _companyLocked,
+                    _webSection(
+                      header: true,
+                      children: [
+                        _webLabelled(
+                          l10n?.company ?? 'Company',
+                          _companyField(companies, _companyLocked),
+                          Icons.apartment_rounded,
+                        ),
+                        const SizedBox(height: 18),
+                        _webLabelled(
+                          l10n?.branch ?? 'Branch',
+                          _branchDropdown(
+                            companies,
+                            _companyLocked,
+                          ),
+                          Icons.account_tree_rounded,
+                        ),
+                        const SizedBox(height: 18),
+                        _webLabelled(
+                          l10n?.location ?? 'Location',
+                          TextField(
+                            controller: _locationController,
+                            onChanged: (_) => _locationEdited = true,
+                            decoration: InputDecoration(
+                              hintText:
+                                  'Enter location (e.g. Block B, 2nd Floor)',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                              Icons.account_tree_rounded,
                             ),
-                            const SizedBox(height: 18),
-                            _webLabelled(
-                              l10n?.location ?? 'Location',
-                              TextField(
-                                controller: _locationController,
-                                onChanged: (_) => _locationEdited = true,
-                                decoration: InputDecoration(
-                                  hintText: 'Enter location (e.g. Block B, 2nd Floor)',
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                          ),
+                          Icons.location_on_outlined,
+                        ),
+                        const SizedBox(height: 18),
+                        _webLabelled(
+                          '${l10n?.equipment ?? 'Equipment'} *',
+                          _equipmentField(
+                            equipments,
+                            selectedEquipment,
+                          ),
+                          Icons.layers_outlined,
+                        ),
+                        if (selectedEquipment != null) ...[
+                          const SizedBox(height: 18),
+                          _buildEquipmentSpecifications(
+                            selectedEquipment,
+                          ),
+                        ],
+                      ],
+                    ),
+                    _webSection(
+                      children: [
+                        _webLabelled(
+                          '${l10n?.issueType ?? 'Issue Type'} *',
+                          _buildTextField(
+                            key: const ValueKey(
+                              'create-task-issue-type-field',
+                            ),
+                            label: l10n?.issueType ?? 'Issue Type',
+                            controller: _issueTypeController,
+                            hintText: 'Enter issue type',
+                            textCapitalization: TextCapitalization.sentences,
+                            inputFormatters: [
+                              LengthLimitingTextInputFormatter(60),
+                            ],
+                          ),
+                          Icons.sell_outlined,
+                        ),
+                        const SizedBox(height: 18),
+                        _webLabelled(
+                          '${l10n?.subject ?? 'Subject'} *',
+                          _buildTextField(
+                            label: l10n?.subject ?? 'Subject',
+                            controller: _subjectController,
+                            hintText: l10n?.enterSubject ?? 'Enter subject',
+                          ),
+                          Icons.edit_outlined,
+                        ),
+                        const SizedBox(height: 18),
+                        _webLabelled(
+                          'Description',
+                          _buildTextField(
+                            label: l10n?.description ?? 'Description',
+                            controller: _descriptionController,
+                            hintText:
+                                l10n?.enterDescription ?? 'Enter description',
+                            maxLines: 4,
+                          ),
+                          Icons.notes_rounded,
+                        ),
+                        const SizedBox(height: 20),
+                        WebForm.labeledField(
+                          'Attach Images',
+                          _buildImageUploadSection(),
+                        ),
+                        const SizedBox(height: 24),
+                        if (!_isEdit)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: SizedBox(
+                              height: 48,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF106220),
+                                  borderRadius: BorderRadius.circular(14),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF106220)
+                                          .withValues(alpha: 0.32),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 5),
+                                    ),
+                                  ],
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: () => _saveTask(
+                                        editing, issueTypes, activeTask),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 24),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.add_task,
+                                            color: Colors.white,
+                                            size: 20,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'Create',
+                                            style: const TextStyle(
+                                              fontFamily: 'Montserrat',
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                              Icons.location_on_outlined,
-                            ),
-                            const SizedBox(height: 18),
-                            _webLabelled(
-                              l10n?.equipment ?? 'Equipment',
-                              _equipmentField(
-                                equipments,
-                                selectedEquipment,
-                              ),
-                              Icons.layers_outlined,
-                            ),
-                            if (selectedEquipment != null) ...[
-                              const SizedBox(height: 18),
-                              _buildEquipmentSpecifications(
-                                selectedEquipment,
-                              ),
-                            ],
-                                ],
-                              ),
-                              _webSection(
-                                children: [
-                                  _webLabelled(
-                                    '${l10n?.issueType ?? 'Issue Type'} *',
-                                    _buildTextField(
-                                      key: const ValueKey(
-                                        'create-task-issue-type-field',
-                                      ),
-                                      label: l10n?.issueType ?? 'Issue Type',
-                                      controller: _issueTypeController,
-                                      hintText: 'Enter issue type',
-                                      textCapitalization:
-                                          TextCapitalization.sentences,
-                                      inputFormatters: [
-                                        LengthLimitingTextInputFormatter(60),
-                                      ],
-                                    ),
-                                    Icons.sell_outlined,
-                                  ),
-                                  const SizedBox(height: 18),
-                                  _webLabelled(
-                                    'Subject',
-                                    _buildTextField(
-                                      label: l10n?.subject ?? 'Subject',
-                                      controller: _subjectController,
-                                      hintText: l10n?.enterSubject ?? 'Enter subject',
-                                    ),
-                                    Icons.edit_outlined,
-                                  ),
-                                  const SizedBox(height: 18),
-                                  _webLabelled(
-                                    'Description',
-                                    _buildTextField(
-                                      label: l10n?.description ?? 'Description',
-                                      controller: _descriptionController,
-                                      hintText: l10n?.enterDescription ?? 'Enter description',
-                                      maxLines: 4,
-                                    ),
-                                    Icons.notes_rounded,
-                                  ),
-                                  const SizedBox(height: 20),
-                                  WebForm.labeledField(
-                                    'Attach Images',
-                                    _buildImageUploadSection(),
-                                  ),
-                                  const SizedBox(height: 24),
-                                  if (!_isEdit) Align(
-                                    alignment: Alignment.centerRight,
-                                    child: SizedBox(
-                                      height: 48,
-                                      child: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF106220),
-                                          borderRadius: BorderRadius.circular(14),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: const Color(0xFF106220)
-                                                  .withValues(alpha: 0.32),
-                                              blurRadius: 12,
-                                              offset: const Offset(0, 5),
-                                            ),
-                                          ],
-                                        ),
-                                        child: Material(
-                                          color: Colors.transparent,
-                                          child: InkWell(
-                                            borderRadius: BorderRadius.circular(14),
-                                            onTap: () => _saveTask(editing, issueTypes, activeTask),
-                                            child: Padding(
-                                              padding: const EdgeInsets.symmetric(
-                                                  horizontal: 24),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  const Icon(
-                                                    Icons.add_task,
-                                                    color: Colors.white,
-                                                    size: 20,
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                    Text(
-                                                      'Create',
-                                                      style: const TextStyle(
-                                                        fontFamily: 'Montserrat',
-                                                        fontSize: 14,
-                                                        fontWeight: FontWeight.w700,
-                                                        color: Colors.white,
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              leftFlex: 2,
-                              rightFlex: 3,
                             ),
                           ),
+                      ],
+                    ),
+                    leftFlex: 2,
+                    rightFlex: 3,
+                  ),
+                ),
         ],
       ),
     );
@@ -1288,7 +1362,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        l10n?.provideBasicDetailsOfTask ?? 'Provide basic details of the Task',
+                        l10n?.provideBasicDetailsOfTask ??
+                            'Provide basic details of the Task',
                         style: TextStyle(
                           fontFamily: 'Montserrat',
                           fontSize: 13.5,
@@ -1451,7 +1526,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     final enabled = onTap != null;
     return Material(
       key: key,
-      color: enabled ? Colors.white : (locked ? const Color(0xFFF8FAF8) : const Color(0xFFF4F4F4)),
+      color: enabled
+          ? Colors.white
+          : (locked ? const Color(0xFFF8FAF8) : const Color(0xFFF4F4F4)),
       elevation: enabled && !kIsWeb ? 2 : 0,
       shadowColor: Colors.black.withValues(alpha: 0.08),
       shape: _fieldShape(32),
@@ -1513,7 +1590,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
         .where((c) => c.name == _companyName)
         .toList();
     if (branches.isEmpty) {
-      return _statusField(l10n?.noBranchesAvailable ?? 'No branches available', onTap: null);
+      return _statusField(l10n?.noBranchesAvailable ?? 'No branches available',
+          onTap: null);
     }
     // Company may be locked for client roles; branch stays selectable when
     // they have more than one linked branch.
@@ -1542,7 +1620,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             },
     );
   }
-  
+
   /// A read-only field showing a locked/auto-selected value with lock icon.
   Widget _lockedField(String value) {
     return Material(
@@ -1586,7 +1664,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     if (_isEdit) {
       return _pickerField(
         key: const ValueKey('task-equipment-field'),
-        label: 'Equipment',
+        label: '${AppLocalizations.of(context)?.equipment ?? 'Equipment'} *',
         value: e == null
             ? null
             : e.egSerialNumber.isEmpty
@@ -1669,7 +1747,9 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
             ),
           ),
           Text(
-            _isEdit ? (l10n?.editTaskTitle ?? 'Edit Task') : (l10n?.addTaskTitle ?? 'Add Task'),
+            _isEdit
+                ? (l10n?.editTaskTitle ?? 'Edit Task')
+                : (l10n?.addTaskTitle ?? 'Add Task'),
             style: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 20,
@@ -1857,10 +1937,8 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
     // coordinate space is handled by the framework (no manual global math).
     final fieldLink = link ?? LayerLink();
     final key = GlobalKey();
-    final selectedName = items
-        .where((e) => e.$1 == value)
-        .map((e) => e.$2)
-        .firstOrNull;
+    final selectedName =
+        items.where((e) => e.$1 == value).map((e) => e.$2).firstOrNull;
     return CompositedTransformTarget(
       link: fieldLink,
       child: Material(
@@ -1915,8 +1993,7 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                                           onChanged(item.$1);
                                         },
                                         child: Padding(
-                                          padding:
-                                              const EdgeInsets.symmetric(
+                                          padding: const EdgeInsets.symmetric(
                                             horizontal: 16,
                                             vertical: 12,
                                           ),
@@ -1969,7 +2046,6 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
       ),
     );
   }
-
 
   Widget _buildEquipmentSpecifications(Equipment e) {
     String v(String? s) => (s == null || s.isEmpty) ? '-' : s;
@@ -2253,43 +2329,43 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                     ],
                   )
                 : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.06),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.cloud_upload_outlined,
-                              color: Colors.black.withValues(alpha: 0.55),
-                              size: 24,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          const Text(
-                            'Please upload your image here',
-                            style: TextStyle(
-                              fontFamily: 'Montserrat',
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.black,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Jpg,Png upto 5MB (Max 3 images)',
-                            style: TextStyle(
-                              fontFamily: 'Montserrat',
-                              fontSize: 12,
-                              fontWeight: FontWeight.w400,
-                              color: Colors.black.withValues(alpha: 0.5),
-                            ),
-                          ),
-                        ],
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.06),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.cloud_upload_outlined,
+                          color: Colors.black.withValues(alpha: 0.55),
+                          size: 24,
+                        ),
                       ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'Please upload your image here',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.black,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Jpg,Png upto 5MB (Max 3 images)',
+                        style: TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                          color: Colors.black.withValues(alpha: 0.5),
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
       ],
@@ -2402,8 +2478,11 @@ class _AddTaskScreenState extends ConsumerState<AddTaskScreen>
                       child: const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.check_rounded,
-                              size: 18, color: Colors.white,),
+                          Icon(
+                            Icons.check_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
                           SizedBox(width: 7),
                           Text(
                             'Save',

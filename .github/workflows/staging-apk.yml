@@ -34,7 +34,9 @@ jobs:
           cache: true
 
       - name: Create google-services.json
-        run: echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
 
       - name: Cache Gradle dependencies
         uses: actions/cache@v4
@@ -86,3 +88,26 @@ jobs:
           make_latest: false
           target_commitish: ${{ github.sha }}
           files: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Send APK download link email
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          to: ${{ secrets.MAIL_TO }}
+          from: EverGreen CI <${{ secrets.MAIL_USERNAME }}>
+          subject: "New EverGreen Staging APK Ready (Run #${{ github.run_number }})"
+          body: |
+            Hi Team,
+
+            A new EverGreen Staging APK has been built successfully!
+
+            Download APK (1-click):
+            https://github.com/${{ github.repository }}/releases/download/staging-apk-latest/app-release.apk
+
+            Branch: staging
+            Commit: ${{ github.sha }}
+            Build Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}

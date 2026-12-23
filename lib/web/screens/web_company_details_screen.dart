@@ -179,7 +179,7 @@ class _Banner extends StatelessWidget {
   final String? imageUrl;
 
   static Widget _stockImage() => Image.asset(
-        'assets/images/company_header_bg.png',
+        'assets/images/company_header_bg.webp',
         fit: BoxFit.cover,
         alignment: Alignment.center,
         errorBuilder: (_, __, ___) => Container(
@@ -414,7 +414,7 @@ class _WebStatCardState extends State<_WebStatCard> {
                     child: Transform.rotate(
                       angle: 3.14159,
                       child: Image.asset(
-                        'assets/images/bar_chart.png',
+                        'assets/images/bar_chart.webp',
                         width: 84,
                         height: 56,
                         fit: BoxFit.cover,

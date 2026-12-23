@@ -72,6 +72,7 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   bool _baselineLoaded = false;
   bool _announcementsBaselineLoaded = false;
   bool _checkingNotifications = false;
+  bool _pendingCatchupMuted = false;
   String? _watchedUserId;
   String? _deactivatedPushUserId;
   final Set<String> _seenNotificationKeys = <String>{};
@@ -285,7 +286,13 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
   }
 
   Future<void> _checkForNewNotifications({bool catchUpMuted = false}) async {
-    if (!mounted || _checkingNotifications) return;
+    if (!mounted) return;
+    if (_checkingNotifications) {
+      if (catchUpMuted) {
+        _pendingCatchupMuted = true;
+      }
+      return;
+    }
     if (!ref.read(authStateProvider).isAuthenticated) return;
     final currentUser = ref.read(currentUserProvider);
     if (currentUser == null || !currentUser.isActive) return;
@@ -295,12 +302,12 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
       final (items, _, _) =
           await ref.read(notificationsRepositoryProvider).getPage(1);
       if (!mounted || !ref.read(pushNotificationsEnabledProvider)) return;
-      if (!_baselineLoaded) {
+      if (!_baselineLoaded || catchUpMuted) {
         _seenNotificationKeys.addAll(items.map(_notificationKey));
         _baselineLoaded = true;
         if (catchUpMuted) {
           await _deliverMutedCatchup(items);
-        } else {
+        } else if (!_pendingCatchupMuted) {
           // Cold start with push already on: existing rows are history, not popups.
           await clearPushMutedAt(ref.read(currentUserProvider));
         }
@@ -407,6 +414,12 @@ class _EverGreenAppState extends ConsumerState<EverGreenApp> {
       // Transient polling errors are ignored silently.
     } finally {
       _checkingNotifications = false;
+      if (_pendingCatchupMuted &&
+          mounted &&
+          ref.read(pushNotificationsEnabledProvider)) {
+        _pendingCatchupMuted = false;
+        unawaited(_checkForNewNotifications(catchUpMuted: true));
+      }
     }
   }
 

@@ -369,7 +369,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               child: Opacity(
                 opacity: 0.3,
                 child: Image.asset(
-                  'assets/images/home_bg.png',
+                  'assets/images/home_bg.webp',
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => Container(color: Colors.white),
                 ),

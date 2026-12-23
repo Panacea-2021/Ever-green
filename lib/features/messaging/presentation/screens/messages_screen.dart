@@ -837,7 +837,11 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                     itemBuilder: (_, index) {
                       final msg = messages[index];
                       final isMine = msg.senderId == currentUser.id;
-                      return _messageBubble(msg, isMine: isMine);
+                      return _messageBubble(
+                        msg,
+                        isMine: isMine,
+                        peerRole: peer.role,
+                      );
                     },
                   ),
           ),
@@ -847,7 +851,12 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     );
   }
 
-  Widget _messageBubble(ChatMessage msg, {required bool isMine}) {
+  Widget _messageBubble(
+    ChatMessage msg, {
+    required bool isMine,
+    UserRole? peerRole,
+  }) {
+    final effectiveRole = (!isMine && peerRole != null) ? peerRole : msg.senderRole;
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -877,7 +886,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
           children: [
             if (!isMine) ...[
               Text(
-                '${msg.senderName.isEmpty ? messagingRoleLabel(msg.senderRole) : msg.senderName} • ${messagingRoleLabel(msg.senderRole)}',
+                '${msg.senderName.isEmpty ? messagingRoleLabel(effectiveRole) : msg.senderName} • ${messagingRoleLabel(effectiveRole)}',
                 style: const TextStyle(
                   fontFamily: 'Montserrat',
                   fontSize: 10.5,

@@ -137,7 +137,7 @@ class _AmcsScreenState extends ConsumerState<AmcsScreen> {
             // Background image - separate layer
             Positioned.fill(
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 color: Colors.white.withValues(alpha: 0.7),
                 colorBlendMode: BlendMode.srcOver,

@@ -171,6 +171,7 @@ class WebModuleFrame extends ConsumerStatefulWidget {
     Routes.profile: 'Profile',
     Routes.editProfile: 'Edit Profile',
     Routes.addUser: 'Add User',
+    Routes.editUser: 'Update User',
     Routes.selectAmc: 'Select AMC',
     Routes.technicianTasks: 'Service Engineer Tasks',
     Routes.techniciansList: 'Service Engineers',
@@ -290,7 +291,9 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
         .any((p) => location == p || location.startsWith('$p/'))) {
       return WebModuleFrame.uploadContentWidth;
     }
-    if (location == Routes.addUser) {
+    if (location == Routes.addUser ||
+        location == Routes.editUser ||
+        location.startsWith('${Routes.editUser}/')) {
       return double.infinity;
     }
     for (final p in WebModuleFrame._formPaths) {
@@ -626,7 +629,7 @@ class _WebRestoringSession extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: Image.asset(
-                  'assets/images/logo.png',
+                  'assets/images/logo.webp',
                   width: 60,
                   height: 60,
                   errorBuilder: (_, __, ___) => const Icon(
@@ -740,10 +743,12 @@ class _WebTopBar extends ConsumerWidget {
     // or Company Edit.
     final onAddUser = location == Routes.addUser ||
         location.startsWith('${Routes.addUser}/');
+    final onEditUser = location == Routes.editUser ||
+        location.startsWith('${Routes.editUser}/');
     final isEditCompany = (location == Routes.createAmc ||
             location.startsWith('${Routes.createAmc}/')) &&
         _queryParamOnPage(router, 'companyId').isNotEmpty;
-    final headerActions = (onAddUser || isEditCompany)
+    final headerActions = (onAddUser || onEditUser || isEditCompany)
         ? const <WebHeaderAction>[]
         : ref.watch(webHeaderActionsProvider).actions;
 

@@ -10,14 +10,27 @@ import '../../../core/network/api_client.dart';
 import '../../../core/storage/key_value_store.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../tasks/domain/models/task_event.dart';
 import '../domain/messaging_models.dart';
 
 final messagingRepositoryProvider = Provider<MessagingRepository>((ref) {
+  final api = ref.watch(apiClientProvider);
+  final evergreenRepo = ref.watch(evergreenRepositoryProvider);
   return MessagingRepository(
-    api: ref.watch(apiClientProvider),
-    evergreenRepo: ref.watch(evergreenRepositoryProvider),
+    api: api,
+    evergreenRepo: evergreenRepo,
     store: ref.watch(keyValueStoreProvider),
     readCachedTasks: () => ref.read(tasksProvider).valueOrNull ?? const [],
+    fetchTasksFallback: evergreenRepo.getTasks,
+    fetchTaskTimeline: (taskId) async {
+      final body = unwrap(
+        await api.post<dynamic>(
+          'user/getTaskTimeline',
+          data: {'task_link': taskId},
+        ),
+      );
+      return dataList(body).map(TaskEvent.fromJson).toList();
+    },
   );
 });
 
@@ -44,12 +57,16 @@ class MessagingRepository {
     required this.evergreenRepo,
     required this.store,
     this.readCachedTasks,
+    this.fetchTasksFallback,
+    this.fetchTaskTimeline,
   });
 
   final ApiClient api;
   final EvergreenRepository evergreenRepo;
   final KeyValueStore store;
   final List<ServiceTask> Function()? readCachedTasks;
+  final Future<List<ServiceTask>> Function()? fetchTasksFallback;
+  final Future<List<TaskEvent>> Function(int taskId)? fetchTaskTimeline;
 
   static const _messagesStorageKey = 'evergreen_text_messages_v1';
   static const _directoryStorageKey = 'evergreen_messaging_directory_v1';
@@ -96,9 +113,19 @@ class MessagingRepository {
         if (p.id.trim().isNotEmpty) p.id: p,
     };
     for (final p in additions) {
-      if (p.id.trim().isNotEmpty) {
-        byId[p.id] = p;
+      if (p.id.trim().isEmpty) continue;
+      final existing = byId[p.id];
+      if (existing != null) {
+        final existingIsRich =
+            existing.email.trim().isNotEmpty ||
+            existing.role == UserRole.superAdmin;
+        final incomingIsFallbackStub =
+            p.email.trim().isEmpty && p.role == UserRole.manager;
+        if (existingIsRich && incomingIsFallbackStub) {
+          continue;
+        }
       }
+      byId[p.id] = p;
     }
     try {
       await store.write(
@@ -161,6 +188,7 @@ class MessagingRepository {
     await _mergeIntoDirectoryCache([MessagingParticipant.fromUser(currentUser)]);
 
     final merged = <String, User>{};
+    final authoritativeIds = <String>{currentUser.id};
     // Admin / Company Manager can list eligible users via getAllUser.
     if (currentUser.role == UserRole.superAdmin ||
         currentUser.role == UserRole.manager ||
@@ -170,7 +198,23 @@ class MessagingRepository {
         for (final u in users) {
           if (u.isActive && isRoleAllowedInMessaging(u.role)) {
             merged[u.id] = u;
+            authoritativeIds.add(u.id);
           }
+        }
+        // Some backends return only non-super-admin rows on unfiltered getAllUser
+        // calls from EG Manager or Company Manager; request eg_super_admin explicitly
+        // when none came back in the general list.
+        if (!merged.values.any((u) => u.role == UserRole.superAdmin)) {
+          try {
+            final superAdmins =
+                await evergreenRepo.getUsers(accessLevel: 'eg_super_admin');
+            for (final u in superAdmins) {
+              if (u.isActive && isRoleAllowedInMessaging(u.role)) {
+                merged[u.id] = u;
+                authoritativeIds.add(u.id);
+              }
+            }
+          } catch (_) {}
         }
         await _mergeIntoDirectoryCache(
           merged.values.map(MessagingParticipant.fromUser),
@@ -178,10 +222,150 @@ class MessagingRepository {
       } catch (_) {}
     }
 
-    // Fallback hints from cached tasks (EG Manager / client POC attached to tickets).
-    for (final task in readCachedTasks?.call() ?? const <ServiceTask>[]) {
+    // Merge remembered directory cache before task-derived fallback hints so
+    // an authoritative Super Admin / role entry is never shadowed by a generic
+    // task.manager guess.
+    for (final p in await _readDirectoryCache()) {
+      merged.putIfAbsent(p.id, p.toUser);
+    }
+
+    // Fallback hints from cached tasks (or fetch tasks once when Messages opens
+    // on a cold page load). First apply people with an explicit backend
+    // `access_level` (upgrading any earlier email-less fallback stub), then
+    // resolve any remaining `task.manager` without `access_level` via task
+    // timeline actor roles (`user/getTaskTimeline`), and only fall back to
+    // `UserRole.manager` when no authoritative role exists anywhere.
+    var tasks = readCachedTasks?.call() ?? const <ServiceTask>[];
+    if (tasks.isEmpty && fetchTasksFallback != null) {
+      try {
+        tasks = await fetchTasksFallback!();
+      } catch (_) {}
+    }
+
+    final repairedFromTasks = <MessagingParticipant>[];
+    void applyResolvedPerson({
+      required String id,
+      required String name,
+      required String phone,
+      required UserRole resolvedRole,
+    }) {
+      if (!isRoleAllowedInMessaging(resolvedRole)) return;
+      final existing = merged[id];
+      if (existing == null) {
+        final resolvedUser = User(
+          id: id,
+          email: '',
+          name: name,
+          role: resolvedRole,
+          phone: phone,
+        );
+        merged[id] = resolvedUser;
+        repairedFromTasks.add(MessagingParticipant.fromUser(resolvedUser));
+      } else if (!authoritativeIds.contains(id) &&
+          existing.email.trim().isEmpty &&
+          existing.role != resolvedRole) {
+        final updatedUser = User(
+          id: id,
+          email: existing.email,
+          name: existing.name.trim().isNotEmpty ? existing.name.trim() : name,
+          role: resolvedRole,
+          phone: existing.phone.isNotEmpty ? existing.phone : phone,
+          branchName: existing.branchName,
+          companies: existing.companies,
+          isActive: existing.isActive,
+        );
+        merged[id] = updatedUser;
+        repairedFromTasks.add(MessagingParticipant.fromUser(updatedUser));
+      }
+    }
+
+    for (final task in tasks) {
+      final extraPersons = <TaskPerson?>[
+        task.manager,
+        task.raisedBy,
+        task.client,
+        task.acceptedBy,
+        for (final key in const ['assigned_by', 'created_by', 'super_admin'])
+          TaskPerson.fromJson(
+            task.raw[key] ??
+                (task.raw['task'] is Map
+                    ? (task.raw['task'] as Map)[key]
+                    : null),
+          ),
+      ];
+      for (final person in extraPersons) {
+        if (person == null || person.id <= 0 || person.name.trim().isEmpty) {
+          continue;
+        }
+        final rawLevel = person.accessLevel?.trim() ?? '';
+        if (rawLevel.isEmpty) continue;
+        final resolvedRole = UserRoleX.fromBackend(rawLevel, null);
+        applyResolvedPerson(
+          id: '${person.id}',
+          name: person.name.trim(),
+          phone: person.phone,
+          resolvedRole: resolvedRole,
+        );
+        authoritativeIds.add('${person.id}');
+      }
+    }
+
+    // Resolve `task.manager` entries that lacked `access_level` using task
+    // timeline actor roles (`eg_super_admin`, `eg_admin`, etc.) when available.
+    if (fetchTaskTimeline != null) {
+      final pendingManagers = <String, ({TaskPerson person, int taskId})>{};
+      for (final task in tasks) {
+        final mgr = task.manager;
+        if (mgr == null || mgr.id <= 0 || mgr.name.trim().isEmpty) continue;
+        final id = '${mgr.id}';
+        final existing = merged[id];
+        final needsResolution = existing == null ||
+            (!authoritativeIds.contains(id) &&
+                existing.email.trim().isEmpty &&
+                existing.role == UserRole.manager);
+        if (needsResolution && task.id > 0) {
+          pendingManagers.putIfAbsent(id, () => (person: mgr, taskId: task.id));
+        }
+      }
+      if (pendingManagers.isNotEmpty) {
+        final probes = pendingManagers.values.take(5).toList();
+        final timelines = await Future.wait([
+          for (final p in probes)
+            fetchTaskTimeline!(p.taskId).catchError((_) => const <TaskEvent>[]),
+        ]);
+        for (var i = 0; i < probes.length; i++) {
+          final mgr = probes[i].person;
+          final mgrName = mgr.name.trim().toLowerCase();
+          for (final e in timelines[i]) {
+            final roleStr = e.actorRole.trim();
+            if (roleStr.isEmpty) continue;
+            final matchesId = e.actorId != null && e.actorId == mgr.id;
+            final matchesName = e.actorId == null &&
+                e.actorName.trim().toLowerCase() == mgrName;
+            if (!matchesId && !matchesName) continue;
+            final resolvedRole = UserRoleX.fromBackend(roleStr, null);
+            applyResolvedPerson(
+              id: '${mgr.id}',
+              name: mgr.name.trim(),
+              phone: mgr.phone,
+              resolvedRole: resolvedRole,
+            );
+            authoritativeIds.add('${mgr.id}');
+            break;
+          }
+        }
+      }
+    }
+
+    if (repairedFromTasks.isNotEmpty) {
+      await _mergeIntoDirectoryCache(repairedFromTasks);
+    }
+
+    for (final task in tasks) {
       final mgr = task.manager;
       if (mgr != null && mgr.id > 0 && mgr.name.trim().isNotEmpty) {
+        final rawLevel = mgr.accessLevel?.trim() ?? '';
+        if (rawLevel.isNotEmpty) continue;
         merged.putIfAbsent(
           '${mgr.id}',
           () => User(
@@ -193,11 +377,6 @@ class MessagingRepository {
           ),
         );
       }
-    }
-
-    // Merge directory cache (populated by prior sessions / recipients).
-    for (final p in await _readDirectoryCache()) {
-      merged.putIfAbsent(p.id, p.toUser);
     }
 
     final result = merged.values
@@ -231,10 +410,19 @@ class MessagingRepository {
               : row['user'] is Map
                   ? Map<String, dynamic>.from(row['user'] as Map)
                   : null;
-          final peer = peerMap != null
+          final parsedPeer = peerMap != null
               ? MessagingParticipant.fromJson(peerMap)
               : contactsById['${row['peer_id'] ?? row['participant_id'] ?? ''}'];
-          if (peer == null) continue;
+          if (parsedPeer == null) continue;
+          final knownPeer = contactsById[parsedPeer.id];
+          final peer = knownPeer != null &&
+                  (knownPeer.role == UserRole.superAdmin ||
+                      (peerMap != null &&
+                          peerMap['role'] == null &&
+                          peerMap['access_level'] == null &&
+                          peerMap['accessLevel'] == null))
+              ? parsedPeer.copyWith(role: knownPeer.role)
+              : parsedPeer;
           if (!isMessagingPeerEligible(currentUser, peer.toUser())) continue;
           final lastRaw = row['last_message'] ?? row['lastMessage'];
           final lastMsg = lastRaw is Map
@@ -320,7 +508,15 @@ class MessagingRepository {
             'messages/thread/${peer.id}',
           ),
         );
-        return dataList(body).map(ChatMessage.fromJson).toList()
+        return dataList(body).map(ChatMessage.fromJson).map((m) {
+          if (m.senderId == currentUser.id) {
+            return m.copyWith(senderRole: currentUser.role);
+          }
+          if (m.senderId == peer.id) {
+            return m.copyWith(senderRole: peer.role);
+          }
+          return m;
+        }).toList()
           ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       } catch (e) {
         if (!_isMissingEndpointError(e)) rethrow;
@@ -329,14 +525,28 @@ class MessagingRepository {
     }
 
     final all = await _readLocalMessages();
-    return all
-        .where(
-          (m) =>
-              (m.senderId == currentUser.id && m.recipientId == peer.id) ||
-              (m.senderId == peer.id && m.recipientId == currentUser.id),
-        )
-        .toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    var repaired = false;
+    final updatedAll = <ChatMessage>[];
+    final thread = <ChatMessage>[];
+    for (final m in all) {
+      var msg = m;
+      if (m.senderId == currentUser.id && m.senderRole != currentUser.role) {
+        msg = m.copyWith(senderRole: currentUser.role);
+        repaired = true;
+      } else if (m.senderId == peer.id && m.senderRole != peer.role) {
+        msg = m.copyWith(senderRole: peer.role);
+        repaired = true;
+      }
+      updatedAll.add(msg);
+      if ((msg.senderId == currentUser.id && msg.recipientId == peer.id) ||
+          (msg.senderId == peer.id && msg.recipientId == currentUser.id)) {
+        thread.add(msg);
+      }
+    }
+    if (repaired) {
+      await _writeLocalMessages(updatedAll);
+    }
+    return thread..sort((a, b) => a.createdAt.compareTo(b.createdAt));
   }
 
   Future<ChatMessage> sendTextMessage({
@@ -559,7 +769,10 @@ class MessagingController extends AsyncNotifier<MessagingWorkspaceState> {
         _repo.fetchConversations(user, contacts: cachedContacts),
       ]);
       contacts = results[0] as List<MessagingParticipant>;
-      conversations = results[1] as List<MessagingConversation>;
+      conversations = _reconcileWithContacts(
+        results[1] as List<MessagingConversation>,
+        contacts,
+      );
     } else {
       contacts = cachedContacts;
       final peer = selectedPeerId == null || selectedPeerId.isEmpty
@@ -607,6 +820,33 @@ class MessagingController extends AsyncNotifier<MessagingWorkspaceState> {
           ? const []
           : (state.valueOrNull?.activeMessages ?? const []),
     );
+  }
+
+  /// Conversations load in parallel with contacts, so they could not use the
+  /// freshly resolved roles. Apply them now: a Super Admin contact, or any
+  /// contact replacing an email-less stub built from a cached message, wins.
+  List<MessagingConversation> _reconcileWithContacts(
+    List<MessagingConversation> conversations,
+    List<MessagingParticipant> contacts,
+  ) {
+    final byId = {for (final p in contacts) p.id: p};
+    return [
+      for (final c in conversations)
+        if (byId[c.participant.id] case final known?
+            when known.role != c.participant.role &&
+                (known.role == UserRole.superAdmin ||
+                    c.participant.email.trim().isEmpty))
+          MessagingConversation(
+            id: c.id,
+            participant: c.participant.email.trim().isEmpty
+                ? known
+                : c.participant.copyWith(role: known.role),
+            lastMessage: c.lastMessage,
+            unreadCount: c.unreadCount,
+          )
+        else
+          c,
+    ];
   }
 
   MessagingParticipant? _findPeer(

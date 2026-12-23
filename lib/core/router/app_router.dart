@@ -37,6 +37,7 @@ import '../../features/dashboard/presentation/screens/home_screen.dart';
 import '../../features/dashboard/presentation/screens/analytics_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
 import '../../features/announcements/presentation/screens/announcements_screen.dart';
+import '../../features/announcements/presentation/screens/announcement_details_screen.dart';
 import '../../features/messaging/presentation/screens/messages_screen.dart';
 import '../../features/onboarding/presentation/screens/get_started_screen.dart';
 import '../../features/onboarding/presentation/screens/splash_screen.dart';
@@ -98,6 +99,7 @@ const _gateVia = {
   Routes.equipmentQr: Routes.scanner,
   Routes.verifiedEquipments: Routes.scanner,
   Routes.editProfile: Routes.profile,
+  Routes.editUser: Routes.usersList,
   Routes.dashboard: Routes.home,
 };
 
@@ -325,6 +327,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             _routePage(state, const AnnouncementsScreen()),
       ),
       GoRoute(
+        path: Routes.announcementDetails,
+        name: 'announcementDetails',
+        pageBuilder: (context, state) => _routePage(
+          state,
+          AnnouncementDetailsScreen(
+            announcementId: state.pathParameters['id'] ?? '',
+            history: state.uri.queryParameters['history'] == '1',
+          ),
+        ),
+      ),
+      GoRoute(
         path: Routes.messages,
         name: 'messages',
         pageBuilder: (context, state) =>
@@ -430,6 +443,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'addUser',
         pageBuilder: (context, state) =>
             _routePage(state, const AddUserScreen()),
+      ),
+      GoRoute(
+        path: Routes.editUserPath,
+        name: 'editUser',
+        pageBuilder: (context, state) {
+          final extra = state.extra;
+          return _routePage(
+            state,
+            AddUserScreen(
+              editingUserId: state.pathParameters['id'],
+              initialUser: extra is User ? extra : null,
+            ),
+          );
+        },
       ),
       GoRoute(
         path: Routes.techniciansList,

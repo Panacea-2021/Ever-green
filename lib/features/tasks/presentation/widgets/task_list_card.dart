@@ -185,7 +185,7 @@ class _TaskListCardState extends State<TaskListCard> {
                   child: Opacity(
                     opacity: 0.9,
                     child: Image.asset(
-                      'assets/images/closed_stamp.png',
+                      'assets/images/closed_stamp.webp',
                       width: 136,
                       colorBlendMode: BlendMode.multiply,
                       color: Colors.white,
@@ -230,8 +230,8 @@ class _TaskListCardState extends State<TaskListCard> {
   Widget _thumbnail(TaskItem t) {
     final allMedia = t.allMediaImages;
     final hasPhoto = t.imageUrl.isNotEmpty &&
-        !t.imageUrl.endsWith('login_bg.png') &&
-        !t.imageUrl.endsWith('home_bg.png');
+        !t.imageUrl.endsWith('login_bg.webp') &&
+        !t.imageUrl.endsWith('home_bg.webp');
     final displayUrl =
         hasPhoto ? t.imageUrl : (allMedia.isNotEmpty ? allMedia.first : '');
     final showPhoto = displayUrl.startsWith('http://') ||

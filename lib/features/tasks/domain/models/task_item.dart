@@ -234,6 +234,7 @@ class TaskItem {
   final String contactName;
   final String contactPhone;
   final String address;
+  final String branch;
 
   // Accepted-by information (from backend's `accepted_by` field), nullable.
   final String? acceptedByName;
@@ -272,13 +273,14 @@ class TaskItem {
     this.feedback,
     this.attachments = const [],
     this.screenshotUrls = const [],
-    this.imageUrl = 'assets/images/login_bg.png',
+    this.imageUrl = 'assets/images/login_bg.webp',
     this.resolutionNotes,
     this.startedAt,
     this.resolvedAt,
     this.contactName = '',
     this.contactPhone = '',
     this.address = '',
+    this.branch = '',
     this.acceptedByName,
     this.acceptedById,
     this.acceptedByPhone,
@@ -342,13 +344,14 @@ class TaskItem {
           ? images.first
           : equipmentImage.isNotEmpty
               ? equipmentImage
-              : 'assets/images/login_bg.png',
+              : 'assets/images/login_bg.webp',
       resolutionNotes: t.resolutionNotes ?? t.actionTaken,
       startedAt: t.startedAt,
       resolvedAt: t.resolvedAt,
       contactName: t.contactName ?? '',
       contactPhone: t.contactPhone ?? '',
       address: t.address ?? '',
+      branch: t.branchName ?? '',
       source: t,
       acceptedByName: t.acceptedBy?.name,
       acceptedById: t.acceptedBy?.id,
@@ -824,6 +827,7 @@ class TaskItem {
     String? contactName,
     String? contactPhone,
     String? address,
+    String? branch,
     String? acceptedByName,
     int? acceptedById,
     String? acceptedByPhone,
@@ -870,6 +874,7 @@ class TaskItem {
       contactName: contactName ?? this.contactName,
       contactPhone: contactPhone ?? this.contactPhone,
       address: address ?? this.address,
+      branch: branch ?? this.branch,
       source: source,
       acceptedByName: acceptedByName ?? this.acceptedByName,
       acceptedById: acceptedById ?? this.acceptedById,
@@ -910,6 +915,7 @@ class TaskItem {
         'contactName': contactName,
         'contactPhone': contactPhone,
         'address': address,
+        'branch': branch,
         'acceptedByName': acceptedByName,
         'acceptedById': acceptedById,
         'acceptedByPhone': acceptedByPhone,
@@ -947,13 +953,14 @@ class TaskItem {
           (json['attachments'] as List<dynamic>?)?.cast<String>() ?? const [],
       screenshotUrls:
           (json['screenshotUrls'] as List<dynamic>?)?.cast<String>() ?? const [],
-      imageUrl: json['imageUrl'] as String? ?? 'assets/images/login_bg.png',
+      imageUrl: json['imageUrl'] as String? ?? 'assets/images/login_bg.webp',
       resolutionNotes: json['resolutionNotes'] as String?,
       startedAt: date('startedAt'),
       resolvedAt: date('resolvedAt'),
       contactName: json['contactName'] as String? ?? '',
       contactPhone: json['contactPhone'] as String? ?? '',
       address: json['address'] as String? ?? '',
+      branch: json['branch'] as String? ?? '',
       acceptedByName: json['acceptedByName'] as String?,
       acceptedById: json['acceptedById'] as int?,
       acceptedByPhone: json['acceptedByPhone'] as String?,

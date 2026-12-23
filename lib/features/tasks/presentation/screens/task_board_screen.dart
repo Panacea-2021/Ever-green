@@ -205,6 +205,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       return true;
     }
 
+    final clientCompanies = _clientCompaniesFor(role, user);
     if (widget.scope != null) {
       scoped = all.where(taskInScope);
       if (!kIsWeb && role == UserRole.seniorTechnician) {
@@ -221,7 +222,6 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         scoped = scoped.where((t) => !t.isDeleted);
       }
     } else {
-      final clientCompanies = _clientCompaniesFor(role, user);
       scoped = scopeTasksForUserBoard(
         all,
         user: user,
@@ -264,24 +264,25 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         return b.createdAt.compareTo(a.createdAt);
       });
 
-    // Same as the website Task Board: the Deleted chip is shown to every role.
-    const canSeeDeleted = true;
+    // The Deleted list is visible to every role; each role only sees the
+    // deleted tasks its own data visibility allows.
+    final deletedAsync = ref.watch(deletedTasksProvider);
+    final deletedItems = (deletedAsync.valueOrNull ?? const [])
+        .map(TaskItem.fromService)
+        .where((t) => t.matchesQuery(_query) && _matchesDateRange(t))
+        .toList();
+    final scopedDeleted = scopeTasksForUserBoard(
+      deletedItems,
+      user: user,
+      role: role,
+      isWeb: kIsWeb,
+      includeDeleted: true,
+      knownBranches: knownBranches,
+      clientCompanies: clientCompanies,
+    );
     final showDeleted =
-        canSeeDeleted && (kIsWeb ? _deletedTab : _mobileFilter == _MobileTaskFilter.deleted);
-    final deletedClientCompanies = _clientCompaniesFor(role, user);
-    final deletedCount = canSeeDeleted
-        ? ref
-            .watch(deletedTasksProvider)
-            .valueOrNull
-            ?.map(TaskItem.fromService)
-            .where((t) =>
-                taskInScope(t) &&
-                t.matchesQuery(_query) &&
-                _matchesDateRange(t) &&
-                _deletedRecordVisible(t, role) &&
-                _pocDeletedVisible(t, role, user, deletedClientCompanies))
-            .length
-        : null;
+        kIsWeb ? _deletedTab : _mobileFilter == _MobileTaskFilter.deleted;
+    final deletedCount = scopedDeleted.length;
     final loaded = async.hasValue;
     final counts = <String, int?>{
       'All': loaded ? searched.length : null,
@@ -350,7 +351,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         children: [
           Positioned.fill(
             child: Image.asset(
-              'assets/images/home_bg.png',
+              'assets/images/home_bg.webp',
               fit: BoxFit.cover,
               color: Colors.white.withValues(alpha: 0.7),
               colorBlendMode: BlendMode.srcOver,
@@ -365,7 +366,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                 _header(title, visible.length, role),
                 _searchBar(),
                 _dateRangeBar(),
-                _filters(canSeeDeleted, counts),
+                _filters(true, counts),
                 const SizedBox(height: 4),
                 if (selectedCount != null) ...[
                   CountHeader(
@@ -1217,68 +1218,30 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
     return ref.watch(myCompaniesProvider).valueOrNull ?? const <Company>[];
   }
 
-  /// Mobile POC Deleted chip: non-active soft-deleted tasks belonging to this
-  /// POC or their linked companies. Other roles are unchanged.
-  bool _pocDeletedVisible(
-    TaskItem task,
-    UserRole role,
-    User? user,
-    Iterable<Company> clientCompanies,
-  ) {
-    if (kIsWeb || role != UserRole.client) return true;
-    if (!task.isDeleted) return false;
-    final companyIds = <int>{
-      for (final c in user?.companies ?? const <UserCompany>[])
-        if (c.id > 0) c.id,
-      for (final c in clientCompanies)
-        if (c.id > 0) c.id,
-    };
-    final companyNames = <String>{
-      for (final c in user?.companies ?? const <UserCompany>[])
-        if (c.name.trim().isNotEmpty) c.name.trim().toLowerCase(),
-      for (final c in clientCompanies)
-        if (c.name.trim().isNotEmpty) c.name.trim().toLowerCase(),
-    };
-    return taskMatchesClientScope(
-      task,
-      userId: user?.backendId ?? 0,
-      companyIds: companyIds,
-      companyNames: companyNames,
-    );
-  }
-
-  /// Deleted rows for Cold Room, Company Manager, and Technician must
-  /// actually be soft-deleted. Other roles keep the existing deleted-list
-  /// behaviour.
-  bool _deletedRecordVisible(TaskItem task, UserRole role) {
-    if (!kIsWeb &&
-        (role == UserRole.coldRoomTechnician ||
-            role == UserRole.clientAdmin ||
-            role == UserRole.technician)) {
-      return task.isDeleted;
-    }
-    return true;
-  }
-
   Widget _deletedList() {
     final role = ref.watch(currentUserRoleProvider);
     final async = ref.watch(deletedTasksProvider);
     final user = ref.watch(currentUserProvider);
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
     final clientCompanies = _clientCompaniesFor(role, user);
-    final tasks = (async.valueOrNull ?? const [])
-        .map(TaskItem.fromService)
-        .where((t) {
-          if (!kIsWeb &&
-              role == UserRole.manager &&
-              widget.scope == TaskBoardScope.assignedToMe &&
-              (t.clientId == null || t.clientId != user?.backendId)) {
-            return false;
-          }
-          return t.matchesQuery(_query) &&
-              _matchesDateRange(t) &&
-              _deletedRecordVisible(t, role) &&
-              _pocDeletedVisible(t, role, user, clientCompanies);
-        })
+    final tasks = scopeTasksForUserBoard(
+      (async.valueOrNull ?? const [])
+          .map(TaskItem.fromService)
+          .where((t) => t.matchesQuery(_query) && _matchesDateRange(t))
+          .toList(),
+      user: user,
+      role: role,
+      isWeb: kIsWeb,
+      includeDeleted: true,
+      knownBranches: knownBranches,
+      clientCompanies: clientCompanies,
+    )
         .toList()
       ..sort((a, b) {
         final ad = a.source?.deletedAt ?? a.createdAt;
@@ -1589,7 +1552,7 @@ class _WebTaskCard extends StatefulWidget {
 class _WebTaskCardState extends State<_WebTaskCard> {
   static const Color _green = Color(0xFF106220);
   static const Color _red = Color(0xFFD32F2F);
-  static const String _fallbackImage = 'assets/images/task_img_1.png';
+  static const String _fallbackImage = 'assets/images/task_img_1.webp';
 
   bool _hover = false;
 

@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -130,19 +130,37 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return _buildMobileNotifications(feed);
   }
 
+  String _serviceEngineerLabel(
+    NotificationEntry entry,
+    Map<int, TaskItem> tasksById,
+  ) {
+    final direct = entry.acceptedBy?.trim();
+    if (direct != null && direct.isNotEmpty && direct != '-') return direct;
+    final taskId = entry.notification.taskId;
+    if (taskId != null) {
+      final task = tasksById[taskId];
+      final accepted = task?.acceptedByName?.trim();
+      if (accepted != null && accepted.isNotEmpty) return accepted;
+      final assignee = task?.assignee.trim();
+      if (assignee != null && assignee.isNotEmpty && assignee != '-') {
+        return assignee;
+      }
+    }
+    return 'Not assigned';
+  }
+
   ({
     List<NotificationEntry> visibleItems,
     List<NotificationEntry> filteredItems,
     int total,
     int unreadCount,
     bool showServiceEngineer,
+    Map<int, TaskItem> tasksById,
     String query,
   }) _prepareNotifications(NotificationsFeed? feed) {
     final user = ref.watch(currentUserProvider);
     final role = ref.watch(currentUserRoleProvider);
-    final tasksById = role.isTechnicianLevel
-        ? indexTasksById(ref.watch(taskItemsProvider).valueOrNull)
-        : const <int, TaskItem>{};
+    final tasksById = indexTasksById(ref.watch(taskItemsProvider).valueOrNull);
     final knownBranches = ref.exists(branchesProvider)
         ? [
             for (final b
@@ -196,6 +214,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       total: total,
       unreadCount: unreadCount,
       showServiceEngineer: !role.isTechnicianLevel,
+      tasksById: tasksById,
       query: query,
     );
   }
@@ -375,6 +394,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                             (context, index) => _buildMobileNotificationCard(
                               filteredItems[index],
                               showServiceEngineer: prepared.showServiceEngineer,
+                              serviceEngineerLabel: _serviceEngineerLabel(
+                                filteredItems[index],
+                                prepared.tasksById,
+                              ),
                             ),
                             childCount: filteredItems.length,
                           ),
@@ -721,6 +744,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   Widget _buildMobileNotificationCard(
     NotificationEntry entry, {
     required bool showServiceEngineer,
+    required String serviceEngineerLabel,
   }) {
     final notification = entry.notification;
     final style = _notificationStyle(notification.title);
@@ -877,7 +901,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                               const SizedBox(width: 5),
                               Flexible(
                                 child: Text(
-                                  'Service Engineer : ${entry.acceptedBy ?? '—'}',
+                                  'Service Engineer : $serviceEngineerLabel',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -1025,6 +1049,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                       (context, index) => _buildWebNotificationCard(
                         filteredItems[index],
                         showServiceEngineer: prepared.showServiceEngineer,
+                        serviceEngineerLabel: _serviceEngineerLabel(
+                          filteredItems[index],
+                          prepared.tasksById,
+                        ),
                       ),
                       childCount: filteredItems.length,
                     ),
@@ -1364,6 +1392,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   Widget _buildWebNotificationCard(
     NotificationEntry entry, {
     required bool showServiceEngineer,
+    required String serviceEngineerLabel,
   }) {
     final notification = entry.notification;
     final style = _notificationStyle(notification.title);
@@ -1461,7 +1490,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 const SizedBox(width: 7),
                 Flexible(
                   child: Text(
-                    'Service Engineer : ${entry.acceptedBy ?? '—'}',
+                    'Service Engineer : $serviceEngineerLabel',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -1776,6 +1805,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     int index,
   ) {
     final notification = entry.notification;
+    final serviceEngineerLabel = _serviceEngineerLabel(
+      entry,
+      indexTasksById(ref.read(taskItemsProvider).valueOrNull),
+    );
     return GestureDetector(
       onTap: () => _onNotificationTap(entry),
       child: Container(
@@ -1930,7 +1963,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                         ),
                         child: Center(
                           child: Text(
-                            'Service Engineer : ${entry.acceptedBy ?? '—'}',
+                            'Service Engineer : $serviceEngineerLabel',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -1995,7 +2028,7 @@ class NotificationDetailScreen extends StatelessWidget {
             child: Opacity(
               opacity: 0.3,
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
                   return Container(color: Colors.white);

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/auth/permissions.dart';
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/errors/failures.dart';
 import '../../../core/models/backend_models.dart' hide TaskStatus;
@@ -35,37 +36,111 @@ TaskItem? findTaskItemById(Iterable<TaskItem> tasks, String taskId) {
   return null;
 }
 
+/// Whether [t] may be opened by [role] (and [user] for company scoping).
+///
+/// Active tickets are unaffected (always true here). Soft-deleted tickets are
+/// restricted to Super Admin, EG Manager and Company Manager; a Company
+/// Manager may only open deleted tickets belonging to their own companies.
+bool canOpenTaskAsRole(TaskItem t, UserRole role, User? user) {
+  if (!t.isDeleted) return true;
+  if (!Permissions.canViewDeletedTaskDetails(role)) return false;
+  if (role != UserRole.clientAdmin) return true;
+  final companies = user?.companies ?? const <UserCompany>[];
+  if (companies.isEmpty) return false;
+  final ids = <int>{
+    for (final c in companies)
+      if (c.id > 0) c.id,
+  };
+  final names = <String>{
+    for (final c in companies)
+      if (c.name.trim().isNotEmpty) c.name.trim().toLowerCase(),
+  };
+  final cid = t.companyId;
+  if (cid != null && cid > 0) return ids.contains(cid);
+  final rawName = t.companyName.trim().toLowerCase();
+  if (rawName.isEmpty) return false;
+  if (names.contains(rawName)) return true;
+  final baseName = rawName.split(' - ').first.trim();
+  return baseName.isNotEmpty && names.contains(baseName);
+}
+
 /// Resolves one ticket for Task Details / notification deep-links.
 ///
-/// Prefers [taskItemsProvider] (including test overrides), then the shared
-/// [tasksProvider] cache; on a miss (common right after a push creates or
-/// updates a ticket while the 5-minute list cache is stale) fetches a fresh
-/// `getAllTasks` so the page is not left empty.
+/// Prefers a fresh [tasksProvider] result so edits are never hidden by a stale
+/// [taskItemsProvider] cache, then falls back to [taskItemsProvider] (including
+/// test overrides). On a miss (common right after a push creates or updates a
+/// ticket while the 5-minute list cache is stale) fetches a fresh `getAllTasks`
+/// so the page is not left empty. Soft-deleted tickets are resolved only for
+/// authorised roles (Super Admin, EG Manager, Company Manager in scope), from
+/// the deleted list so the details survive a browser refresh.
 final taskByIdProvider =
     FutureProvider.autoDispose.family<TaskItem?, String>((ref, taskId) async {
   final id = taskId.trim();
   if (id.isEmpty) return null;
+  final role = ref.watch(currentUserRoleProvider);
+  final user = ref.watch(currentUserProvider);
 
-  final fromItems = findTaskItemById(
+  TaskItem? allowed(TaskItem? t) =>
+      t != null && canOpenTaskAsRole(t, role, user) ? t : null;
+
+  final fromItems = allowed(findTaskItemById(
     ref.watch(taskItemsProvider).valueOrNull ?? const [],
     id,
-  );
-  if (fromItems != null) return fromItems;
+  ));
 
   TaskItem? lookup(List<ServiceTask> rows) =>
-      findTaskItemById(rows.map(TaskItem.fromService), id);
+      allowed(findTaskItemById(rows.map(TaskItem.fromService), id));
+
+  // Prefer an already-loaded fresh list. Do not block on `tasksProvider.future`
+  // when a task is available (notably a directly overridden `taskItemsProvider`
+  // in tests); that turns a resolved page into an endless load.
+  final tasksAsync = ref.watch(tasksProvider);
+  final fresh = tasksAsync.valueOrNull;
+  if (fresh != null) {
+    final hit = lookup(fresh);
+    if (hit != null) return hit;
+  }
+  if (fromItems != null) return fromItems;
 
   try {
-    final cached = await ref.watch(tasksProvider.future);
-    final hit = lookup(cached);
+    final fetched = await ref.watch(tasksProvider.future);
+    final hit = lookup(fetched);
     if (hit != null) return hit;
   } catch (_) {
-    // Fall through to a direct fetch when the shared list failed.
+    // Fall through to cached items / a direct fetch when the list failed.
   }
 
   try {
     // Miss against the keep-alive cache (new ticket from a push, etc.).
-    return lookup(await ref.read(evergreenRepositoryProvider).getTasks());
+    final hit = lookup(await ref.read(evergreenRepositoryProvider).getTasks());
+    if (hit != null) return hit;
+  } catch (_) {
+    // Ignore and try the deleted list below when allowed.
+  }
+
+  // Technicians and POC users must never resolve a deleted ticket, even via
+  // a direct URL or if a stale active list still contains it.
+  if (!Permissions.canViewDeletedTaskDetails(role)) return null;
+
+  TaskItem? deletedLookup(List<ServiceTask> rows) {
+    final hit = findTaskItemById(rows.map(TaskItem.fromService), id);
+    if (hit == null || !hit.isDeleted) return null;
+    return canOpenTaskAsRole(hit, role, user) ? hit : null;
+  }
+
+  try {
+    final hit = deletedLookup(
+      await ref.read(deletedTasksProvider.future),
+    );
+    if (hit != null) return hit;
+  } catch (_) {
+    // Fall through to a direct fetch if the shared deleted list failed.
+  }
+
+  try {
+    return deletedLookup(
+      await ref.read(evergreenRepositoryProvider).getTasks(deleted: true),
+    );
   } catch (_) {
     return null;
   }
@@ -95,6 +170,7 @@ List<TaskItem> scopeTasksForRoleBoard(
   required UserRole role,
   required int userId,
   bool isWeb = kIsWeb,
+  bool includeDeleted = false,
   String? technicianBranch,
   String? technicianLocation,
   Iterable<String> technicianCompanyBranches = const [],
@@ -137,6 +213,22 @@ List<TaskItem> scopeTasksForRoleBoard(
           )
           .toList();
     }
+    if (role == UserRole.clientAdmin) {
+      // Deleted list entries for a Company Manager are scoped to their own
+      // companies (existing data visibility permissions).
+      return all
+          .where(
+            (t) =>
+                !includeDeleted ||
+                taskMatchesClientScope(
+                  t,
+                  userId: userId,
+                  companyIds: companyIdSet,
+                  companyNames: companyNameSet,
+                ),
+          )
+          .toList();
+    }
     return all.toList();
   }
 
@@ -159,7 +251,7 @@ List<TaskItem> scopeTasksForRoleBoard(
   } else if (role == UserRole.client) {
     scoped = all.where(
       (t) =>
-          !t.isDeleted &&
+          (includeDeleted || !t.isDeleted) &&
           taskMatchesClientScope(
             t,
             userId: userId,
@@ -173,7 +265,7 @@ List<TaskItem> scopeTasksForRoleBoard(
     // in this technician's branch.
     scoped = all.where(
       (t) =>
-          !t.isDeleted &&
+          (includeDeleted || !t.isDeleted) &&
           t.visibleToTechnician(
             userId,
             technicianBranch: technicianBranch,
@@ -183,7 +275,16 @@ List<TaskItem> scopeTasksForRoleBoard(
           ),
     );
   } else if (role == UserRole.clientAdmin) {
-    scoped = all.where((t) => !t.isDeleted);
+    scoped = all.where((t) =>
+        (includeDeleted || !t.isDeleted) &&
+        (includeDeleted
+            ? taskMatchesClientScope(
+                t,
+                userId: userId,
+                companyIds: companyIdSet,
+                companyNames: companyNameSet,
+              )
+            : true));
   }
   return scoped.toList();
 }
@@ -195,6 +296,7 @@ List<TaskItem> scopeTasksForUserBoard(
   required User? user,
   required UserRole role,
   bool isWeb = kIsWeb,
+  bool includeDeleted = false,
   Iterable<String> knownBranches = const [],
   Iterable<Company> clientCompanies = const [],
 }) =>
@@ -203,6 +305,7 @@ List<TaskItem> scopeTasksForUserBoard(
       role: role,
       userId: user?.backendId ?? 0,
       isWeb: isWeb,
+      includeDeleted: includeDeleted,
       technicianBranch: user?.branchName,
       technicianLocation: user?.location,
       technicianCompanyBranches:
@@ -500,19 +603,19 @@ class TaskActions {
     final resolved = issueType ??
         (typedIssue.isNotEmpty
             ? _matchIssueType(
-                _ref.read(issueTypesProvider).valueOrNull ?? const <IssueType>[],
+                _ref.read(issueTypesProvider).valueOrNull ??
+                    const <IssueType>[],
                 typedIssue,
               )
             : null);
-    final callType =
-        resolved?.callType ?? CallType.fromKey(typedIssue);
+    final callType = resolved?.callType ?? CallType.fromKey(typedIssue);
+    final issueName =
+        typedIssue.isNotEmpty ? typedIssue : (resolved?.name.trim() ?? '');
     return {
       if (resolved != null) 'issue_type_link': resolved.id,
+      if (resolved != null) 'issue_type_id': resolved.id,
       if (callType != null) 'call_type': callType.key,
-      if (typedIssue.isNotEmpty)
-        'issue_type_name': typedIssue
-      else if (resolved != null && resolved.name.trim().isNotEmpty)
-        'issue_type_name': resolved.name.trim(),
+      if (issueName.isNotEmpty) 'issue_type_name': issueName,
     };
   }
 
@@ -561,6 +664,8 @@ class TaskActions {
         if (location != null && location.trim().isNotEmpty)
           'location': location.trim(),
         if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
+        if (trimmedBranch.isNotEmpty) 'branchName': trimmedBranch,
+        if (trimmedBranch.isNotEmpty) 'branch': trimmedBranch,
         'images': images,
         if (priority != null) 'priority': priority.key,
         if (dueDate != null) 'due_date': _date(dueDate),
@@ -571,6 +676,7 @@ class TaskActions {
     );
     if (typedIssue.isNotEmpty) {
       _ref.invalidate(issueTypesProvider);
+      _ref.invalidate(allIssueTypesProvider);
     }
   }
 
@@ -605,6 +711,8 @@ class TaskActions {
       if (priority != null) 'priority': priority.key,
       if (trimmedCompany.isNotEmpty) 'company_name': trimmedCompany,
       if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
+      if (trimmedBranch.isNotEmpty) 'branchName': trimmedBranch,
+      if (trimmedBranch.isNotEmpty) 'branch': trimmedBranch,
       'contact_name': contactName,
       'contact_phone': contactPhone,
       'address': address,
@@ -659,6 +767,7 @@ class TaskActions {
     );
     if ((issueTypeName ?? '').trim().isNotEmpty) {
       _ref.invalidate(issueTypesProvider);
+      _ref.invalidate(allIssueTypesProvider);
     }
   }
 
@@ -707,6 +816,8 @@ class TaskActions {
       ..._issueTypePayload(issueType: issueType, issueTypeName: typedIssue),
       if (location != null) 'location': location.trim(),
       if (trimmedBranch.isNotEmpty) 'branch_name': trimmedBranch,
+      if (trimmedBranch.isNotEmpty) 'branchName': trimmedBranch,
+      if (trimmedBranch.isNotEmpty) 'branch': trimmedBranch,
       if (equipmentId != null) 'equipment_link': equipmentId,
       if (priority != null) 'priority': priority.key,
       if (dueDate != null) 'due_date': _date(dueDate),
@@ -718,6 +829,7 @@ class TaskActions {
     });
     if (typedIssue.isNotEmpty) {
       _ref.invalidate(issueTypesProvider);
+      _ref.invalidate(allIssueTypesProvider);
     }
   }
 
@@ -744,8 +856,8 @@ class TaskActions {
       if (target != null) {
         final knownBranches = _ref.exists(branchesProvider)
             ? [
-                for (final b
-                    in _ref.read(branchesProvider).valueOrNull ?? const <Never>[])
+                for (final b in _ref.read(branchesProvider).valueOrNull ??
+                    const <Never>[])
                   b.name,
               ]
             : const <String>[];
@@ -758,7 +870,8 @@ class TaskActions {
         if (!matches) {
           final taskPlace = t.branchName.isNotEmpty
               ? t.branchName
-              : (t.source?.location ?? t.resolveBranchKey(knownBranches: knownBranches));
+              : (t.source?.location ??
+                  t.resolveBranchKey(knownBranches: knownBranches));
           final techPlace = target.branchName.isNotEmpty
               ? target.branchName
               : target.location;
@@ -811,8 +924,11 @@ class TaskActions {
   /// Moves the ticket to [status] (`updateTaskStatus`). Use [startWork] and
   /// [hold] for the transitions that carry hold-reason data.
   /// [note] is shown on the ticket's timeline (e.g. why it was closed).
-  Future<void> setStatus(TaskItem t, ServiceStatus status,
-      {String? note,}) async {
+  Future<void> setStatus(
+    TaskItem t,
+    ServiceStatus status, {
+    String? note,
+  }) async {
     await _post('user/updateTaskStatus', {
       'task_user_link': _taskUserLink(t),
       'status': status.key,
@@ -980,7 +1096,8 @@ class TaskActions {
     final encoded = body is Map ? body['pdf_base64']?.toString() : null;
     if (encoded == null || encoded.isEmpty) {
       throw const RepositoryException(
-          'The service report could not be generated',);
+        'The service report could not be generated',
+      );
     }
     return base64Decode(encoded);
   }

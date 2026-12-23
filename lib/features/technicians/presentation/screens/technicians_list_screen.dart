@@ -77,7 +77,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
           children: [
             Positioned.fill(
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 color: Colors.white.withValues(alpha: 0.78),
                 colorBlendMode: BlendMode.srcOver,
@@ -320,7 +320,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
 
   Widget _avatar(String url) {
     Widget fallback() => Image.asset(
-          'assets/images/user_avatar.png',
+          'assets/images/user_avatar.webp',
           width: 108,
           height: 135,
           fit: BoxFit.cover,

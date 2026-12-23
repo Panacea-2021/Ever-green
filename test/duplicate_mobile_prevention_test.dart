@@ -48,6 +48,8 @@ class _RecordingUsersRepo implements UsersRepository {
     UserRole? role,
     List<int>? companyIds,
     String? location,
+    String? branchName,
+    String? address,
     String? bio,
     DateTime? dateOfBirth,
     String? avatarUrl,

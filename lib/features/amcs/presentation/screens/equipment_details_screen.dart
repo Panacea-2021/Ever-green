@@ -413,7 +413,7 @@ class _EquipmentDetailsScreenState
   }) {
     final image = mediaUrl(equipment?.imageUrl ?? widget.imageUrl);
     Widget fallback() => Image.asset(
-          'assets/images/equipment_header.png',
+          'assets/images/equipment_header.webp',
           fit: BoxFit.cover,
           errorBuilder: (context, error, stackTrace) {
             return Container(
@@ -769,7 +769,7 @@ class _EquipmentDetailsScreenState
               child: Opacity(
                 opacity: 0.15,
                 child: Image.asset(
-                  'assets/images/equipment_detail_bg.png',
+                  'assets/images/home_bg.webp',
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
