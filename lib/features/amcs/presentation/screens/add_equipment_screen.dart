@@ -1984,25 +1984,25 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen>
     if (_isWeb && !_validateWebEquipment()) {
       return;
     }
+    // The cached list is enough here: the backend also refuses inactive
+    // companies, so Save does not wait on a full getAllCompanies refetch.
     if (_isWeb && !_isEdit && _companyId != null) {
-      try {
-        final latestCompanies = await ref.refresh(companiesProvider.future);
-        if (!mounted) return;
-        Company? matched;
-        for (final c in latestCompanies) {
-          if (c.id == _companyId) {
-            matched = c;
-            break;
-          }
+      final cached =
+          ref.read(companiesProvider).valueOrNull ?? const <Company>[];
+      Company? matched;
+      for (final c in cached) {
+        if (c.id == _companyId) {
+          matched = c;
+          break;
         }
-        if (matched != null && !matched.isActive) {
-          const msg =
-              'Cannot add equipment to an inactive company. Please select an active company.';
-          setState(() => _webErrors['company'] = msg);
-          _snack(msg, error: true);
-          return;
-        }
-      } catch (_) {}
+      }
+      if (matched != null && !matched.isActive) {
+        const msg =
+            'Cannot add equipment to an inactive company. Please select an active company.';
+        setState(() => _webErrors['company'] = msg);
+        _snack(msg, error: true);
+        return;
+      }
     }
     if (_mobileCreateBlockedForInactiveCompany()) {
       if (!mounted) return;

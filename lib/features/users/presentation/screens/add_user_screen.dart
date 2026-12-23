@@ -74,6 +74,11 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
   bool _isSaving = false;
   String? _mobileDuplicateError;
   XFile? _pickedAvatar;
+
+  /// Upload of [_pickedAvatar] started as soon as it was picked, so Save does
+  /// not wait for the file transfer.
+  Future<String>? _avatarUpload;
+  XFile? _avatarUploadFor;
   bool _uploadingAvatar = false;
   String? _avatarError;
 
@@ -181,6 +186,28 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     _existingAvatarUrl = user.profilePictureUrl;
     _clearAvatar = false;
     _pickedAvatar = null;
+  }
+
+  Future<String> _uploadAvatar(XFile file) =>
+      ref.read(repo.evergreenRepositoryProvider).uploadFile(
+            file,
+            folderName: 'avatar',
+            fromBytes: !kIsWeb,
+          );
+
+  /// The uploaded URL for [file], reusing the upload started when it was
+  /// picked and retrying once if that attempt failed.
+  Future<String> _avatarUrlFor(XFile file) async {
+    final pending = identical(_avatarUploadFor, file) ? _avatarUpload : null;
+    if (pending != null) {
+      try {
+        return await pending;
+      } catch (_) {}
+    }
+    final retry = _uploadAvatar(file);
+    _avatarUploadFor = file;
+    _avatarUpload = retry..ignore();
+    return retry;
   }
 
   String? _duplicateMobileError(
@@ -1013,11 +1040,7 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     String? avatarUrl;
     try {
       if (_pickedAvatar != null) {
-        avatarUrl = await ref.read(repo.evergreenRepositoryProvider).uploadFile(
-              _pickedAvatar!,
-              folderName: 'avatar',
-              fromBytes: !kIsWeb,
-            );
+        avatarUrl = await _avatarUrlFor(_pickedAvatar!);
       } else if (_clearAvatar) {
         avatarUrl = '';
       }
@@ -1244,17 +1267,10 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     final isClientAdminPocCreate =
         actor == UserRole.clientAdmin && role == UserRole.client;
     final submittedEmail = _emailController.text.trim().toLowerCase();
-    final usersAsync = ref.read(usersListProvider);
-    var cachedUsers = usersAsync.valueOrNull;
-    if (cachedUsers == null &&
-        (actor == UserRole.superAdmin ||
-            actor == UserRole.manager ||
-            actor == UserRole.clientAdmin)) {
-      try {
-        cachedUsers = await ref.read(usersListProvider.future);
-      } catch (_) {}
-      if (!mounted) return;
-    }
+    // Only check against the list if it is already loaded: fetching it here
+    // would hold Save for seconds, and the backend rejects duplicate phones
+    // and emails anyway.
+    final cachedUsers = ref.read(usersListProvider).valueOrNull;
     final duplicateMobile = _duplicateMobileError(
       _mobileController.text.trim(),
       usersOverride: cachedUsers ?? const <User>[],
@@ -1272,7 +1288,9 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         );
       return;
     }
-    final existedBefore = cachedUsers != null &&
+    // Without a loaded list there is no baseline, so confirmation polling could
+    // match an older account with the same email; skip it in that case.
+    final existedBefore = cachedUsers == null ||
         cachedUsers.any((u) => u.email.trim().toLowerCase() == submittedEmail);
 
     _cancelPollTimer();
@@ -1335,14 +1353,14 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
         alreadyExisted: existedBefore,
         canContinue: () => mounted && !resolved,
         onTimerChanged: (t) => _pollTimer = t,
+        // Each poll refetches the full user list (~2 s) and competes with the
+        // create request, so only poll when the response is stalled.
+        initialDelay: const Duration(seconds: 6),
+        interval: const Duration(seconds: 2),
         submit: () async {
           String? avatarUrl;
           if (_pickedAvatar != null) {
-            avatarUrl = await ref.read(repo.evergreenRepositoryProvider).uploadFile(
-                  _pickedAvatar!,
-                  folderName: 'avatar',
-                  fromBytes: !kIsWeb,
-                );
+            avatarUrl = await _avatarUrlFor(_pickedAvatar!);
           }
           final res = await ref.read(usersRepositoryProvider).createUser(
                 name: _nameController.text.trim(),
@@ -2482,6 +2500,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
     );
     if (choice == null) return;
     if (choice == 'remove') {
+      _avatarUpload = null;
+      _avatarUploadFor = null;
       setState(() {
         _pickedAvatar = null;
         _clearAvatar = true;
@@ -2508,6 +2528,8 @@ class _AddUserScreenState extends ConsumerState<AddUserScreen>
           _clearAvatar = false;
           _avatarError = null;
         });
+        _avatarUploadFor = file;
+        _avatarUpload = _uploadAvatar(file)..ignore();
       }
     } on repo.RepositoryException catch (e) {
       if (!mounted) return;

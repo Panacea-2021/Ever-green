@@ -17,6 +17,7 @@ import '../../features/dashboard/data/analytics_history_provider.dart';
 import '../../features/reports/data/reports_provider.dart';
 import '../../features/dashboard/data/analytics_provider.dart';
 import '../../features/dashboard/data/dashboard_repository.dart';
+import '../../features/dashboard/data/dashboard_snapshot.dart';
 import '../../features/users/data/user_provider.dart' show usersListProvider;
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
@@ -49,22 +50,24 @@ class WebDashboardScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final role = ref.watch(currentUserRoleProvider);
     // Only load renewals data for roles that can view them (EG Super Admin, Manager)
-    final renewals = Permissions.canViewRenewals(role) 
-        ? ref.watch(amcRenewalsProvider) 
+    final renewals = Permissions.canViewRenewals(role)
+        ? ref.watch(amcRenewalsProvider)
         : const <AmcContract>[];
     final user = ref.watch(currentUserProvider);
+    // Last session's totals stand in until the live data arrives.
+    final snapshot = ref.watch(dashboardSnapshotProvider).valueOrNull;
     final taskCountsAsync = ref.watch(taskCountsProvider);
-    final taskCounts = taskCountsAsync.valueOrNull;
+    final taskCounts = taskCountsAsync.valueOrNull ?? snapshot?.tasks;
     final statusCounts = tasksByStatusOf(taskCounts ?? const TaskCounts({}));
 
     bool pending(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
-    final taskCountsLoading = pending(taskCountsAsync);
+    final taskCountsLoading = pending(taskCountsAsync) && taskCounts == null;
     final needsCompanies = Permissions.canViewRenewals(role) ||
         Permissions.canViewOrgOverview(role);
     final companiesAsync = needsCompanies ? ref.watch(companiesProvider) : null;
     final companiesLoading = companiesAsync != null && pending(companiesAsync);
     final companies = companiesAsync?.valueOrNull;
-    final companyCount = companies?.length;
+    final companyCount = companies?.length ?? snapshot?.companyCount;
 
     final openStatusCount = statusCounts['Open'] ?? 0;
     // Same stages as the Task Board: "Completed" = work done, awaiting
@@ -104,7 +107,8 @@ class WebDashboardScreen extends ConsumerWidget {
 
                     if (taskCountsAsync.hasError) ...[
                       _DashboardDataError(
-                        message: l10n?.taskTotalsCouldNotBeLoaded ?? 'Task totals could not be loaded.',
+                        message: l10n?.taskTotalsCouldNotBeLoaded ??
+                            'Task totals could not be loaded.',
                         onRetry: () => _retryDashboardData(ref),
                       ),
                       const SizedBox(height: 20),
@@ -120,7 +124,8 @@ class WebDashboardScreen extends ConsumerWidget {
                             open(Routes.usersList, extra: {'tab': 3}),
                         onOpenManagers:
                             open(Routes.usersList, extra: {'tab': 2}),
-                        onOpenServiceEngineers: open(Routes.usersList, extra: {'tab': 5}),
+                        onOpenServiceEngineers:
+                            open(Routes.usersList, extra: {'tab': 5}),
                         onOpenAmcs: open(Routes.amcs),
                         onOpenTasks: open(Routes.tasks),
                       ),
@@ -183,9 +188,13 @@ class _WebOrganizationSections extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final analytics = ref.watch(dashboardAnalyticsProvider);
     final history = ref.watch(analyticsHistoryProvider);
+    final snapshot = ref.watch(dashboardSnapshotProvider).valueOrNull;
 
     final data = analytics.valueOrNull;
-    final users = data?.usersByRole ?? const {};
+    final users = data?.usersByRole ??
+        (snapshot != null && snapshot.usersByRole.isNotEmpty
+            ? snapshot.usersByRole
+            : const <UserRole, int>{});
 
     // Business Summary is rendered immediately (with available/placeholder
     // values) so it is the first visible dashboard content; only the
@@ -202,7 +211,7 @@ class _WebOrganizationSections extends ConsumerWidget {
           children: [
             _WebDashboardMetricCard(
               title: l10n?.totalUsers ?? 'Users',
-              value: data?.totalUsers ?? 0,
+              value: data?.totalUsers ?? snapshot?.totalUsers ?? 0,
               subtitle: l10n?.acrossAccessLevels ?? 'Across access levels',
               icon: Icons.groups_outlined,
               color: WebDashboardScreen._blue,
@@ -232,76 +241,86 @@ class _WebOrganizationSections extends ConsumerWidget {
       ],
     );
 
+    final serviceEngineers = (users[UserRole.seniorTechnician] ?? 0) +
+        (users[UserRole.technician] ?? 0) +
+        (users[UserRole.coldRoomTechnician] ?? 0);
+
+    final overview = <Widget>[
+      _WebDashboardSectionHeading(
+        title: l10n?.overview ?? 'Overview',
+      ),
+      const SizedBox(height: 12),
+      _WebDashboardMetricGrid(
+        desktopColumns: 4,
+        children: [
+          _OverviewMetricCard(
+            title: l10n?.egManagers ?? 'EG Managers',
+            value: users[UserRole.manager] ?? 0,
+            metric: TrendMetric.managers,
+            icon: Icons.admin_panel_settings_outlined,
+            color: const Color(0xFF9E663B),
+            onTap: onOpenManagers,
+          ),
+          _OverviewMetricCard(
+            title: l10n?.companyManagers ?? 'Company Managers',
+            value: users[UserRole.clientAdmin] ?? 0,
+            metric: TrendMetric.companyManagers,
+            icon: Icons.groups_outlined,
+            color: const Color(0xFF775DAC),
+            onTap: onOpenCompanyManagers,
+          ),
+          _OverviewMetricCard(
+            title: l10n?.pocLabel ?? 'POC',
+            value: users[UserRole.client] ?? 0,
+            metric: TrendMetric.poc,
+            icon: Icons.person_outline,
+            color: const Color(0xFF2E8B45),
+            onTap: onOpenPocs,
+          ),
+          _OverviewMetricCard(
+            title: l10n?.serviceEngineers ?? 'Service Engineers',
+            value: serviceEngineers,
+            metric: TrendMetric.technicians,
+            icon: Icons.build_outlined,
+            color: const Color(0xFF5B899E),
+            onTap: onOpenServiceEngineers,
+          ),
+        ],
+      ),
+    ];
+
     if (data == null) {
       if (analytics.hasError || history.hasError) {
         return _DashboardDataError(
-          message: l10n?.orgAnalyticsCouldNotBeLoaded ?? 'Organization analytics could not be loaded.',
+          message: l10n?.orgAnalyticsCouldNotBeLoaded ??
+              'Organization analytics could not be loaded.',
           error: analytics.error ?? history.error,
           onRetry: () => _retryDashboardData(ref),
         );
       }
       // Render Business Summary immediately with available company/task
-      // counts; only Overview and Reports wait on user analytics.
+      // counts (and Overview from the saved snapshot); Reports wait on the
+      // live analytics.
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           businessSummary,
+          if (users.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            ...overview,
+          ],
           const SizedBox(height: 20),
           const _DashboardAnalyticsLoading(),
         ],
       );
     }
 
-    final serviceEngineers = (users[UserRole.seniorTechnician] ?? 0) +
-        (users[UserRole.technician] ?? 0) +
-        (users[UserRole.coldRoomTechnician] ?? 0);
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         businessSummary,
         const SizedBox(height: 24),
-        _WebDashboardSectionHeading(
-          title: l10n?.overview ?? 'Overview',
-        ),
-        const SizedBox(height: 12),
-        _WebDashboardMetricGrid(
-          desktopColumns: 4,
-          children: [
-            _OverviewMetricCard(
-              title: l10n?.egManagers ?? 'EG Managers',
-              value: users[UserRole.manager] ?? 0,
-              metric: TrendMetric.managers,
-              icon: Icons.admin_panel_settings_outlined,
-              color: const Color(0xFF9E663B),
-              onTap: onOpenManagers,
-            ),
-            _OverviewMetricCard(
-              title: l10n?.companyManagers ?? 'Company Managers',
-              value: users[UserRole.clientAdmin] ?? 0,
-              metric: TrendMetric.companyManagers,
-              icon: Icons.groups_outlined,
-              color: const Color(0xFF775DAC),
-              onTap: onOpenCompanyManagers,
-            ),
-            _OverviewMetricCard(
-              title: l10n?.pocLabel ?? 'POC',
-              value: users[UserRole.client] ?? 0,
-              metric: TrendMetric.poc,
-              icon: Icons.person_outline,
-              color: const Color(0xFF2E8B45),
-              onTap: onOpenPocs,
-            ),
-            _OverviewMetricCard(
-              title: l10n?.serviceEngineers ?? 'Service Engineers',
-              value: serviceEngineers,
-              metric: TrendMetric.technicians,
-              icon: Icons.build_outlined,
-              color: const Color(0xFF5B899E),
-              onTap: onOpenServiceEngineers,
-            ),
-          ],
-        ),
+        ...overview,
         const SizedBox(height: 24),
         _WebDashboardReports(
           analytics: data,
@@ -685,8 +704,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
     return switch (_metric) {
       _DashboardReportMetric.users =>
         l10n?.usersByAccessLevel ?? 'Users by Access Level',
-      _DashboardReportMetric.tasks =>
-        l10n?.taskThroughput ?? 'Task Throughput',
+      _DashboardReportMetric.tasks => l10n?.taskThroughput ?? 'Task Throughput',
       _DashboardReportMetric.equipment =>
         l10n?.equipmentAndContracts ?? 'Equipment & Contracts',
     };
@@ -733,7 +751,20 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
               snapshot.metric(_lineMetric).toDouble(),
           ];
     final labels = reportSnapshots.isEmpty
-        ? const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+        ? const [
+            'Jan',
+            'Feb',
+            'Mar',
+            'Apr',
+            'May',
+            'Jun',
+            'Jul',
+            'Aug',
+            'Sep',
+            'Oct',
+            'Nov',
+            'Dec'
+          ]
         : reportSnapshots.map(snapshotMonthLabel).toList();
     final labelsForLegend = _legendLabels;
     final taskCounts = ref.watch(taskCountsProvider).valueOrNull;
@@ -881,8 +912,7 @@ class _WebDashboardReportsState extends ConsumerState<_WebDashboardReports> {
         .ceilToDouble();
     final interval =
         (maxY / 4).ceilToDouble().clamp(1.0, double.infinity).toDouble();
-    final lineMaxY =
-        independentScales ? (lineMax * 1.25).ceilToDouble() : maxY;
+    final lineMaxY = independentScales ? (lineMax * 1.25).ceilToDouble() : maxY;
     final lineInterval =
         (lineMaxY / 4).ceilToDouble().clamp(1.0, double.infinity);
     double lineHeight(int index) {
@@ -1189,9 +1219,14 @@ class _DashboardAnalyticsLoadingState extends State<_DashboardAnalyticsLoading>
         final opacity = _animation.value;
         return LayoutBuilder(
           builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 900 ? 3 : constraints.maxWidth >= 620 ? 2 : 1;
+            final columns = constraints.maxWidth >= 900
+                ? 3
+                : constraints.maxWidth >= 620
+                    ? 2
+                    : 1;
             const gap = 14.0;
-            final cardWidth = (constraints.maxWidth - gap * (columns - 1)) / columns;
+            final cardWidth =
+                (constraints.maxWidth - gap * (columns - 1)) / columns;
             return Wrap(
               spacing: gap,
               runSpacing: gap,
@@ -1371,7 +1406,8 @@ class _WelcomeHeader extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                l10n?.dashboardSubtitle ?? 'Here\'s what\'s happening with your tasks today.',
+                l10n?.dashboardSubtitle ??
+                    'Here\'s what\'s happening with your tasks today.',
                 style: TextStyle(
                   fontSize: 15,
                   color: Colors.grey.shade600,
@@ -1460,7 +1496,9 @@ class _TaskStatusChart extends StatelessWidget {
     // Nice tick interval so labels are evenly spaced and never overlap.
     const targetTicks = 5.0;
     final roughInterval = rawMax <= 0 ? 1.0 : rawMax / targetTicks;
-    final magnitude = math.pow(10.0, (math.log(roughInterval) / math.ln10).floor()).toDouble();
+    final magnitude = math
+        .pow(10.0, (math.log(roughInterval) / math.ln10).floor())
+        .toDouble();
     final residual = roughInterval / magnitude;
     final niceInterval = (residual <= 1.5
             ? 1.0
@@ -1471,7 +1509,8 @@ class _TaskStatusChart extends StatelessWidget {
                     : 10.0) *
         magnitude;
     final interval = niceInterval < 1.0 ? 1.0 : niceInterval;
-    final maxY = ((rawMax / interval).ceil() * interval).clamp(interval, double.infinity);
+    final maxY = ((rawMax / interval).ceil() * interval)
+        .clamp(interval, double.infinity);
 
     return _DashboardPanelCard(
       padding: const EdgeInsets.all(24),
@@ -1494,8 +1533,10 @@ class _TaskStatusChart extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    l10n?.taskStatusDistribution ?? 'Distribution of tasks by status',
-                    style: const TextStyle(fontSize: 13, color: const Color(0xFF666666)),
+                    l10n?.taskStatusDistribution ??
+                        'Distribution of tasks by status',
+                    style: const TextStyle(
+                        fontSize: 13, color: const Color(0xFF666666)),
                   ),
                 ],
               ),
@@ -1527,8 +1568,11 @@ class _TaskStatusChart extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.inbox_outlined,
-                        size: 48, color: Colors.grey.shade400,),
+                    Icon(
+                      Icons.inbox_outlined,
+                      size: 48,
+                      color: Colors.grey.shade400,
+                    ),
                     const SizedBox(height: 12),
                     Text(
                       l10n?.noTasksYet ?? 'No tasks yet',
@@ -2091,7 +2135,9 @@ class _BackgroundPainter extends CustomPainter {
       ..shader = topGradient
           .createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.4));
     canvas.drawRect(
-        Rect.fromLTWH(0, 0, size.width, size.height * 0.4), topOverlayPaint,);
+      Rect.fromLTWH(0, 0, size.width, size.height * 0.4),
+      topOverlayPaint,
+    );
   }
 
   @override

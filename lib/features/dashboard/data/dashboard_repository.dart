@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
@@ -11,6 +13,7 @@ import '../../tasks/data/task_provider.dart';
 import '../../tasks/domain/models/task_item.dart' as ti;
 import '../../users/data/user_provider.dart';
 import '../domain/models/dashboard_data.dart';
+import 'dashboard_snapshot.dart';
 
 /// Task counts by status from `getAllTasksCount` (scoped to the caller like
 /// `getAllTasks`: technicians see their own, clients their companies').
@@ -253,7 +256,9 @@ final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) async {
       knownBranches: knownBranches,
       clientCompanies: clientCompanies,
     );
-    return TaskCounts(countByServiceStatus(scoped));
+    final counts = TaskCounts(countByServiceStatus(scoped));
+    unawaited(saveDashboardSnapshot(ref, taskCounts: counts.byStatus));
+    return counts;
   } catch (_) {
     // Fall back to the lightweight aggregate endpoint if the full task list
     // temporarily fails (e.g. 500/502/503 on a heavy payload), except for

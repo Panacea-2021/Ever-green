@@ -101,6 +101,11 @@ class _SlowAmcRepo implements AmcRepository {
 }
 
 void main() {
+  setUp(() {
+    TaskActions.createPollInitialDelay = const Duration(milliseconds: 800);
+    TaskActions.createPollInterval = const Duration(milliseconds: 1200);
+  });
+
   test('runWithCreateConfirmationPoll resolves early from poll and rejects 4xx cleanly', () async {
     final hang = Completer<String>();
     var checks = 0;

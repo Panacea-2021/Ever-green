@@ -9,6 +9,7 @@ import '../../core/router/routes.dart';
 import '../../features/auth/domain/models/user_model.dart';
 import '../../features/branches/data/branch_provider.dart';
 import '../../features/profile/data/my_companies_provider.dart';
+import '../../features/tasks/data/task_board_snapshot.dart';
 import '../../features/tasks/data/task_provider.dart';
 import '../../features/tasks/domain/models/task_item.dart';
 import '../../features/tasks/presentation/screens/task_board_screen.dart'
@@ -161,8 +162,10 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
   Widget build(BuildContext context) {
     final role = ref.watch(currentUserRoleProvider);
     final user = ref.watch(currentUserProvider);
-    final async = ref.watch(taskItemsProvider);
+    final async = ref.watch(taskBoardItemsProvider);
     final all = async.value ?? const <TaskItem>[];
+    final liveTasksLoaded =
+        ref.watch(taskItemsProvider.select((v) => v.hasValue));
     final knownBranches = ref.exists(branchesProvider)
         ? [
             for (final b
@@ -174,8 +177,11 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
     ];
     // The Deleted list is visible to every role; each role only sees the
-    // deleted tasks its own data visibility allows.
-    final deletedAsync = ref.watch(deletedTasksProvider);
+    // deleted tasks its own data visibility allows. It is a second full
+    // getAllTasks call, so it waits for the main list unless it is on screen.
+    final deletedAsync = liveTasksLoaded || _filter == _BoardFilter.deleted
+        ? ref.watch(deletedTasksProvider)
+        : const AsyncLoading<List<ServiceTask>>();
     final deletedItems = (deletedAsync.valueOrNull ?? const <ServiceTask>[])
         .where((s) => s.deletedAt != null)
         .map(TaskItem.fromService)

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
@@ -5,6 +7,7 @@ import '../../../core/models/backend_models.dart';
 import '../../amcs/domain/models/amc_contract.dart';
 import '../../auth/domain/models/user_model.dart';
 import 'dashboard_repository.dart';
+import 'dashboard_snapshot.dart';
 
 /// Company status on Analytics. The company list is what the rest of the app
 /// calls AMCs, and each row's status is Active or Inactive.
@@ -147,11 +150,17 @@ final dashboardAnalyticsProvider =
     byCondition[e.status] = byCondition[e.status]! + 1;
   }
 
-  return DashboardAnalytics(
-    usersByRole: usersByRoleOf(
-      users: users,
-      stats: stats,
+  final usersByRole = usersByRoleOf(users: users, stats: stats);
+  unawaited(
+    saveDashboardSnapshot(
+      ref,
+      usersByRole: users != null || stats != null ? usersByRole : null,
+      companyCount: companies?.length,
     ),
+  );
+
+  return DashboardAnalytics(
+    usersByRole: usersByRole,
     tasksByStatus: tasksByStatusOf(counts ?? const TaskCounts({})),
     amcsByStatus: amcs,
     equipmentByStatus: byCondition,
