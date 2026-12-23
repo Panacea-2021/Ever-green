@@ -208,10 +208,14 @@ final enquiriesListProvider =
     repo.fetchGuestRepairBookings(page: 1),
     repo.fetchFreeEstimates(),
   ]);
+  // Bookings and estimates are numbered separately (both start at 1), so a
+  // duplicate is only the same id within the same source.
   final seen = <String>{};
   final all = <Enquiry>[];
-  for (final e in [...results[0], ...results[1]]) {
-    if (seen.add(e.tokenId)) all.add(e);
+  for (final (source, list) in [('repair', results[0]), ('estimate', results[1])]) {
+    for (final e in list) {
+      if (seen.add('$source:${e.tokenId}')) all.add(e);
+    }
   }
   all.sort((a, b) {
     final da = a.submissionDate;
