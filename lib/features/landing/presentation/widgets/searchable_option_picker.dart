@@ -12,7 +12,8 @@ class SearchablePickerOption<T> {
 }
 
 /// Inline searchable single-select dropdown with an always-available "Other"
-/// option that reveals and focuses a typable text input when selected.
+/// option pinned to the top of the list. Selecting it reveals and focuses a
+/// typable text input.
 class SearchableOptionPicker<T> extends StatefulWidget {
   const SearchableOptionPicker({
     super.key,
@@ -29,6 +30,7 @@ class SearchableOptionPicker<T> extends StatefulWidget {
     this.onOtherTextChanged,
     this.enabled = true,
     this.otherLabel = 'Other',
+    this.showOtherOption = true,
     this.borderRadius = 12,
     this.borderColor = const Color(0xFFDCE5DE),
     this.focusedBorderColor = const Color(0xFF0B5D1E),
@@ -59,6 +61,10 @@ class SearchableOptionPicker<T> extends StatefulWidget {
   final ValueChanged<String>? onOtherTextChanged;
   final bool enabled;
   final String otherLabel;
+
+  /// When false, no extra "Other" row with a manual text field is added.
+  /// Used by service pickers, where "Other" is a normal selectable service.
+  final bool showOtherOption;
   final double borderRadius;
   final Color borderColor;
   final Color focusedBorderColor;
@@ -168,7 +174,12 @@ class _SearchableOptionPickerState<T> extends State<SearchableOptionPicker<T>> {
     final filtered = q.isEmpty
         ? widget.options
         : widget.options
-            .where((opt) => opt.label.toLowerCase().contains(q))
+            .where(
+              (opt) =>
+                  opt.label.toLowerCase().contains(q) ||
+                  (!widget.showOtherOption &&
+                      opt.label.trim().toLowerCase() == 'other'),
+            )
             .toList(growable: false);
 
     return FormField<String>(
@@ -298,9 +309,13 @@ class _SearchableOptionPickerState<T> extends State<SearchableOptionPicker<T>> {
                       child: ListView.builder(
                         shrinkWrap: true,
                         padding: const EdgeInsets.only(bottom: 4),
-                        itemCount: filtered.length + 1,
+                        itemCount:
+                            filtered.length + (widget.showOtherOption ? 1 : 0),
                         itemBuilder: (context, index) {
-                          final isOtherRow = index == filtered.length;
+                          // "Other" is always the first row in equipment and
+                          // service lists on Book a Repair and Get Estimate.
+                          final isOtherRow =
+                              widget.showOtherOption && index == 0;
                           if (isOtherRow) {
                             return ListTile(
                               dense: true,
@@ -338,7 +353,8 @@ class _SearchableOptionPickerState<T> extends State<SearchableOptionPicker<T>> {
                               },
                             );
                           }
-                          final opt = filtered[index];
+                          final opt = filtered[
+                              widget.showOtherOption ? index - 1 : index];
                           final selected =
                               !widget.isOtherSelected && widget.value == opt.value;
                           return ListTile(
@@ -386,7 +402,7 @@ class _SearchableOptionPickerState<T> extends State<SearchableOptionPicker<T>> {
                 ),
               ),
             ],
-            if (widget.isOtherSelected) ...[
+            if (widget.showOtherOption && widget.isOtherSelected) ...[
               const SizedBox(height: 10),
               TextFormField(
                 key: widget.otherFieldKey,

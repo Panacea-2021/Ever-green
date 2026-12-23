@@ -195,6 +195,8 @@ class ChatMessage {
   final String text;
   final DateTime createdAt;
   final bool isRead;
+  final int? ticketId;
+  final String? ticketNo;
 
   const ChatMessage({
     required this.id,
@@ -206,9 +208,11 @@ class ChatMessage {
     required this.text,
     required this.createdAt,
     this.isRead = false,
+    this.ticketId,
+    this.ticketNo,
   });
 
-  ChatMessage copyWith({bool? isRead}) => ChatMessage(
+  ChatMessage copyWith({bool? isRead, int? ticketId, String? ticketNo}) => ChatMessage(
         id: id,
         conversationId: conversationId,
         senderId: senderId,
@@ -218,6 +222,8 @@ class ChatMessage {
         text: text,
         createdAt: createdAt,
         isRead: isRead ?? this.isRead,
+        ticketId: ticketId ?? this.ticketId,
+        ticketNo: ticketNo ?? this.ticketNo,
       );
 
   Map<String, dynamic> toJson() => {
@@ -230,6 +236,8 @@ class ChatMessage {
         'text': text,
         'createdAt': createdAt.toUtc().toIso8601String(),
         'isRead': isRead,
+        'ticketId': ticketId,
+        'ticketNo': ticketNo,
       };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -270,6 +278,13 @@ class ChatMessage {
           )?.toLocal() ??
           DateTime.now(),
       isRead: json['isRead'] == true || json['is_read'] == true,
+      ticketId: int.tryParse(
+        '${json['ticketId'] ?? json['ticket_id'] ?? ''}',
+      ),
+      ticketNo: (json['ticketNo'] ??
+              json['ticket_no'])
+          ?.toString()
+          .trim(),
     );
   }
 }

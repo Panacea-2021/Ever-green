@@ -79,7 +79,7 @@ void main() {
   );
 
   testWidgets(
-    'Other option for Equipment and Service shows typable inputs and submits custom values',
+    'Other equipment shows a typable input and Other service submits as Other',
     (tester) async {
       final repository = _FakeGuestRepairBookingsRepository();
       await tester.pumpWidget(_app(repository));
@@ -109,22 +109,23 @@ void main() {
       await tester.tap(otherServiceOpt);
       await tester.pumpAndSettle();
 
-      // Empty Other fields fail validation.
+      // Service Other has no manual text field.
+      expect(
+        find.byKey(const ValueKey('book-repair-service-other')),
+        findsNothing,
+      );
+
+      // Empty Other equipment fails validation.
       await tester.ensureVisible(find.text('Submit Request'));
       await tester.tap(find.text('Submit Request'));
       await tester.pumpAndSettle();
       expect(find.text('Please enter equipment name'), findsOneWidget);
-      expect(find.text('Please enter service name'), findsOneWidget);
       expect(repository.submittedService, isNull);
 
-      // Type custom equipment & service and submit.
+      // Type custom equipment and submit.
       await tester.enterText(
         find.byKey(const ValueKey('book-repair-equipment-other')),
         'Blast Chiller Pro',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('book-repair-service-other')),
-        'Gas Refill',
       );
       await tester.ensureVisible(find.text('Submit Request'));
       await tester.tap(find.text('Submit Request'));
@@ -132,10 +133,9 @@ void main() {
 
       expect(repository.submittedEquipmentId, isNull);
       expect(repository.submittedEquipmentName, 'Blast Chiller Pro');
-      expect(repository.submittedService, 'Gas Refill');
+      expect(repository.submittedService, 'Other');
       expect(find.text('Request Submitted!'), findsOneWidget);
       expect(find.text('Blast Chiller Pro'), findsOneWidget);
-      expect(find.text('Gas Refill'), findsOneWidget);
     },
   );
 

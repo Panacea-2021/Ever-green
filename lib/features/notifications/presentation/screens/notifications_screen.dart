@@ -15,6 +15,9 @@ import '../../../tasks/data/task_provider.dart';
 import '../../../tasks/domain/models/task_item.dart';
 import '../../data/notifications_provider.dart';
 
+bool _hasEngineerName(NotificationEntry entry) =>
+    (entry.acceptedBy?.trim() ?? '').isNotEmpty;
+
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -852,7 +855,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    if (showServiceEngineer) ...[
+                    if (showServiceEngineer && _hasEngineerName(entry)) ...[
                       Flexible(
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -1442,7 +1445,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             color: Color(0xFF68716B),
           ),
         ),
-        if (showServiceEngineer) ...[
+        if (showServiceEngineer && _hasEngineerName(entry)) ...[
           const SizedBox(height: 10),
           Container(
             constraints: const BoxConstraints(maxWidth: 320),
@@ -1912,7 +1915,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   ),
 
                   // Technician badge
-                  if (!ref.read(currentUserRoleProvider).isTechnicianLevel)
+                  if (!ref.read(currentUserRoleProvider).isTechnicianLevel &&
+                      _hasEngineerName(entry))
                     Positioned(
                       left: 103,
                       top: 97,
@@ -2188,7 +2192,8 @@ class NotificationDetailScreen extends StatelessWidget {
                                           ),
                                         ),
                                         // Technician badge
-                                        if (showServiceEngineer)
+                                        if (showServiceEngineer &&
+                                            _hasEngineerName(entry))
                                           Container(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 10,

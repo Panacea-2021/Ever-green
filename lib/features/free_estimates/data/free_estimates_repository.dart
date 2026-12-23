@@ -70,17 +70,12 @@ class FreeEstimatesRepository {
   /// Submits a free estimate. Returns the reference/token if provided.
   ///
   /// Sends JSON when [photos] is empty, otherwise multipart/form-data with
-  /// repeated field name `photos` (max 5). When custom ("Other") equipment or
-  /// service values are submitted, it first sends the typed values and falls
-  /// back to embedding them in `problem_description` if the backend requires an
-  /// existing `equipment_id >= 1` or preset `service`.
+  /// repeated field name `photos` (max 5). Custom ("Other") equipment is sent
+  /// as `equipment_name`, and the selected service is sent as entered.
   Future<String?> submit({
     int? equipmentId,
     String? customEquipment,
     required String service,
-    bool isCustomService = false,
-    int? fallbackEquipmentId,
-    String? fallbackService,
     required String problemDescription,
     required String customerName,
     required String phoneNumber,
@@ -92,9 +87,6 @@ class FreeEstimatesRepository {
     }
     final trimmedCustomEquipment = customEquipment?.trim() ?? '';
     final trimmedService = service.trim();
-    final isCustomEquipment =
-        (equipmentId == null || equipmentId <= 0) &&
-        trimmedCustomEquipment.isNotEmpty;
 
     Future<String?> send({
       required int? resolvedEquipmentId,
@@ -154,41 +146,14 @@ class FreeEstimatesRepository {
       return _extractReference(res.data);
     }
 
-    try {
-      return await send(
-        resolvedEquipmentId: equipmentId,
-        resolvedCustomEquipment: trimmedCustomEquipment,
-        resolvedService: trimmedService,
-        resolvedDescription: problemDescription,
-      );
-    } on DioException catch (e) {
-      final code = e.response?.statusCode ?? 0;
-      if ((code == 400 || code == 422) &&
-          (isCustomEquipment || isCustomService)) {
-        final notes = <String>[
-          if (isCustomEquipment) 'Other Equipment: $trimmedCustomEquipment',
-          if (isCustomService) 'Other Service: $trimmedService',
-          problemDescription,
-        ];
-        final resolvedId =
-            (equipmentId != null && equipmentId > 0)
-                ? equipmentId
-                : (fallbackEquipmentId != null && fallbackEquipmentId > 0)
-                    ? fallbackEquipmentId
-                    : 1;
-        final resolvedSvc = isCustomService
-            ? ((fallbackService?.trim().isNotEmpty ?? false)
-                ? fallbackService!.trim()
-                : 'Repair')
-            : trimmedService;
-        return await send(
-          resolvedEquipmentId: resolvedId,
-          resolvedService: resolvedSvc,
-          resolvedDescription: notes.join('\n'),
-        );
-      }
-      rethrow;
-    }
+    // Send the selected or typed equipment and service as entered. The
+    // backend stores custom equipment names from "Other".
+    return await send(
+      resolvedEquipmentId: equipmentId,
+      resolvedCustomEquipment: trimmedCustomEquipment,
+      resolvedService: trimmedService,
+      resolvedDescription: problemDescription,
+    );
   }
 
   String? _extractReference(dynamic data) {
