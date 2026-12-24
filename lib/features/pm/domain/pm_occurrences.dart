@@ -341,6 +341,129 @@ List<PmDue> computePmDue({
   return [...late, ...(upcoming.values.toList()..sort(byDate))];
 }
 
+/// The first occurrence (k >= [kMin]) on or after [date].
+DateTime pmNextOccurrenceOnOrAfter(
+  DateTime anchor,
+  PmStep step,
+  DateTime date, {
+  int kMin = 1,
+}) {
+  final limit = dateOnly(date);
+  var k = _startIndex(anchor, step, limit, kMin);
+  for (var i = 0; i < _maxIterations; i++, k++) {
+    final d = pmOccurrence(anchor, step, k);
+    if (!d.isBefore(limit)) return d;
+  }
+  return limit;
+}
+
+/// The frequency cards on the PM screen. Equipment `tm_frequency` (chosen on
+/// Add Equipment) and `pm_schedule.frequency` both map onto these; 3-month
+/// values (`tri_monthly`, `quarterly`) share one card.
+enum PmFrequencyCard {
+  daily('Daily'),
+  weekly('Weekly'),
+  biweekly('Bi-Weekly'),
+  monthly('Monthly'),
+  biMonthly('Bi-Monthly'),
+  threeMonths('3 Months'),
+  sixMonths('6 Months'),
+  yearly('Yearly');
+
+  const PmFrequencyCard(this.label);
+  final String label;
+
+  static PmFrequencyCard forTm(TmFrequency f) {
+    switch (f) {
+      case TmFrequency.daily:
+        return daily;
+      case TmFrequency.weekly:
+        return weekly;
+      case TmFrequency.biweekly:
+        return biweekly;
+      case TmFrequency.monthly:
+        return monthly;
+      case TmFrequency.biMonthly:
+        return biMonthly;
+      case TmFrequency.triMonthly:
+      case TmFrequency.quarterly:
+        return threeMonths;
+      case TmFrequency.semiAnnual:
+        return sixMonths;
+      case TmFrequency.annual:
+        return yearly;
+    }
+  }
+
+  static PmFrequencyCard forPm(PmFrequency f) {
+    switch (f) {
+      case PmFrequency.daily:
+        return daily;
+      case PmFrequency.weekly:
+        return weekly;
+      case PmFrequency.biweekly:
+        return biweekly;
+      case PmFrequency.monthly:
+        return monthly;
+      case PmFrequency.biMonthly:
+        return biMonthly;
+      case PmFrequency.triMonthly:
+      case PmFrequency.quarterly:
+        return threeMonths;
+      case PmFrequency.semiAnnual:
+        return sixMonths;
+      case PmFrequency.yearly:
+        return yearly;
+    }
+  }
+}
+
+/// Every active equipment with a `tm_frequency`, grouped by frequency card,
+/// with its next PM date on or after [today] (sorted by date, then name).
+/// The cycle counts from the last PM visit in [lastVisits], else
+/// [equipmentPmBaseDate], as in [computePmDue].
+Map<PmFrequencyCard, List<PmDue>> pmNextDueByCard({
+  required List<Equipment> equipments,
+  Map<int, PmVisit> lastVisits = const {},
+  required DateTime today,
+}) {
+  final out = {for (final c in PmFrequencyCard.values) c: <PmDue>[]};
+  for (final e in equipments) {
+    final frequency = e.tmFrequency;
+    if (frequency == null || !_usable(e)) continue;
+    final visit = lastVisits[e.id];
+    final anchor = visit?.date ?? equipmentPmBaseDate(e);
+    if (anchor == null) continue;
+    final next = pmNextOccurrenceOnOrAfter(
+      anchor,
+      PmStep.forTm(frequency),
+      today,
+      kMin: visit != null && !visit.done ? 0 : 1,
+    );
+    out[PmFrequencyCard.forTm(frequency)]!.add(PmDue(
+      equipmentId: e.id,
+      equipmentName: e.name,
+      companyName: e.company?.displayName ?? '',
+      location: e.location ?? '',
+      frequencyLabel: frequency.label,
+      dueDate: next,
+      fromEquipment: true,
+      equipment: e,
+    ));
+  }
+  for (final list in out.values) {
+    list.sort((a, b) {
+      final c = a.dueDate.compareTo(b.dueDate);
+      return c != 0
+          ? c
+          : a.equipmentName
+              .toLowerCase()
+              .compareTo(b.equipmentName.toLowerCase());
+    });
+  }
+  return out;
+}
+
 /// The preset windows on the PM screen.
 enum PmWindow { tomorrow, week, month }
 

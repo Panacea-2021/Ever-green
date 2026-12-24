@@ -495,4 +495,37 @@ void main() {
       expect(PmWindow.month.includesOverdue, isTrue);
     });
   });
+
+  group('pmNextDueByCard', () {
+    test('groups equipment by its Add Equipment frequency', () {
+      final today = DateTime(2026, 12, 23);
+      final byCard = pmNextDueByCard(
+        equipments: [
+          eq(1, frequency: TmFrequency.weekly, installedAt: DateTime(2026, 12, 3)),
+          eq(2, frequency: TmFrequency.quarterly, installedAt: DateTime(2026, 11, 1)),
+          eq(3, frequency: TmFrequency.triMonthly, installedAt: DateTime(2026, 10, 30)),
+          eq(4, frequency: TmFrequency.daily, installedAt: DateTime(2026, 1, 1)),
+          eq(5, installedAt: DateTime(2026, 1, 1)),
+          eq(6, frequency: TmFrequency.weekly, active: false, installedAt: DateTime(2026, 1, 1)),
+        ],
+        today: today,
+      );
+
+      expect(byCard[PmFrequencyCard.weekly]!.map((d) => (d.equipmentId, d.dueDate)),
+          [(1, DateTime(2026, 12, 24))]);
+      expect(byCard[PmFrequencyCard.threeMonths]!.map((d) => d.equipmentId), [3, 2]);
+      expect(byCard[PmFrequencyCard.daily]!.single.dueDate, today);
+      expect(byCard[PmFrequencyCard.yearly], isEmpty);
+    });
+
+    test('every pm_schedule and tm_frequency has a card', () {
+      expect(PmFrequencyCard.forPm(PmFrequency.quarterly), PmFrequencyCard.threeMonths);
+      expect(PmFrequencyCard.forPm(PmFrequency.triMonthly), PmFrequencyCard.threeMonths);
+      expect(PmFrequencyCard.forTm(TmFrequency.annual), PmFrequencyCard.yearly);
+      expect(
+        {for (final f in TmFrequency.values) PmFrequencyCard.forTm(f)},
+        PmFrequencyCard.values.toSet(),
+      );
+    });
+  });
 }

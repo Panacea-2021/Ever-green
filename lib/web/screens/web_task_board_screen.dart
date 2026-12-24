@@ -164,8 +164,6 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     final user = ref.watch(currentUserProvider);
     final async = ref.watch(taskBoardItemsProvider);
     final all = async.value ?? const <TaskItem>[];
-    final liveTasksLoaded =
-        ref.watch(taskItemsProvider.select((v) => v.hasValue));
     final knownBranches = ref.exists(branchesProvider)
         ? [
             for (final b
@@ -177,11 +175,8 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
       for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
     ];
     // The Deleted list is visible to every role; each role only sees the
-    // deleted tasks its own data visibility allows. It is a second full
-    // getAllTasks call, so it waits for the main list unless it is on screen.
-    final deletedAsync = liveTasksLoaded || _filter == _BoardFilter.deleted
-        ? ref.watch(deletedTasksProvider)
-        : const AsyncLoading<List<ServiceTask>>();
+    // deleted tasks its own data visibility allows.
+    final deletedAsync = ref.watch(deletedTaskBoardProvider);
     final deletedItems = (deletedAsync.valueOrNull ?? const <ServiceTask>[])
         .where((s) => s.deletedAt != null)
         .map(TaskItem.fromService)
@@ -298,7 +293,12 @@ class _WebTaskBoardScreenState extends ConsumerState<WebTaskBoardScreen>
     final hasActiveListFilter =
         _searchQuery.trim().isNotEmpty || _dateRange != null;
     if (showDeleted) {
-      if (visible.isEmpty) {
+      if (visible.isEmpty && !deletedAsync.hasValue && deletedAsync.isLoading) {
+        body = const Padding(
+          padding: EdgeInsets.only(top: 100),
+          child: Center(child: CircularProgressIndicator(color: _green)),
+        );
+      } else if (visible.isEmpty) {
         body = hasActiveListFilter ? _searchEmpty() : _empty();
       } else {
         body = _pagedBody(

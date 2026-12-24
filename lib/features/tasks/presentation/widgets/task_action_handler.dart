@@ -174,6 +174,8 @@ class TaskActionHandler {
   /// "Service Report" dialog: View opens the report directly in-app, Share
   /// opens the share sheet, Print opens the system print / preview dialog.
   Future<void> serviceReport(TaskItem t) async {
+    // Photos usually finish downloading while the user picks an option.
+    ServiceReportService.prefetchPhotos(t);
     final choice = kIsWeb
         ? await showDialog<_ReportChoice>(
             context: context,
@@ -251,10 +253,17 @@ class TaskActionHandler {
   Future<Uint8List> _loadReportBytes(TaskItem t) async {
     var events = const <TaskEvent>[];
     final localScreenshots = <({String name, Uint8List bytes})>[];
+    // Photos download while the timeline loads.
+    ServiceReportService.prefetchPhotos(t);
     if (t.taskId > 0) {
       try {
-        ref.invalidate(taskTimelineProvider(t.taskId));
-        events = await ref.read(taskTimelineProvider(t.taskId).future);
+        // Task Details loads the timeline on open and every task action
+        // invalidates it, so a loaded timeline is current.
+        final provider = taskTimelineProvider(t.taskId);
+        final loaded = ref.read(provider);
+        events = loaded.hasValue && !loaded.isLoading
+            ? loaded.requireValue
+            : await ref.read(provider.future);
       } catch (_) {}
     }
     final staged = ref.read(pendingScreenshotsProvider)[t.id] ?? const [];

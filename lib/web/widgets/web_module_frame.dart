@@ -3,6 +3,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/auth/permissions.dart';
 import '../../core/data/evergreen_repository.dart';
 import '../../core/router/routes.dart';
 import '../../features/auth/domain/models/user_model.dart';
@@ -10,6 +11,8 @@ import '../../features/dashboard/data/dashboard_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/notifications/data/notifications_provider.dart';
+import '../../features/pm/data/pm_due_snapshot.dart';
+import '../../features/pm/data/pm_provider.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import 'web_header_actions.dart';
@@ -370,6 +373,13 @@ class _WebModuleFrameState extends ConsumerState<WebModuleFrame> {
 
     final content = KeyedSubtree(key: _contentKey, child: widget.child);
     if (!framed) return content;
+
+    // Load the PM Schedule data in the background while other pages are
+    // open, so the PM page opens with its numbers already there.
+    if (Permissions.canManagePmSchedule(ref.read(currentUserRoleProvider))) {
+      ref.watch(pmDueSourcesProvider);
+      ref.watch(pmDueSnapshotProvider);
+    }
 
     final role = ref.watch(currentUserRoleProvider);
     final currentLocation = _currentLocation();

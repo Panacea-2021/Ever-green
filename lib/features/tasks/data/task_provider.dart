@@ -15,6 +15,7 @@ import '../../auth/domain/models/user_model.dart';
 import '../../branches/data/branch_provider.dart';
 import '../domain/models/task_event.dart';
 import '../domain/models/task_item.dart';
+import 'task_board_snapshot.dart';
 
 /// Tickets from `user/getAllTasks` (already scoped per role by the backend)
 /// as [TaskItem]s, with loading / error state. Screens that need a spinner or
@@ -102,31 +103,63 @@ final taskByIdProvider =
   }
   if (fromItems != null) return fromItems;
 
-  try {
-    final fetched = await ref.watch(tasksProvider.future);
-    final hit = lookup(fetched);
-    if (hit != null) return hit;
-  } catch (_) {
-    // Fall through to cached items / a direct fetch when the list failed.
-  }
-
-  try {
-    // Miss against the keep-alive cache (new ticket from a push, etc.).
-    final hit = lookup(await ref.read(evergreenRepositoryProvider).getTasks());
-    if (hit != null) return hit;
-  } catch (_) {
-    // Ignore and try the deleted list below when allowed.
-  }
-
   // Technicians and POC users must never resolve a deleted ticket, even via
   // a direct URL or if a stale active list still contains it.
-  if (!Permissions.canViewDeletedTaskDetails(role)) return null;
+  final canSeeDeleted = Permissions.canViewDeletedTaskDetails(role);
 
   TaskItem? deletedLookup(List<ServiceTask> rows) {
     final hit = findTaskItemById(rows.map(TaskItem.fromService), id);
     if (hit == null || !hit.isDeleted) return null;
     return canOpenTaskAsRole(hit, role, user) ? hit : null;
   }
+
+  // A ticket opened from the Deleted tab is already in the loaded deleted
+  // list; don't download the active list (twice) before looking there.
+  if (canSeeDeleted && ref.exists(deletedTasksProvider)) {
+    final cached = ref.read(deletedTasksProvider).valueOrNull;
+    final hit = cached == null ? null : deletedLookup(cached);
+    if (hit != null) return hit;
+  }
+
+  // Before the live list arrives (e.g. a page reload), show the ticket from
+  // the saved task board copy. This provider re-runs once [tasksProvider]
+  // resolves, so the live row replaces it.
+  if (fresh == null) {
+    final saved = ref.watch(taskBoardSnapshotProvider).valueOrNull;
+    final hit = saved == null ? null : lookup(saved);
+    if (hit != null) return hit;
+    if (canSeeDeleted) {
+      final savedDeleted =
+          ref.watch(deletedTaskBoardSnapshotProvider).valueOrNull;
+      final deletedHit =
+          savedDeleted == null ? null : deletedLookup(savedDeleted);
+      if (deletedHit != null) return deletedHit;
+    }
+  }
+
+  var listIsFresh = false;
+  try {
+    final fetched = await ref.watch(tasksProvider.future);
+    // A list that was missing or still loading was just downloaded.
+    listIsFresh = fresh == null || tasksAsync.isLoading;
+    final hit = lookup(fetched);
+    if (hit != null) return hit;
+  } catch (_) {
+    // Fall through to cached items / a direct fetch when the list failed.
+  }
+
+  if (!listIsFresh) {
+    try {
+      // Miss against the keep-alive cache (new ticket from a push, etc.).
+      final hit =
+          lookup(await ref.read(evergreenRepositoryProvider).getTasks());
+      if (hit != null) return hit;
+    } catch (_) {
+      // Ignore and try the deleted list below when allowed.
+    }
+  }
+
+  if (!canSeeDeleted) return null;
 
   try {
     final hit = deletedLookup(
