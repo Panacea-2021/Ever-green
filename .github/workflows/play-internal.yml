@@ -145,7 +145,7 @@ jobs:
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJson: ${{ runner.temp }}/play-service-account.json
-          packageName: com.evergreen # Confirm Play Console lo com.evergreen or com.prod.evergreen!
+          packageName: com.evergreen
           releaseFiles: app-release.aab
           tracks: internal
           status: completed
