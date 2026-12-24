@@ -41,28 +41,15 @@ class ServiceReportService {
     ReportImageLoader? imageLoader,
   }) async {
     final loader = imageLoader ?? _defaultImageLoader;
+    final (:techUrls, :attachmentUrls) = _photoUrls(task);
 
-    final techUrls = <String>{
-      for (final u in task.screenshotUrls)
-        if (mediaUrl(u).isNotEmpty) mediaUrl(u),
-      for (final h in task.source?.holdReasons ?? const [])
-        if (mediaUrl(h.image).isNotEmpty) mediaUrl(h.image),
-    }.toList();
-
-    final techSet = techUrls.toSet();
-    final attachmentUrls = <String>{
-      for (final u in task.attachedImages)
-        if (mediaUrl(u).isNotEmpty && !techSet.contains(mediaUrl(u)))
-          mediaUrl(u),
-    }.toList();
-
-    final resolvedAttachments = await Future.wait([
-      for (final url in attachmentUrls) _loadPhoto(url, loader),
+    final resolved = await Future.wait([
+      for (final url in [...attachmentUrls, ...techUrls])
+        _loadPhoto(url, loader),
     ]);
+    final resolvedAttachments = resolved.sublist(0, attachmentUrls.length);
     final resolvedTechPhotos = <_ResolvedPhoto>[
-      ...await Future.wait([
-        for (final url in techUrls) _loadPhoto(url, loader),
-      ]),
+      ...resolved.sublist(attachmentUrls.length),
       for (final local in localScreenshots)
         if (local.bytes.isNotEmpty)
           _ResolvedPhoto(
@@ -147,11 +134,53 @@ class ServiceReportService {
   /// Suggested PDF file name for [task].
   static String fileName(TaskItem task) => 'Ticket_${_fileTicket(task)}.pdf';
 
-  static Future<pw.ImageProvider?> _defaultImageLoader(String url) async {
-    try {
-      return await networkImage(url).timeout(const Duration(seconds: 8));
-    } catch (_) {
+  /// Technician photos (screenshots, hold images) and other attachments of
+  /// [task], each URL once.
+  static ({List<String> techUrls, List<String> attachmentUrls}) _photoUrls(
+    TaskItem task,
+  ) {
+    final techUrls = <String>{
+      for (final u in task.screenshotUrls)
+        if (mediaUrl(u).isNotEmpty) mediaUrl(u),
+      for (final h in task.source?.holdReasons ?? const [])
+        if (mediaUrl(h.image).isNotEmpty) mediaUrl(h.image),
+    }.toList();
+    final techSet = techUrls.toSet();
+    final attachmentUrls = <String>{
+      for (final u in task.attachedImages)
+        if (mediaUrl(u).isNotEmpty && !techSet.contains(mediaUrl(u)))
+          mediaUrl(u),
+    }.toList();
+    return (techUrls: techUrls, attachmentUrls: attachmentUrls);
+  }
+
+  static const _imageCacheLimit = 60;
+  static final Map<String, Future<pw.ImageProvider?>> _imageCache = {};
+
+  /// Downloads each photo once per session, so opening the same report again
+  /// (or after [prefetchPhotos]) skips the network. Failed downloads are not
+  /// kept, so they are retried next time.
+  static Future<pw.ImageProvider?> _defaultImageLoader(String url) {
+    final cached = _imageCache.remove(url);
+    if (cached != null) return _imageCache[url] = cached;
+    if (_imageCache.length >= _imageCacheLimit) {
+      _imageCache.remove(_imageCache.keys.first);
+    }
+    final future = networkImage(url)
+        .timeout(const Duration(seconds: 8))
+        .then<pw.ImageProvider?>((image) => image)
+        .catchError((Object _) {
+      _imageCache.remove(url);
       return null;
+    });
+    return _imageCache[url] = future;
+  }
+
+  /// Starts downloading [task]'s report photos in the background.
+  static void prefetchPhotos(TaskItem task) {
+    final (:techUrls, :attachmentUrls) = _photoUrls(task);
+    for (final url in [...attachmentUrls, ...techUrls]) {
+      _defaultImageLoader(url);
     }
   }
 

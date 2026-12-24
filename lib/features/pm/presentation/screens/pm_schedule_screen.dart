@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
+import '../../data/pm_due_snapshot.dart';
 import '../../data/pm_provider.dart';
 import '../../domain/models/pm_schedule.dart';
 import '../../domain/pm_occurrences.dart';
@@ -57,13 +58,10 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
   @override
   void initState() {
     super.initState();
-    // Show the cached numbers at once, then reload equipment, tasks and
-    // schedules from the backend so the page reflects the latest data.
+    // Start loading any data that is not cached yet; cached data shows at once.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ref.invalidate(equipmentsProvider(null));
-      ref.invalidate(tasksProvider);
-      ref.invalidate(pmProvider);
+      ref.read(pmDueSourcesProvider);
     });
   }
 
@@ -489,7 +487,7 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
       for (final f in _frequencyCards) f.label,
       'Schedules',
     ];
-    final sources = ref.watch(pmDueSourcesProvider).valueOrNull;
+    final sources = ref.watch(pmDueBoardProvider).valueOrNull;
     final schedules = ref.watch(pmProvider).valueOrNull?.schedules;
     final now = DateTime.now();
     // Memoized so tab switches and hovers don't re-run computePmDue.
@@ -805,7 +803,7 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
   })? _frequencyData() {
     final card = _selectedFrequency;
     if (card == null) return null;
-    final sourcesAsync = ref.watch(pmDueSourcesProvider);
+    final sourcesAsync = ref.watch(pmDueBoardProvider);
     final sources = sourcesAsync.valueOrNull;
     final allSchedules = ref.watch(pmProvider).valueOrNull?.schedules ??
         sources?.schedules ??
@@ -1050,7 +1048,7 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
   /// The web due list as slivers, so only the cards on screen are built:
   /// a month can hold thousands of visits.
   List<Widget> _webUpcomingSlivers() {
-    final sources = ref.watch(pmDueSourcesProvider).valueOrNull;
+    final sources = ref.watch(pmDueBoardProvider).valueOrNull;
     final now = DateTime.now();
     final items = sources == null ? null : _upcomingItems(sources, now);
     if (items == null || items.isEmpty) {
@@ -1111,7 +1109,7 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
   }
 
   Widget _upcomingSection() {
-    final async = ref.watch(pmDueSourcesProvider);
+    final async = ref.watch(pmDueBoardProvider);
     final now = DateTime.now();
     final sources = async.valueOrNull;
     // While sources are loading, show a spinner.
