@@ -119,14 +119,17 @@ class WebFooterSection extends StatelessWidget {
 
   Widget _footLink(String t, {bool bright = false}) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
-        child: Text(
-          t,
-          style: TextStyle(
-            fontFamily: WebTokens.fontFamily,
-            fontSize: 14,
-            fontWeight: bright ? FontWeight.w700 : FontWeight.w500,
-            color:
-                bright ? WebTokens.mint : Colors.white.withValues(alpha: 0.8),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Text(
+            t,
+            style: TextStyle(
+              fontFamily: WebTokens.fontFamily,
+              fontSize: 14,
+              fontWeight: bright ? FontWeight.w700 : FontWeight.w500,
+              color:
+                  bright ? WebTokens.mint : Colors.white.withValues(alpha: 0.8),
+            ),
           ),
         ),
       );
@@ -138,15 +141,18 @@ class _SocialIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(left: 10),
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(10),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Container(
+        margin: const EdgeInsets.only(left: 10),
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: Colors.white, size: 18),
       ),
-      child: Icon(icon, color: Colors.white, size: 18),
     );
   }
 }

@@ -3,12 +3,16 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../../../web/widgets/web_success_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
 
@@ -29,12 +33,15 @@ enum TaskAction {
   priority('Priority', Icons.flag_outlined),
   status('Status', Icons.sync_alt_rounded),
   escalate('Escalate', Icons.trending_up_rounded),
+  deescalate('De-escalate', Icons.trending_down_rounded),
   accept('Accept', Icons.task_alt_rounded),
-  addScreenshot('Add Screenshot', Icons.add_a_photo_outlined),
+  addScreenshot('Add Image', Icons.add_a_photo_outlined),
   complete('Complete Work', Icons.done_all_rounded),
   hold('Hold', Icons.pause_rounded),
   startWork('Start Work', Icons.play_arrow_rounded),
+  resume('Resume', Icons.play_arrow_rounded),
   rate('Confirm & Rate', Icons.star_rounded),
+  confirmWork('Confirm Work', Icons.verified_outlined),
   markCompleted('Mark Completed', Icons.done_rounded),
   closeTask('Close Task', Icons.lock_outline_rounded),
   delete('Delete', Icons.delete_outline);
@@ -74,6 +81,12 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
 
   add(TaskAction.serviceReport, TaskButtonKind.filled);
 
+  // Deleted tasks are read-only: no assignment, priority, escalation,
+  // completion, status change or close actions.
+  if (t.isDeleted) {
+    return buttons;
+  }
+
   if ((isManagerial || role == UserRole.seniorTechnician) &&
       !t.isClosed &&
       t.approval == ApprovalState.requested) {
@@ -81,63 +94,124 @@ List<TaskButton> taskButtonsFor(TaskItem t, User? user) {
     add(TaskAction.reject, TaskButtonKind.danger);
   }
 
-  if (isSuperAdmin || (isManagerial && !t.isClosed)) {
-    if (t.hasAssignee) {
-      add(TaskAction.reassign);
-      add(TaskAction.unassign);
-    } else {
-      add(TaskAction.assign, TaskButtonKind.filled);
+  if (isSuperAdmin || isManagerial) {
+    if (!t.isClosed) {
+      if (t.hasAssignee) {
+        add(TaskAction.reassign);
+      } else {
+        add(TaskAction.assign, TaskButtonKind.filled);
+      }
     }
+    // Priority and Change Status are hidden for closed tickets (all roles).
+    if (!t.isClosed) {
+      add(TaskAction.priority);
+      add(TaskAction.status);
+    }
+    if (!t.escalated && !t.isClosed) {
+      add(TaskAction.escalate, TaskButtonKind.danger);
+    }
+    if (t.escalated && !t.isClosed) {
+      add(TaskAction.deescalate, TaskButtonKind.danger);
+    }
+  }
+
+  // Client Admin and POC can also set priority on non-closed tasks.
+  if ((role == UserRole.clientAdmin || role == UserRole.client) &&
+      !t.isClosed) {
     add(TaskAction.priority);
-    add(TaskAction.status);
-    if (!t.escalated && t.isOverdue() && !t.isClosed) {
+  }
+
+  // Technicians: claim open unassigned tickets, or progress their own.
+  if (role.isTechnicianLevel && !t.isClosed) {
+    if (t.isUnassigned && t.status == TaskStatus.open) {
+      add(TaskAction.accept, TaskButtonKind.filled);
+    } else if (isMine) {
+      if (t.isAwaitingAcceptance) {
+        add(TaskAction.accept, TaskButtonKind.filled);
+      } else if (t.status == TaskStatus.inProgress) {
+        add(TaskAction.addScreenshot);
+        add(TaskAction.complete, TaskButtonKind.filled);
+        add(TaskAction.hold);
+      } else if (t.status == TaskStatus.hold) {
+        add(TaskAction.resume, TaskButtonKind.filled);
+      } else {
+        add(TaskAction.startWork, TaskButtonKind.filled);
+        add(TaskAction.hold);
+      }
+    }
+    if (!t.escalated &&
+        (isMine || (t.isUnassigned && t.status == TaskStatus.open))) {
       add(TaskAction.escalate, TaskButtonKind.danger);
     }
   }
 
-  if (role == UserRole.seniorTechnician && !t.isClosed) {
-    add(t.hasAssignee ? TaskAction.reassign : TaskAction.assign);
-  }
-
-  // The backend only lets the assigned technician progress a ticket.
-  if (role.isTechnicianLevel && !t.isClosed && isMine) {
-    if (t.isAwaitingAcceptance) {
-      add(TaskAction.accept, TaskButtonKind.filled);
-    } else if (t.status == TaskStatus.inProgress) {
-      add(TaskAction.addScreenshot);
-      add(TaskAction.complete, TaskButtonKind.filled);
-      add(TaskAction.hold);
-    } else {
-      add(TaskAction.startWork, TaskButtonKind.filled);
-      if (t.status != TaskStatus.hold) add(TaskAction.hold);
-    }
-  }
-
-  final rates = role.isClientSide &&
+  final isOwnClientTask =
+      t.clientId != null && t.clientId == user?.backendId;
+  // Client Admin, the POC who owns the task, EG Manager, and Super Admin
+  // can leave a rating. Task details shows that rating to every role.
+  final canRate = role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin ||
+      (role == UserRole.client && isOwnClientTask);
+  final rates = canRate &&
       t.approval == ApprovalState.completed &&
       t.rating == null;
   if (rates) add(TaskAction.rate, TaskButtonKind.filled);
 
-  if (canFinishTask(t, role)) {
+  // Confirm Work stays available after completion. Confirm & Rate is a
+  // separate action and does not replace it.
+  if (canConfirmWork(t, role, userId: user?.backendId)) {
+    add(TaskAction.confirmWork, TaskButtonKind.filled);
+  }
+
+  if (canFinishTask(t, role, userId: user?.backendId)) {
     if (t.serviceStatus != ServiceStatus.completed) {
       add(TaskAction.markCompleted);
     }
-    // Confirm & Rate already closes the ticket for client-side roles.
-    if (!rates) add(TaskAction.closeTask, TaskButtonKind.filled);
+    // Mobile: Mark Completed already stores Completed, so Close Task is hidden.
+    // Website keeps it.
+    if (kIsWeb &&
+        !rates &&
+        !canConfirmWork(t, role, userId: user?.backendId)) {
+      add(TaskAction.closeTask, TaskButtonKind.filled);
+    }
   }
 
   return buttons;
 }
 
-/// Super Admin, Manager, POC and Client Admin may mark a ticket completed or
-/// close it once an engineer is assigned (the backend limits client-side
-/// roles to their own company).
-bool canFinishTask(TaskItem t, UserRole role) =>
-    (role == UserRole.superAdmin ||
-        role == UserRole.manager ||
-        role.isClientSide) &&
-    t.hasAssignee &&
-    t.serviceStatus != ServiceStatus.closed;
+/// Super Admin, Manager, Client Admin, or the POC who created the task can
+/// confirm work when a task is in the "completed" state (work done by
+/// technician, awaiting confirmation). Moves the task from completed -> closed.
+bool canConfirmWork(TaskItem t, UserRole role, {int? userId}) {
+  // Only available when task is in "completed" state (work done, awaiting confirmation)
+  if (t.serviceStatus != ServiceStatus.completed) return false;
+  if (role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin) {
+    return true;
+  }
+  if (role == UserRole.client) {
+    return userId != null && t.clientId != null && t.clientId == userId;
+  }
+  return false;
+}
+
+/// Super Admin, Manager, Client Admin, and the POC who created the task may
+/// mark a ticket completed or close it once an engineer is assigned (the
+/// backend also limits client-side roles to their own company).
+bool canFinishTask(TaskItem t, UserRole role, {int? userId}) {
+  if (!t.hasAssignee || t.serviceStatus == ServiceStatus.closed) return false;
+  if (role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin) {
+    return true;
+  }
+  if (role == UserRole.client) {
+    return userId != null && t.clientId != null && t.clientId == userId;
+  }
+  return false;
+}
 
 /// Asks to confirm marking [t] completed ([closing] false) or closing it,
 /// with an optional note for the timeline. Null when cancelled.
@@ -145,18 +219,24 @@ Future<String?> askTaskFinishNote(
   BuildContext context,
   TaskItem t, {
   required bool closing,
+  bool requireNote = false,
 }) {
   return showDialog<String>(
     context: context,
-    builder: (_) => _FinishTaskDialog(task: t, closing: closing),
+    builder: (_) => _FinishTaskDialog(task: t, closing: closing, requireNote: requireNote),
   );
 }
 
 class _FinishTaskDialog extends StatefulWidget {
-  const _FinishTaskDialog({required this.task, required this.closing});
+  const _FinishTaskDialog({
+    required this.task,
+    required this.closing,
+    this.requireNote = false,
+  });
 
   final TaskItem task;
   final bool closing;
+  final bool requireNote;
 
   @override
   State<_FinishTaskDialog> createState() => _FinishTaskDialogState();
@@ -190,7 +270,7 @@ class _FinishTaskDialogState extends State<_FinishTaskDialog> {
         children: [
           Text(
             '${widget.closing ? 'Close' : 'Mark completed'} "${t.title}" '
-            '(Ticket ${t.ticketNo})? The POC, company manager and engineer '
+            '(Ticket ${t.displayTicketNo})? The POC, company manager and engineer '
             'will be notified.',
             style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13.5),
           ),
@@ -202,8 +282,9 @@ class _FinishTaskDialogState extends State<_FinishTaskDialog> {
             maxLines: 3,
             maxLength: 300,
             textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: 'Note (optional)',
+              labelText: widget.requireNote ? 'Note (required)' : 'Note (optional)',
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -217,7 +298,9 @@ class _FinishTaskDialogState extends State<_FinishTaskDialog> {
           TaskDialogButton.cancel(onPressed: () => Navigator.pop(context)),
           TaskDialogButton(
             label: verb,
-            onPressed: () => Navigator.pop(context, _note.text.trim()),
+            onPressed: (widget.requireNote && _note.text.trim().isEmpty)
+                ? null
+                : () => Navigator.pop(context, _note.text.trim()),
           ),
         ]),
       ],
@@ -232,22 +315,25 @@ List<TaskAction> taskActionsFor(TaskItem t, User? user) =>
 /// Which overflow-menu items apply to [role].
 List<TaskMenuItem> taskMenuFor(UserRole role) {
   final isManagerial = role == UserRole.superAdmin || role == UserRole.manager;
-  final canAssign = isManagerial || role == UserRole.seniorTechnician;
   return [
-    if (canAssign) TaskMenuItem.assign,
+    if (isManagerial) TaskMenuItem.assign,
     if (isManagerial) TaskMenuItem.status,
     if (isManagerial) TaskMenuItem.edit,
-    if (isManagerial) TaskMenuItem.delete,
+    if (role == UserRole.superAdmin) TaskMenuItem.delete,
   ];
 }
 
-/// Task Details actions: every [taskButtonsFor] action plus Delete for the
-/// roles whose task menu allows it.
+/// Task Details actions: every [taskButtonsFor] action (except the standalone
+/// [TaskAction.addScreenshot] button, since images are attached in Work/Complete)
+/// plus Delete for the roles whose task menu allows it.
 List<TaskButton> taskDetailButtonsFor(TaskItem t, User? user) {
   final role = user?.role ?? UserRole.client;
   return [
-    ...taskButtonsFor(t, user),
-    if (taskMenuFor(role).contains(TaskMenuItem.delete) && canDeleteTask(t))
+    for (final b in taskButtonsFor(t, user))
+      if (b.action != TaskAction.addScreenshot) b,
+    if (taskMenuFor(role).contains(TaskMenuItem.delete) &&
+        canDeleteTask(t) &&
+        !t.isDeleted)
       const TaskButton(TaskAction.delete, TaskButtonKind.danger),
   ];
 }
@@ -256,24 +342,34 @@ List<TaskButton> taskDetailButtonsFor(TaskItem t, User? user) {
 /// assigned, work not started).
 bool canDeleteTask(TaskItem t) => t.serviceStatus == ServiceStatus.open;
 
+/// Only Super Admin may delete open tasks (EG Manager cannot delete anything).
+bool canRoleDeleteTask(TaskItem t, UserRole role) =>
+    role == UserRole.superAdmin && canDeleteTask(t);
+
 /// Just the actions of [taskDetailButtonsFor].
 List<TaskAction> taskDetailActionsFor(TaskItem t, User? user) =>
     [for (final b in taskDetailButtonsFor(t, user)) b.action];
 
-/// The backend lets admins and senior service engineers triage priority;
-/// only Super Admin keeps that on closed tickets.
+/// Only Super Admin, Manager, Client Admin, and POC can change task priority.
 bool canToggleTaskPriority(TaskItem t, UserRole role) {
-  if (role == UserRole.superAdmin) return true;
-  if (t.isClosed) return false;
-  return role == UserRole.manager || role == UserRole.seniorTechnician;
+  if (t.isDeleted || t.isClosed) return false;
+  return role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin ||
+      role == UserRole.client;
 }
 
 /// Whether the board card shows Assign / Reassign for [role].
 bool canAssignFromCard(TaskItem t, UserRole role) {
-  if (role == UserRole.superAdmin) return true;
+  if (t.isDeleted) return false;
   if (t.isClosed) return false;
-  return role == UserRole.manager || role == UserRole.seniorTechnician;
+  if (role == UserRole.superAdmin) return true;
+  return role == UserRole.manager;
 }
+
+/// Technicians must open Task Details before accepting a ticket, so Task Board
+/// cards and rows never expose a direct Accept button.
+bool canAcceptFromCard(TaskItem t, User? user) => false;
 
 /// Runs [action] behind a blocking spinner, then shows [success] or the
 /// failure message. Returns whether it succeeded.
@@ -296,15 +392,26 @@ Future<bool> runTaskAction(
   try {
     await action();
     navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(content: Text(success), backgroundColor: _green),
-    );
+    if (context.mounted) {
+      showSuccessToast(context, success, centered: true);
+    } else {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(success, style: const TextStyle(color: Colors.white)),
+          backgroundColor: _green,
+        ),
+      );
+    }
     return true;
   } catch (e) {
     navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(content: Text('$e'), backgroundColor: _danger),
-    );
+    if (context.mounted) {
+      showSuccessToast(context, '$e', isError: true, centered: true);
+    } else {
+      messenger.showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: _danger),
+      );
+    }
     return false;
   }
 }
@@ -315,10 +422,12 @@ class TechnicianChoices extends ConsumerWidget {
   const TechnicianChoices({
     super.key,
     required this.builder,
+    this.task,
     this.emptyText = 'No active Service Engineers available.',
   });
 
   final Widget Function(List<User> techs, List<TechnicianStats> stats) builder;
+  final TaskItem? task;
   final String emptyText;
 
   @override
@@ -353,7 +462,7 @@ class TechnicianChoices extends ConsumerWidget {
         ),
       );
     }
-    final techs = (async.value ?? const <User>[])
+    final rawTechs = (async.value ?? const <User>[])
         .where((u) => u.isActive)
         .where(
           (u) =>
@@ -361,11 +470,57 @@ class TechnicianChoices extends ConsumerWidget {
               (u.role.isTechnicianLevel && u.role != UserRole.seniorTechnician),
         )
         .toList();
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final targetTask = task;
+    final taskBranchKey = targetTask?.resolveBranchKey(
+          knownBranches: knownBranches,
+        ) ??
+        '';
+    final List<User> techs;
+    if (taskBranchKey.isEmpty) {
+      techs = rawTechs;
+    } else {
+      final hasBranchedTech = rawTechs.any(
+        (u) => resolveUserBranchKey(
+          branchName: u.branchName,
+          location: u.location,
+          companyBranches: u.companies.map((c) => c.branchName),
+          knownBranches: knownBranches,
+        ).isNotEmpty,
+      );
+      techs = hasBranchedTech
+          ? rawTechs
+              .where(
+                (u) =>
+                    resolveUserBranchKey(
+                      branchName: u.branchName,
+                      location: u.location,
+                      companyBranches: u.companies.map((c) => c.branchName),
+                      knownBranches: knownBranches,
+                    ) ==
+                    taskBranchKey,
+              )
+              .toList()
+          : rawTechs;
+    }
     if (techs.isEmpty) {
+      final branchLabel = targetTask?.branchName.trim().isNotEmpty == true
+          ? targetTask!.branchName.trim()
+          : taskBranchKey;
+      final effectiveEmptyText = taskBranchKey.isNotEmpty &&
+              emptyText == 'No active Service Engineers available.'
+          ? 'No active Service Engineers available for $branchLabel.'
+          : emptyText;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Text(
-          emptyText,
+          effectiveEmptyText,
           style: const TextStyle(
             fontFamily: 'Montserrat',
             color: Color(0xFF6B6B6B),
@@ -603,7 +758,7 @@ class _DeleteTaskDialogState extends State<_DeleteTaskDialog> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Delete "${t.title}" (Ticket ${t.ticketNo})?\n'
+                    'Delete "${t.title}" (Ticket ${t.displayTicketNo})?\n'
                     'The raiser, company manager and engineer will be notified.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
@@ -801,10 +956,14 @@ class TaskDialogButtons extends StatelessWidget {
   }
 }
 
-/// Picks one image from [source] for preview and upload.
-Future<XFile?> pickImageFrom(ImageSource source) async {
-  return ImagePicker().pickImage(source: source, imageQuality: 70);
-}
+/// Picks one image from [source] for preview and upload. On web, camera
+/// capture uses the browser webcam ([captureWebPhoto]) instead of opening the
+/// file gallery picker.
+Future<XFile?> pickImageFrom(
+  ImageSource source, {
+  BuildContext? context,
+}) =>
+    pickValidatedUploadImage(source, context: context);
 
 /// Asks for camera or gallery and returns the picked image.
 Future<XFile?> pickTaskImage(BuildContext context) async {
@@ -848,8 +1007,8 @@ Future<XFile?> pickTaskImage(BuildContext context) async {
       ),
     ),
   );
-  if (source == null) return null;
-  return pickImageFrom(source);
+  if (source == null || !context.mounted) return null;
+  return pickImageFrom(source, context: context);
 }
 
 /// Thumbnail for a locally picked image.
@@ -958,8 +1117,9 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
     final t = widget.task;
     final title = _title.text.trim();
     if (title.isEmpty) return _error('Title is required');
-    String? name, phone, address;
+    String? companyName, name, phone, address;
     if (t.isIndividual) {
+      companyName = _company.text.trim();
       name = _name.text.trim();
       phone = normalizeContactPhone(_phone.text);
       address = _address.text.trim();
@@ -967,13 +1127,18 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
       final phoneError = validateContactPhone(phone);
       if (phoneError != null) return _error(phoneError);
       if (address.isEmpty) return _error('Address is required');
+      if (companyName == t.companyName) companyName = null;
       if (name == t.contactName) name = null;
       if (phone == t.contactPhone) phone = null;
       if (address == t.address) address = null;
     }
     final newTitle = title == t.title ? null : title;
     Navigator.pop(context);
-    if (newTitle == null && name == null && phone == null && address == null) {
+    if (newTitle == null &&
+        companyName == null &&
+        name == null &&
+        phone == null &&
+        address == null) {
       return;
     }
     final actions = ref.read(taskActionsProvider);
@@ -982,6 +1147,7 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
       () => actions.update(
         t,
         name: newTitle,
+        companyName: companyName,
         contactName: name,
         contactPhone: phone,
         address: address,
@@ -1027,6 +1193,8 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
             if (t.isIndividual) ...[
               const SizedBox(height: 12),
               _field('Person name', _name),
+              const SizedBox(height: 12),
+              _field('Company name', _company),
               const SizedBox(height: 12),
               _field(
                 'Mobile number',
@@ -1133,6 +1301,239 @@ class _EditTaskSheetState extends ConsumerState<_EditTaskSheet> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Opens a full-size swipeable/zoomable viewer for attached task images.
+void showTaskImageViewer(
+  BuildContext context,
+  List<String> images, {
+  int initial = 0,
+}) {
+  final valid = images.map((u) => u.trim()).where((u) => u.isNotEmpty).toList();
+  if (valid.isEmpty) return;
+  showDialog<void>(
+    context: context,
+    barrierColor: Colors.black87,
+    builder: (_) => _TaskImageViewer(images: valid, initial: initial),
+  );
+}
+
+class _TaskImageViewer extends StatefulWidget {
+  final List<String> images;
+  final int initial;
+
+  const _TaskImageViewer({required this.images, this.initial = 0});
+
+  @override
+  State<_TaskImageViewer> createState() => _TaskImageViewerState();
+}
+
+class _TaskImageViewerState extends State<_TaskImageViewer> {
+  late final PageController _page;
+  late int _index;
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.initial.clamp(0, widget.images.length - 1);
+    _page = PageController(initialPage: _index);
+  }
+
+  @override
+  void dispose() {
+    _page.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int next) {
+    final target = next.clamp(0, widget.images.length - 1);
+    if (target == _index) return;
+    _page.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Widget _navButton({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Material(
+      key: key,
+      color: Colors.black.withValues(alpha: 0.62),
+      shape: const CircleBorder(),
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: Icon(icon, color: Colors.white, size: 28),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final hasMultiple = widget.images.length > 1;
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+            _index < widget.images.length - 1) {
+          _goTo(_index + 1);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowLeft && _index > 0) {
+          _goTo(_index - 1);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
+          Navigator.of(context).pop();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: kIsWeb ? 48 : 12,
+          vertical: kIsWeb ? 32 : 16,
+        ),
+        child: SizedBox(
+          width: kIsWeb ? 860 : size.width,
+          height: kIsWeb ? size.height * 0.82 : size.height * 0.88,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '${_index + 1} of ${widget.images.length}',
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    tooltip: 'Close',
+                  ),
+                ],
+              ),
+              Expanded(
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    ScrollConfiguration(
+                      behavior: const MaterialScrollBehavior().copyWith(
+                        dragDevices: {
+                          PointerDeviceKind.touch,
+                          PointerDeviceKind.mouse,
+                          PointerDeviceKind.trackpad,
+                        },
+                      ),
+                      child: PageView.builder(
+                        controller: _page,
+                        itemCount: widget.images.length,
+                        onPageChanged: (i) => setState(() => _index = i),
+                        itemBuilder: (context, index) => InteractiveViewer(
+                          child: Center(
+                            child: Image.network(
+                              mediaUrl(widget.images[index]),
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white70,
+                                size: 48,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (hasMultiple && _index > 0)
+                      Positioned(
+                        left: 8,
+                        child: _navButton(
+                          key: const ValueKey('image-viewer-prev'),
+                          icon: Icons.chevron_left_rounded,
+                          tooltip: 'Previous image',
+                          onPressed: () => _goTo(_index - 1),
+                        ),
+                      ),
+                    if (hasMultiple && _index < widget.images.length - 1)
+                      Positioned(
+                        right: 8,
+                        child: _navButton(
+                          key: const ValueKey('image-viewer-next'),
+                          icon: Icons.chevron_right_rounded,
+                          tooltip: 'Next image',
+                          onPressed: () => _goTo(_index + 1),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (hasMultiple) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 60,
+                  child: Center(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      scrollDirection: Axis.horizontal,
+                      itemCount: widget.images.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, i) {
+                        final selected = i == _index;
+                        return GestureDetector(
+                          key: ValueKey('image-viewer-thumb-$i'),
+                          onTap: () => _goTo(i),
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Container(
+                              width: 60,
+                              height: 60,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1F2722),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: selected
+                                      ? const Color(0xFF66BB6A)
+                                      : Colors.white38,
+                                  width: selected ? 2.5 : 1,
+                                ),
+                              ),
+                              child: Image.network(
+                                mediaUrl(widget.images[i]),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.image_outlined,
+                                  color: Colors.white70,
+                                  size: 24,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

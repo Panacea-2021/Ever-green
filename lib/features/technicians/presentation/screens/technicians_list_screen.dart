@@ -77,7 +77,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
           children: [
             Positioned.fill(
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 color: Colors.white.withValues(alpha: 0.78),
                 colorBlendMode: BlendMode.srcOver,
@@ -242,7 +242,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
                       decoration: BoxDecoration(
                         color: technician.isActive
                             ? _badgeBg
-                            : const Color(0xFFF0F0F0),
+                            : const Color(0xFFFDECEC),
                         borderRadius: BorderRadius.circular(48),
                       ),
                       child: Row(
@@ -252,7 +252,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
                             width: 6,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: technician.isActive ? _green : Colors.grey,
+                              color: technician.isActive ? _green : const Color(0xFFC62828),
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -263,7 +263,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
                               fontFamily: 'Montserrat',
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: technician.isActive ? _green : Colors.grey,
+                              color: technician.isActive ? _green : const Color(0xFFC62828),
                             ),
                           ),
                         ],
@@ -320,7 +320,7 @@ class _TechniciansListScreenState extends ConsumerState<TechniciansListScreen> {
 
   Widget _avatar(String url) {
     Widget fallback() => Image.asset(
-          'assets/images/user_avatar.png',
+          'assets/images/user_avatar.webp',
           width: 108,
           height: 135,
           fit: BoxFit.cover,

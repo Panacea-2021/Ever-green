@@ -367,9 +367,14 @@ class _HeroStats extends StatelessWidget {
 }
 
 class ServicesGridSection extends StatelessWidget {
-  const ServicesGridSection({super.key, required this.onLearnMore});
+  const ServicesGridSection({
+    super.key,
+    required this.onLearnMore,
+    required this.cardKeys,
+  });
 
   final VoidCallback onLearnMore;
+  final Map<String, GlobalKey> cardKeys;
 
   static const _services = [
     (
@@ -430,6 +435,7 @@ class ServicesGridSection extends StatelessWidget {
             children: [
               for (final s in _services)
                 _ServiceCard(
+                  key: cardKeys[s.$3],
                   asset: s.$1,
                   icon: s.$2,
                   title: s.$3,
@@ -442,6 +448,7 @@ class ServicesGridSection extends StatelessWidget {
           mobile
               ? IntrinsicHeight(
                   child: _ServiceCard(
+                    key: cardKeys['AMC & Compliance'],
                     asset: SvcAssets.amc,
                     icon: Icons.verified_user_outlined,
                     title: 'AMC & Compliance',
@@ -449,7 +456,10 @@ class ServicesGridSection extends StatelessWidget {
                     onTap: onLearnMore,
                   ),
                 )
-              : _WideServiceCard(onTap: onLearnMore),
+              : _WideServiceCard(
+                  key: cardKeys['AMC & Compliance'],
+                  onTap: onLearnMore,
+                ),
         ],
       ),
     );
@@ -462,6 +472,7 @@ class ServicesGridSection extends StatelessWidget {
 
 class _ServiceCard extends StatelessWidget {
   const _ServiceCard({
+    super.key,
     required this.asset,
     required this.icon,
     required this.title,
@@ -513,10 +524,7 @@ class _ServiceCard extends StatelessWidget {
                   ),
                   const Spacer(),
                   const SizedBox(height: 14),
-                  const Align(
-                    alignment: Alignment.centerRight,
-                    child: SvcArrowCircle(),
-                  ),
+                  const SizedBox(height: 34),
                 ],
               ),
             ),
@@ -528,7 +536,7 @@ class _ServiceCard extends StatelessWidget {
 }
 
 class _WideServiceCard extends StatelessWidget {
-  const _WideServiceCard({required this.onTap});
+  const _WideServiceCard({super.key, required this.onTap});
 
   final VoidCallback onTap;
 
@@ -575,7 +583,7 @@ class _WideServiceCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 18),
-                    const SvcArrowCircle(),
+                    const SizedBox(width: 34, height: 34),
                   ],
                 ),
               ),
@@ -651,9 +659,11 @@ class IndustriesSection extends StatelessWidget {
   const IndustriesSection({
     super.key,
     this.lightBackground = false,
+    this.itemKeys = const {},
   });
 
   final bool lightBackground;
+  final Map<String, GlobalKey> itemKeys;
 
   static const _items = [
     (SvcAssets.itCampus, 'IT Campuses', 'Large-scale cafeterias & pantries'),
@@ -699,6 +709,7 @@ class IndustriesSection extends StatelessWidget {
           children: [
             for (final item in _items)
               ClipRRect(
+                key: itemKeys[item.$2],
                 borderRadius: BorderRadius.circular(14),
                 child: SizedBox(
                   height: 160,

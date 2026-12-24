@@ -24,6 +24,8 @@ void main() {
     'serial_number': 'SN-777',
     'eg_serial_number': 'EG-0042',
     'location': 'Radiology',
+    'floor': '3rd Floor',
+    'description': 'Whole body MRI',
     'company': {'id': 1, 'name': 'Apollo Hospitals', 'branch_name': ''},
   });
 
@@ -123,6 +125,8 @@ void main() {
       'sn-777',
       'eg-0042',
       'radiology',
+      '3rd',
+      'whole',
       'apollo',
     ]) {
       test('match "$q"', () {
@@ -148,6 +152,10 @@ void main() {
   group('task fields', () {
     for (final q in [
       'tkt-1001',
+      '#tkt-1001',
+      '11',
+      '#11',
+      '30',
       'coil failure',
       'head coil',
       'apollo',
@@ -157,6 +165,7 @@ void main() {
     ]) {
       test('company task matches "$q"', () {
         expect(matchesQuery(q, taskSearchFields(companyTask)), isTrue);
+        expect(matchesQuery(q, reportSearchFields(companyTask)), isTrue);
       });
     }
 
@@ -206,6 +215,7 @@ void main() {
       SearchTab.companies,
       SearchTab.equipments,
       SearchTab.tasks,
+      SearchTab.reports,
       SearchTab.serviceEngineers,
     ];
 
@@ -218,31 +228,113 @@ void main() {
       expect(searchTabsFor(UserRole.seniorTechnician), [
         SearchTab.equipments,
         SearchTab.tasks,
+        SearchTab.reports,
         SearchTab.serviceEngineers,
       ]);
     });
 
-    test('junior service engineers see equipment and tasks only', () {
+    test('junior service engineers see equipment, tasks, and reports', () {
       expect(
         searchTabsFor(UserRole.technician),
-        [SearchTab.equipments, SearchTab.tasks],
+        [SearchTab.equipments, SearchTab.tasks, SearchTab.reports],
       );
     });
 
-    test('clients have no service engineers tab', () {
-      for (final role in [UserRole.client, UserRole.clientAdmin]) {
-        expect(searchTabsFor(role), [
-          SearchTab.companies,
-          SearchTab.equipments,
-          SearchTab.tasks,
-        ]);
-      }
+    test('mobile Technician and Jr Service Engineer search is Tasks and Reports', () {
+      expect(mobileSearchTabsFor(UserRole.technician), [
+        SearchTab.tasks,
+        SearchTab.reports,
+      ]);
+      expect(mobileSearchTabsFor(UserRole.seniorTechnician), [
+        SearchTab.tasks,
+        SearchTab.reports,
+      ]);
+      expect(mobileSearchTabsFor(UserRole.superAdmin), [
+        SearchTab.companies,
+        SearchTab.equipments,
+        SearchTab.tasks,
+        SearchTab.reports,
+        SearchTab.serviceEngineers,
+      ]);
+    });
+
+    test('client-side roles hide Companies from Search', () {
+      // POC and Company Manager already have Company's List elsewhere.
+      expect(searchTabsFor(UserRole.client), [
+        SearchTab.equipments,
+        SearchTab.tasks,
+        SearchTab.reports,
+      ]);
+      expect(searchTabsFor(UserRole.clientAdmin), [
+        SearchTab.equipments,
+        SearchTab.tasks,
+        SearchTab.reports,
+      ]);
     });
 
     test('no tab label says "Technician"', () {
       for (final t in SearchTab.values) {
         expect(t.label.toLowerCase(), isNot(contains('technician')));
       }
+    });
+  });
+
+  group('webSearchTabsFor', () {
+    test('technician roles search tasks and reports on web', () {
+      for (final role in const [
+        UserRole.technician,
+        UserRole.seniorTechnician,
+        UserRole.coldRoomTechnician,
+      ]) {
+        expect(
+          webSearchTabsFor(role),
+          const [SearchTab.tasks, SearchTab.reports],
+        );
+      }
+    });
+
+    test('every other role keeps its existing tabs', () {
+      for (final role in const [
+        UserRole.superAdmin,
+        UserRole.manager,
+        UserRole.client,
+        UserRole.clientAdmin,
+      ]) {
+        expect(webSearchTabsFor(role), searchTabsFor(role));
+      }
+    });
+  });
+
+  group('taskVisibleToTechnician', () {
+    test('assigned tasks belong only to their owner', () {
+      expect(taskVisibleToTechnician(companyTask, 4), isTrue);
+      expect(taskVisibleToTechnician(companyTask, 5), isFalse);
+    });
+
+    test('an accepted task follows the accepter, not the assignee', () {
+      final accepted = ServiceTask.fromJson({
+        'id': 32,
+        'status': 'in_progress',
+        'accepted_by': {'id': 7, 'name': 'Accepter'},
+        'technician': {'id': 4, 'name': 'Assigned'},
+        'task': {'id': 13, 'ticket_no': 'TKT-1003', 'name': 'Pump'},
+      });
+      expect(taskVisibleToTechnician(accepted, 7), isTrue);
+      expect(taskVisibleToTechnician(accepted, 4), isFalse);
+    });
+
+    test('unassigned open tasks are visible to every technician', () {
+      expect(taskVisibleToTechnician(individualTask, 4), isTrue);
+      expect(taskVisibleToTechnician(individualTask, 99), isTrue);
+    });
+
+    test('unassigned non-open tasks are hidden', () {
+      final hold = ServiceTask.fromJson({
+        'id': 33,
+        'status': 'hold',
+        'task': {'id': 14, 'ticket_no': 'TKT-1004', 'name': 'Hold ticket'},
+      });
+      expect(taskVisibleToTechnician(hold, 4), isFalse);
     });
   });
 }

@@ -73,7 +73,7 @@ void main() {
       final t = item(row());
       expect(t.hasAssignee, isFalse);
       expect(t.isUnassigned, isTrue);
-      expect(t.lifecycleLabel, 'Not Assigned');
+      expect(t.lifecycleLabel, 'Open');
       expect(t.priority, TaskPriority.high);
       expect(t.approval, ApprovalState.approved);
     });
@@ -123,7 +123,8 @@ void main() {
 
     test('overdue, unescalated tickets can be escalated by managers', () {
       final a = taskActionsFor(item(row(technician: tech)), user(UserRole.manager, 1));
-      expect(a, containsAll([TaskAction.reassign, TaskAction.unassign, TaskAction.escalate]));
+      expect(a, containsAll([TaskAction.reassign, TaskAction.escalate]));
+      expect(a, isNot(contains(TaskAction.unassign)));
     });
 
     test('assigned technician accepts, then starts, holds and completes', () {
@@ -144,7 +145,11 @@ void main() {
       final requested = item(row(approval: 'requested'));
       expect(
         taskActionsFor(requested, user(UserRole.seniorTechnician, 6)),
-        containsAll([TaskAction.approve, TaskAction.reject, TaskAction.assign]),
+        containsAll([TaskAction.approve, TaskAction.reject]),
+      );
+      expect(
+        taskActionsFor(requested, user(UserRole.seniorTechnician, 6)),
+        isNot(contains(TaskAction.assign)),
       );
       for (final role in [UserRole.superAdmin, UserRole.manager]) {
         expect(
@@ -157,16 +162,21 @@ void main() {
       }
     });
 
-    test('client-side roles confirm & rate completed, unrated work', () {
+    test('client admin, POC, manager, and super admin can rate completed work', () {
       final done = item(row(status: 'completed', approval: 'completed', technician: tech));
       expect(taskActionsFor(done, user(UserRole.clientAdmin, 8)), contains(TaskAction.rate));
+      expect(taskActionsFor(done, user(UserRole.client, 5)), contains(TaskAction.rate));
+      expect(taskActionsFor(done, user(UserRole.superAdmin, 1)), contains(TaskAction.rate));
+      expect(taskActionsFor(done, user(UserRole.manager, 1)), contains(TaskAction.rate));
+      expect(taskActionsFor(done, user(UserRole.client, 8)), isNot(contains(TaskAction.rate)));
       final rated = item(row(status: 'completed', approval: 'completed', technician: tech, rating: 4));
       expect(taskActionsFor(rated, user(UserRole.clientAdmin, 8)), isNot(contains(TaskAction.rate)));
+      expect(taskActionsFor(rated, user(UserRole.superAdmin, 1)), isNot(contains(TaskAction.rate)));
     });
 
-    test('super admin keeps controls on closed tickets; managers do not', () {
+    test('closed tickets show only Service Report for all roles', () {
       final closed = item(row(status: 'closed', approval: 'confirmed', technician: tech));
-      expect(taskActionsFor(closed, user(UserRole.superAdmin, 1)), contains(TaskAction.status));
+      expect(taskActionsFor(closed, user(UserRole.superAdmin, 1)), [TaskAction.serviceReport]);
       expect(taskActionsFor(closed, user(UserRole.manager, 1)), [TaskAction.serviceReport]);
     });
 
@@ -182,22 +192,29 @@ void main() {
       );
       expect(held.activeHold?.id, 30);
       final a = taskActionsFor(held, user(UserRole.technician, 4));
-      expect(a, contains(TaskAction.startWork));
+      expect(a, contains(TaskAction.resume));
+      expect(a, isNot(contains(TaskAction.startWork)));
       expect(a, isNot(contains(TaskAction.hold)));
     });
 
-    test('task details keep every card action and add Delete for managers on open tasks', () {
+    test('task details keep every card action and add Delete only for superAdmin on open tasks', () {
       final open = item(row(technician: tech));
-      final manager = user(UserRole.manager, 1);
+      final superAdmin = user(UserRole.superAdmin, 1);
       expect(
-        taskDetailActionsFor(open, manager),
-        [...taskActionsFor(open, manager), TaskAction.delete],
+        taskDetailActionsFor(open, superAdmin),
+        [...taskActionsFor(open, superAdmin), TaskAction.delete],
       );
-      for (final role in [UserRole.seniorTechnician, UserRole.technician, UserRole.clientAdmin, UserRole.client]) {
+      for (final role in [
+        UserRole.manager,
+        UserRole.seniorTechnician,
+        UserRole.technician,
+        UserRole.clientAdmin,
+        UserRole.client,
+      ]) {
         expect(taskDetailActionsFor(open, user(role, 4)), isNot(contains(TaskAction.delete)), reason: '$role');
       }
       final started = item(row(status: 'in_progress', technician: tech));
-      expect(taskDetailActionsFor(started, manager), isNot(contains(TaskAction.delete)));
+      expect(taskDetailActionsFor(started, superAdmin), isNot(contains(TaskAction.delete)));
     });
 
     test('task details expose the technician workflow to the assignee', () {
@@ -206,7 +223,11 @@ void main() {
       final working = item(row(status: 'in_progress', technician: tech));
       expect(
         taskDetailActionsFor(working, me),
-        containsAll([TaskAction.addScreenshot, TaskAction.complete, TaskAction.hold]),
+        containsAll([TaskAction.complete, TaskAction.hold]),
+      );
+      expect(
+        taskDetailActionsFor(working, me),
+        isNot(contains(TaskAction.addScreenshot)),
       );
     });
 
@@ -218,38 +239,44 @@ void main() {
       );
       expect(
         taskDetailActionsFor(item(row(technician: tech)), user(UserRole.superAdmin, 1)),
-        containsAll([TaskAction.escalate, TaskAction.unassign, TaskAction.status, TaskAction.delete]),
+        containsAll([TaskAction.escalate, TaskAction.status, TaskAction.delete]),
       );
       final done = item(row(status: 'completed', approval: 'completed', technician: tech));
       expect(taskDetailActionsFor(done, user(UserRole.client, 5)), contains(TaskAction.rate));
     });
 
-    test('priority star is editable only for triage roles', () {
+    test('priority star is editable only for super admin, manager, client admin, and POC', () {
       final open = item(row(status: 'in_progress', technician: tech));
       final closed = item(row(status: 'closed', approval: 'confirmed', technician: tech));
+      expect(canToggleTaskPriority(open, UserRole.superAdmin), isTrue);
       expect(canToggleTaskPriority(open, UserRole.manager), isTrue);
-      expect(canToggleTaskPriority(open, UserRole.seniorTechnician), isTrue);
+      expect(canToggleTaskPriority(open, UserRole.clientAdmin), isTrue);
+      expect(canToggleTaskPriority(open, UserRole.client), isTrue);
+      expect(canToggleTaskPriority(open, UserRole.seniorTechnician), isFalse);
       expect(canToggleTaskPriority(open, UserRole.technician), isFalse);
-      expect(canToggleTaskPriority(open, UserRole.client), isFalse);
-      expect(canToggleTaskPriority(open, UserRole.clientAdmin), isFalse);
-      expect(canToggleTaskPriority(closed, UserRole.superAdmin), isTrue);
+      expect(canToggleTaskPriority(closed, UserRole.superAdmin), isFalse);
       expect(canToggleTaskPriority(closed, UserRole.manager), isFalse);
+      expect(canToggleTaskPriority(closed, UserRole.clientAdmin), isFalse);
     });
 
     test('card Assign shows only for assigning roles', () {
       final open = item(row(status: 'in_progress', technician: tech));
       final closed = item(row(status: 'closed', approval: 'confirmed', technician: tech));
       expect(canAssignFromCard(open, UserRole.manager), isTrue);
-      expect(canAssignFromCard(open, UserRole.seniorTechnician), isTrue);
+      expect(canAssignFromCard(open, UserRole.seniorTechnician), isFalse);
       expect(canAssignFromCard(open, UserRole.technician), isFalse);
       expect(canAssignFromCard(open, UserRole.client), isFalse);
-      expect(canAssignFromCard(closed, UserRole.superAdmin), isTrue);
+      expect(canAssignFromCard(closed, UserRole.superAdmin), isFalse);
       expect(canAssignFromCard(closed, UserRole.seniorTechnician), isFalse);
     });
 
     test('menu items follow the role', () {
-      expect(taskMenuFor(UserRole.manager), TaskMenuItem.values);
-      expect(taskMenuFor(UserRole.seniorTechnician), [TaskMenuItem.assign]);
+      expect(taskMenuFor(UserRole.superAdmin), TaskMenuItem.values);
+      expect(
+        taskMenuFor(UserRole.manager),
+        [TaskMenuItem.assign, TaskMenuItem.status, TaskMenuItem.edit],
+      );
+      expect(taskMenuFor(UserRole.seniorTechnician), isEmpty);
       expect(taskMenuFor(UserRole.client), isEmpty);
     });
   });

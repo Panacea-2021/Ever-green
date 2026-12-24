@@ -11,7 +11,14 @@ import '../../../amcs/data/equipment_provider.dart';
 import '../../data/xlsx_template.dart';
 
 class UploadEquipmentsScreen extends ConsumerStatefulWidget {
-  const UploadEquipmentsScreen({super.key});
+  const UploadEquipmentsScreen({
+    super.key,
+    @visibleForTesting this.filePickerOverride,
+    @visibleForTesting this.isWebOverride,
+  });
+
+  final Future<PlatformFile?> Function()? filePickerOverride;
+  final bool? isWebOverride;
 
   @override
   ConsumerState<UploadEquipmentsScreen> createState() =>
@@ -57,7 +64,7 @@ class _UploadEquipmentsScreenState
             if (!kIsWeb)
               Positioned.fill(
                 child: Image.asset(
-                  'assets/images/home_bg.png',
+                  'assets/images/home_bg.webp',
                   fit: BoxFit.cover,
                   color: Colors.white.withValues(alpha: 0.78),
                   colorBlendMode: BlendMode.srcOver,
@@ -139,7 +146,7 @@ class _UploadEquipmentsScreenState
         mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Image.asset(
-            'assets/images/upload_illustration.png',
+            'assets/images/upload_illustration.webp',
             width: compact ? 76 : 180,
             height: compact ? 76 : 180,
             fit: BoxFit.contain,
@@ -191,18 +198,22 @@ class _UploadEquipmentsScreenState
 
   Widget _buildCompanyPickers(List<Company> companies) {
     final names = {for (final c in companies) c.name}.toList()..sort();
-    final branches = selectedCompany == null
+    final safeCompany =
+        names.contains(selectedCompany) ? selectedCompany : null;
+    final branches = safeCompany == null
         ? <String>[]
         : ({
             for (final c in companies)
-              if (c.name == selectedCompany) _branchOf(c),
+              if (c.name == safeCompany) _branchOf(c),
           }.toList()
           ..sort());
+    final safeBranch =
+        branches.contains(selectedBranch) ? selectedBranch : null;
     return Column(
       children: [
         _pillDropdown(
           hint: 'Company Name',
-          value: selectedCompany,
+          value: safeCompany,
           items: names,
           onChanged: (v) => setState(() {
             selectedCompany = v;
@@ -215,9 +226,9 @@ class _UploadEquipmentsScreenState
         ),
         const SizedBox(height: kIsWeb ? 8 : 19),
         _pillDropdown(
-          key: ValueKey('branch-$selectedCompany'),
+          key: ValueKey('branch-$safeCompany'),
           hint: 'Branch Name',
-          value: selectedBranch,
+          value: safeBranch,
           items: branches,
           onChanged: (v) => setState(() => selectedBranch = v),
         ),
@@ -504,25 +515,32 @@ class _UploadEquipmentsScreenState
     );
   }
 
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
+
   Future<void> _pickFile() async {
     try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['xlsx', 'xls'],
-        withData: kIsWeb,
-      );
-      final file = result?.files.singleOrNull;
+      final PlatformFile? file;
+      if (widget.filePickerOverride != null) {
+        file = await widget.filePickerOverride!();
+      } else {
+        final result = await FilePicker.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: const ['xlsx', 'xls'],
+          withData: true,
+        );
+        file = result?.files.singleOrNull;
+      }
       if (file == null) return;
-      if (kIsWeb && file.bytes == null) {
+      final hasPath = !_isWeb && file.path != null && file.path!.isNotEmpty;
+      if (file.bytes == null && !hasPath) {
         _snack('Could not read the selected file. Please try again.',
             error: true,);
         return;
       }
-      if (!kIsWeb && file.path == null) return;
       setState(() {
-        uploadedFileName = file.name;
-        uploadedFilePath = kIsWeb ? null : file.path;
-        uploadedFileBytes = kIsWeb ? file.bytes : null;
+        uploadedFileName = file!.name;
+        uploadedFilePath = hasPath ? file.path : null;
+        uploadedFileBytes = file.bytes;
       });
       _snack('File selected: ${file.name}');
     } catch (e) {
@@ -537,7 +555,7 @@ class _UploadEquipmentsScreenState
         equipmentTemplateHeaders,
         rows: equipmentSampleRows,
       );
-      if (path != null) {
+      if (path != null || _isWeb) {
         _snack(
             'Sample Excel saved. Replace the example rows with your equipment.',);
       }
@@ -548,12 +566,14 @@ class _UploadEquipmentsScreenState
 
   void _snack(String message, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: error ? Colors.red.shade400 : _green,
-      ),
-    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: error ? Colors.red.shade400 : _green,
+        ),
+      );
   }
 
   Widget _buildSubmitButton() {
@@ -603,7 +623,8 @@ class _UploadEquipmentsScreenState
     final fileName = uploadedFileName;
     final path = uploadedFilePath;
     final bytes = uploadedFileBytes;
-    if (fileName == null || (kIsWeb ? bytes == null : path == null)) {
+    if (fileName == null ||
+        (bytes == null && (_isWeb || path == null || path.isEmpty))) {
       _snack('Please choose an Excel (.xlsx) file', error: true);
       return;
     }
@@ -621,9 +642,19 @@ class _UploadEquipmentsScreenState
           );
       ref.invalidate(equipmentsProvider);
       if (!mounted) return;
+      setState(() => isUploading = false);
       if (result.errors.isEmpty) {
         _snack('Equipment data uploaded successfully!');
-        context.pop();
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          setState(() {
+            uploadedFileName = null;
+            uploadedFilePath = null;
+            uploadedFileBytes = null;
+          });
+          await showUploadResultDialog(context, result);
+        }
         return;
       }
       await showUploadResultDialog(context, result);

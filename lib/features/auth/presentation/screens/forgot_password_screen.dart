@@ -78,7 +78,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
               child: Container(
                 decoration: const BoxDecoration(
                   image: DecorationImage(
-                    image: AssetImage('assets/images/login_bg.png'),
+                    image: AssetImage('assets/images/login_bg.webp'),
                     fit: BoxFit.cover,
                   ),
                 ),
@@ -132,7 +132,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                         const SizedBox(height: 13),
                         // Subtitle
                         Text(
-                          'We will email your password to your registered email',
+                          'Enter your phone number. We will email the password '
+                          'to the email linked with that number.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontFamily: 'Montserrat',

@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/permissions.dart';
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/models/backend_models.dart' show Company, ServiceTask;
 import '../../../../core/router/routes.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../../core/widgets/scaffold_with_bottom_nav.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/count_badge.dart';
@@ -13,6 +15,9 @@ import '../../../../shared/widgets/app_drawer.dart';
 import '../../../../shared/widgets/custom_menu_icon.dart';
 import '../../../../web/theme/web_tokens.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
+import '../../../profile/data/my_companies_provider.dart';
+import '../../data/task_board_snapshot.dart';
 import '../../data/task_provider.dart';
 import '../../domain/models/task_item.dart';
 import '../widgets/task_action_handler.dart';
@@ -40,28 +45,114 @@ class TaskBoardScreen extends ConsumerStatefulWidget {
   /// Tab selected when the screen opens (null = All).
   final TaskStatus? initialStatus;
 
+  /// When true, opens directly on the Confirmed tab.
+  final bool initialConfirmed;
+
   /// Optional personal scope (Super Admin "My Tasks" / "My Service Tasks"
   /// modules). Null keeps the default role-based board.
   final TaskBoardScope? scope;
+
+  /// Optional title override (e.g. "Task History" when opened from Profile).
+  final String? titleOverride;
+
+  /// Opens the mobile board on the "Completed" filter (from the home grid).
+  final bool initiallyCompleted;
 
   const TaskBoardScreen({
     super.key,
     this.isRootTab = false,
     this.initialStatus,
+    this.initialConfirmed = false,
     this.scope,
+    this.titleOverride,
+    this.initiallyCompleted = false,
   });
 
   @override
   ConsumerState<TaskBoardScreen> createState() => _TaskBoardScreenState();
 }
 
+enum _MobileTaskFilter {
+  all,
+  open,
+  hold,
+  inProgress,
+  completed,
+  confirmed,
+  deleted,
+}
+
 class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   static const Color _green = Color(0xFF106220);
   String _query = '';
-  late TaskStatus? _statusFilter = widget.initialStatus;
+  TaskStatus? _statusFilter;
+  late _MobileTaskFilter _mobileFilter;
+
+  /// Inclusive created-at filter (same as website Task Board).
+  DateTimeRange? _dateRange;
+
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final Map<_MobileTaskFilter, GlobalKey> _chipKeys = {
+    for (final f in _MobileTaskFilter.values) f: GlobalKey(),
+  };
+
+  void _scrollSelectedChipIntoView({bool animate = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _chipKeys[_mobileFilter]?.currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.5,
+        duration: animate ? const Duration(milliseconds: 220) : Duration.zero,
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  _MobileTaskFilter _filterFromStatus(TaskStatus? s) {
+    if (s == null) return _MobileTaskFilter.all;
+    switch (s) {
+      case TaskStatus.open:
+        return _MobileTaskFilter.open;
+      case TaskStatus.hold:
+        return _MobileTaskFilter.hold;
+      case TaskStatus.inProgress:
+        return _MobileTaskFilter.inProgress;
+      case TaskStatus.closed:
+        return _MobileTaskFilter.confirmed;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _statusFilter = widget.initialStatus;
+    _mobileFilter = _initialMobileFilter();
+    _scrollSelectedChipIntoView(animate: false);
+  }
+
+  _MobileTaskFilter _initialMobileFilter() => widget.initiallyCompleted
+      ? _MobileTaskFilter.completed
+      : _filterFromStatus(widget.initialStatus);
+
+  @override
+  void didUpdateWidget(covariant TaskBoardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialStatus != widget.initialStatus ||
+        oldWidget.initiallyCompleted != widget.initiallyCompleted) {
+      _statusFilter = widget.initialStatus;
+      _mobileFilter = _initialMobileFilter();
+      _scrollSelectedChipIntoView();
+    }
+  }
 
   /// The "Deleted" chip (Super Admin / Manager) lists soft-deleted tickets.
   bool _deletedTab = false;
+
+  /// The "Confirmed" chip lists fully closed/confirmed tickets.
+  bool _confirmedTab = false;
+  static const String _confirmedLabel = 'Confirmed';
 
   TaskActionHandler get _handler => TaskActionHandler(
         context,
@@ -75,14 +166,38 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   Widget build(BuildContext context) {
     final role = ref.watch(currentUserRoleProvider);
     final user = ref.watch(currentUserProvider);
-    final async = ref.watch(taskItemsProvider);
+    final async = ref.watch(taskBoardItemsProvider);
     final all = async.value ?? const <TaskItem>[];
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final techCompanyBranches = [
+      for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
+    ];
 
     Iterable<TaskItem> scoped = all;
     // Super Admin personal modules ("My Tasks" / "My Service Tasks") apply
     // an explicit scope instead of the role-based default.
     bool taskInScope(TaskItem t) {
       if (widget.scope == TaskBoardScope.assignedToMe) {
+        if (role.isTechnicianLevel) {
+          return t.visibleToTechnician(
+            user?.backendId ?? 0,
+            technicianBranch: user?.branchName,
+            technicianLocation: user?.location,
+            technicianCompanyBranches: techCompanyBranches,
+            knownBranches: knownBranches,
+          );
+        }
+        // Website My Tasks for EG Manager is the tickets they raised
+        // (client id), not tickets assigned to them as an engineer.
+        if (!kIsWeb && role == UserRole.manager) {
+          return t.clientId != null && t.clientId == user?.backendId;
+        }
         return t.technicianId != null && t.technicianId == user?.backendId;
       }
       if (widget.scope == TaskBoardScope.raisedByMe) {
@@ -91,83 +206,153 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
       return true;
     }
 
+    final clientCompanies = _clientCompaniesFor(role, user);
     if (widget.scope != null) {
       scoped = all.where(taskInScope);
-    } else if (role.isTechnicianLevel && role != UserRole.seniorTechnician) {
-      scoped = all.where(
-        (t) => t.technicianId != null && t.technicianId == user?.backendId,
-      );
-    } else if (role == UserRole.client) {
-      scoped = all.where(
-        (t) => t.clientId != null && t.clientId == user?.backendId,
+      if (!kIsWeb && role == UserRole.seniorTechnician) {
+        final seen = <String>{};
+        scoped = scoped.where((t) {
+          final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
+          return seen.add(key);
+        });
+      }
+      if (!kIsWeb &&
+          (role == UserRole.coldRoomTechnician ||
+              role == UserRole.clientAdmin ||
+              role == UserRole.technician)) {
+        scoped = scoped.where((t) => !t.isDeleted);
+      }
+    } else {
+      scoped = scopeTasksForUserBoard(
+        all,
+        user: user,
+        role: role,
+        knownBranches: knownBranches,
+        clientCompanies: clientCompanies,
       );
     }
 
-    final searched = scoped.where((t) => t.matchesQuery(_query)).toList();
+    final searched = scoped
+        .where((t) => t.matchesQuery(_query) && _matchesDateRange(t))
+        .toList();
+    bool matchesMobileFilter(TaskItem t) {
+      switch (_mobileFilter) {
+        case _MobileTaskFilter.all:
+          return true;
+        case _MobileTaskFilter.open:
+          return t.status == TaskStatus.open;
+        case _MobileTaskFilter.hold:
+          return t.status == TaskStatus.hold;
+        case _MobileTaskFilter.inProgress:
+          return t.status == TaskStatus.inProgress;
+        case _MobileTaskFilter.completed:
+          return t.isCompleted;
+        case _MobileTaskFilter.confirmed:
+          return t.serviceStatus == ServiceStatus.closed;
+        case _MobileTaskFilter.deleted:
+          return false;
+      }
+    }
+
     final visible = searched.where((t) {
-      return _statusFilter == null || t.status == _statusFilter;
+      if (kIsWeb) {
+        return _statusFilter == null || t.status == _statusFilter;
+      }
+      return matchesMobileFilter(t);
     }).toList()
       ..sort((a, b) {
-        // Overdue first, then priority, then newest.
-        final ao = a.isOverdue() ? 1 : 0;
-        final bo = b.isOverdue() ? 1 : 0;
-        if (ao != bo) return bo - ao;
-        if (a.priority.rank != b.priority.rank) {
-          return b.priority.rank - a.priority.rank;
-        }
+        // Latest created task always on top.
         return b.createdAt.compareTo(a.createdAt);
       });
 
-    final canSeeDeleted =
-        role == UserRole.superAdmin || role == UserRole.manager;
-    final showDeleted = canSeeDeleted && _deletedTab;
-    final deletedCount = canSeeDeleted
-        ? ref
-            .watch(deletedTasksProvider)
-            .valueOrNull
-            ?.map(TaskItem.fromService)
-            .where((t) => taskInScope(t) && t.matchesQuery(_query))
-            .length
-        : null;
+    // The Deleted list is visible to every role; each role only sees the
+    // deleted tasks its own data visibility allows.
+    final deletedAsync = ref.watch(deletedTaskBoardProvider);
+    final deletedItems = (deletedAsync.valueOrNull ?? const [])
+        .map(TaskItem.fromService)
+        .where((t) => t.matchesQuery(_query) && _matchesDateRange(t))
+        .toList();
+    final scopedDeleted = scopeTasksForUserBoard(
+      deletedItems,
+      user: user,
+      role: role,
+      isWeb: kIsWeb,
+      includeDeleted: true,
+      knownBranches: knownBranches,
+      clientCompanies: clientCompanies,
+    );
+    final showDeleted =
+        kIsWeb ? _deletedTab : _mobileFilter == _MobileTaskFilter.deleted;
+    final deletedCount = scopedDeleted.length;
     final loaded = async.hasValue;
     final counts = <String, int?>{
       'All': loaded ? searched.length : null,
-      for (final (label, status) in _statusChips)
-        label: loaded ? searched.where((t) => t.status == status).length : null,
+      'Open': loaded
+          ? searched.where((t) => t.status == TaskStatus.open).length
+          : null,
+      'Hold': loaded
+          ? searched.where((t) => t.status == TaskStatus.hold).length
+          : null,
+      'In Progress': loaded
+          ? searched.where((t) => t.status == TaskStatus.inProgress).length
+          : null,
+      'Completed':
+          loaded ? searched.where((t) => t.isCompleted).length : null,
+      'Confirmed': loaded
+          ? searched
+              .where((t) => t.serviceStatus == ServiceStatus.closed)
+              .length
+          : null,
       _deletedLabel: deletedCount,
     };
     final selectedLabel = showDeleted
         ? _deletedLabel
-        : _statusFilter == null
-            ? 'All'
-            : _statusChips.firstWhere((c) => c.$2 == _statusFilter).$1;
+        : _mobileFilterChips
+            .firstWhere(
+              (c) => c.$2 == _mobileFilter,
+              orElse: () => const ('All', _MobileTaskFilter.all),
+            )
+            .$1;
     final selectedCount = counts[selectedLabel];
 
-    final title = widget.scope == TaskBoardScope.assignedToMe
-        ? 'My Tasks'
-        : widget.scope == TaskBoardScope.raisedByMe
-            ? 'My Service Tasks'
-            : role.isTechnicianLevel && role != UserRole.seniorTechnician
-                ? 'My Tasks'
-                : role.isClientSide
-                    ? 'My Service Tasks'
-                    : role == UserRole.seniorTechnician
-                        ? 'Team Tasks'
-                        : 'Task Board';
+    final title = widget.titleOverride ??
+        (widget.scope == TaskBoardScope.assignedToMe
+            ? 'My Tasks'
+            : widget.scope == TaskBoardScope.raisedByMe
+                ? 'My Service Tasks'
+                : role.isTechnicianLevel
+                    ? 'My Tasks'
+                    : role.isClientSide
+                        ? 'My Service Tasks'
+                        : role == UserRole.seniorTechnician
+                            ? 'Team Tasks'
+                            : 'Task Board');
 
     if (kIsWeb) {
       final searched = scoped.where((t) => t.matchesQuery(_query)).toList();
       return _webBuild(title, searched, visible, role, all, async);
     }
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final state = _scaffoldKey.currentState;
+        if (state != null && state.isDrawerOpen) {
+          state.closeDrawer();
+          return;
+        }
+        context.go(Routes.home);
+      },
+      child: Scaffold(
+      key: _scaffoldKey,
       backgroundColor: Colors.white,
       drawer: widget.isRootTab ? const AppDrawer() : null,
       body: Stack(
         children: [
           Positioned.fill(
             child: Image.asset(
-              'assets/images/home_bg.png',
+              'assets/images/home_bg.webp',
               fit: BoxFit.cover,
               color: Colors.white.withValues(alpha: 0.7),
               colorBlendMode: BlendMode.srcOver,
@@ -181,7 +366,8 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
               children: [
                 _header(title, visible.length, role),
                 _searchBar(),
-                _filters(canSeeDeleted, counts),
+                _dateRangeBar(),
+                _filters(true, counts),
                 const SizedBox(height: 4),
                 if (selectedCount != null) ...[
                   CountHeader(
@@ -201,6 +387,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                       color: _green,
                       onRefresh: () async {
                         ref.invalidate(tasksProvider);
+                        ref.invalidate(taskTimelineProvider);
                         await ref.read(tasksProvider.future);
                       },
                       child: all.isEmpty && async.isLoading
@@ -217,7 +404,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
           ),
         ],
       ),
-    );
+    ),);
   }
 
   static const _webFilters = <(String, TaskStatus?, IconData, Color)>[
@@ -264,6 +451,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
               color: _green,
               onRefresh: () async {
                 ref.invalidate(tasksProvider);
+                ref.invalidate(taskTimelineProvider);
                 await ref.read(tasksProvider.future);
               },
               child: body,
@@ -277,6 +465,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   Widget _webHeader(String title, int count, UserRole role) {
     final canCreate = Permissions.canRaiseTasks(role);
     return Container(
+      key: const ValueKey('task-board-web-header'),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
@@ -372,9 +561,8 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                   ],
                 );
                 final tools = Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(width: 300, child: _webSearch()),
+                    Expanded(child: _webSearch()),
                     if (canCreate) ...[
                       const SizedBox(width: 12),
                       _addPill(),
@@ -384,14 +572,21 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                 if (c.maxWidth < 760) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [heading, const SizedBox(height: 14), tools],
+                    children: [
+                      heading,
+                      const SizedBox(height: 14),
+                      SizedBox(width: double.infinity, child: tools),
+                    ],
                   );
                 }
                 return Row(
                   children: [
                     Expanded(child: heading),
                     const SizedBox(width: 16),
-                    tools,
+                    SizedBox(
+                      width: canCreate ? 400 : 300,
+                      child: tools,
+                    ),
                   ],
                 );
               },
@@ -559,10 +754,14 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   }
 
   Widget _webTaskCard(TaskItem t, UserRole role) {
+    final user = ref.watch(currentUserProvider);
     return _WebTaskCard(
       task: t,
       onTap: () => context.push('${Routes.taskDetails}/${t.id}'),
       onReport: () => _handler.serviceReport(t),
+      onAccept: canAcceptFromCard(t, user)
+          ? () => _handler.run(t, TaskAction.accept)
+          : null,
       onAssign: canAssignFromCard(t, role)
           ? () => _handler.assign(t, reassign: t.hasAssignee)
           : null,
@@ -582,7 +781,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
             builder: (ctx) => widget.isRootTab
                 ? CustomMenuIcon(onTap: () => Scaffold.of(ctx).openDrawer())
                 : GestureDetector(
-                    onTap: () => context.pop(),
+                    onTap: () => context.go(Routes.home),
                     child: Container(
                       width: 42,
                       height: 42,
@@ -681,104 +880,238 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
 
   Widget _searchBar() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Material(
         color: Colors.grey.shade100,
         borderRadius: BorderRadius.circular(28),
         child: TextField(
           onChanged: (v) => setState(() => _query = v),
           style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14),
-          decoration: const InputDecoration(
-            hintText: 'Search Tasks',
-            prefixIcon: Icon(Icons.search, color: Color(0xFF9B9B9B)),
+          decoration: InputDecoration(
+            hintText: AppLocalizations.of(context)?.searchTasks ?? 'Search Tasks',
+            prefixIcon: const Icon(Icons.search, color: Color(0xFF9B9B9B)),
             border: InputBorder.none,
-            contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
           ),
         ),
       ),
     );
   }
 
-  static const _statusChips = <(String, TaskStatus)>[
-    ('Open', TaskStatus.open),
-    ('Hold', TaskStatus.hold),
-    ('In Progress', TaskStatus.inProgress),
-    ('Closed', TaskStatus.closed),
+  Widget _dateRangeBar() {
+    final range = _dateRange;
+    final active = range != null;
+    final label = active
+        ? '${_formatBoardDate(range.start)} – ${_formatBoardDate(range.end)}'
+        : 'Custom date range';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(28),
+          onTap: _pickDateRange,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            height: 44,
+            decoration: BoxDecoration(
+              color: active ? const Color(0xFFEAF4EC) : Colors.grey.shade100,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(
+                color: active ? _green.withValues(alpha: 0.45) : const Color(0xFFE0E0E0),
+                width: active ? 1.3 : 1,
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(14, 0, 10, 0),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.calendar_month_rounded,
+                  size: 20,
+                  color: active ? _green : const Color(0xFF9B9B9B),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 13.5,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      color: active
+                          ? const Color(0xFF1F1F1F)
+                          : const Color(0xFF9B9B9B),
+                    ),
+                  ),
+                ),
+                if (active)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _dateRange = null),
+                    child: const Padding(
+                      padding: EdgeInsets.all(6),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: Color(0xFF9B9B9B),
+                      ),
+                    ),
+                  )
+                else
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: Color(0xFF9B9B9B),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      initialDateRange: _dateRange,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 2, 12, 31),
+      helpText: 'Select start and end date',
+      saveText: 'Apply',
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: _green,
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: Color(0xFF1F1F1F),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _dateRange = DateTimeRange(
+        start: DateTime(picked.start.year, picked.start.month, picked.start.day),
+        end: DateTime(picked.end.year, picked.end.month, picked.end.day),
+      );
+    });
+  }
+
+  bool _matchesDateRange(TaskItem t) {
+    final range = _dateRange;
+    if (range == null) return true;
+    final created = DateTime(
+      t.createdAt.year,
+      t.createdAt.month,
+      t.createdAt.day,
+    );
+    return !created.isBefore(range.start) && !created.isAfter(range.end);
+  }
+
+  static String _formatBoardDate(DateTime d) {
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    return '$dd-$mm-${d.year}';
+  }
+
+  static const _mobileFilterChips = <(String, _MobileTaskFilter)>[
+    ('All', _MobileTaskFilter.all),
+    ('Open', _MobileTaskFilter.open),
+    ('Hold', _MobileTaskFilter.hold),
+    ('In Progress', _MobileTaskFilter.inProgress),
+    ('Completed', _MobileTaskFilter.completed),
+    ('Confirmed', _MobileTaskFilter.confirmed),
   ];
 
   /// Rounded status chips with "All" first, then "Deleted" for
   /// [canSeeDeleted]; the active chip is filled green. Each shows its
   /// [counts] entry once loaded.
   Widget _filters(bool canSeeDeleted, Map<String, int?> counts) {
-    final chips = <MapEntry<String, TaskStatus?>>[
-      const MapEntry('All', null),
-      for (final (label, status) in _statusChips) MapEntry(label, status),
-      if (canSeeDeleted) const MapEntry(_deletedLabel, null),
+    final chips = <(String, _MobileTaskFilter)>[
+      ..._mobileFilterChips,
+      if (canSeeDeleted) (_deletedLabel, _MobileTaskFilter.deleted),
     ];
     return SizedBox(
       height: 44,
-      child: ListView.separated(
+      child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: chips.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (_, i) {
-          final isDeletedChip = chips[i].key == _deletedLabel;
-          final sel = isDeletedChip
-              ? _deletedTab
-              : !_deletedTab && _statusFilter == chips[i].value;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() {
-              _deletedTab = isDeletedChip;
-              if (!isDeletedChip) _statusFilter = chips[i].value;
-            }),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-              decoration: BoxDecoration(
-                color: sel ? _green : Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: sel ? _green : const Color(0xFFE0E0E0),
-                  width: 1.2,
-                ),
-                boxShadow: sel
-                    ? [
-                        BoxShadow(
-                          color: _green.withValues(alpha: 0.25),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
+        child: Row(
+          children: [
+            for (var i = 0; i < chips.length; i++) ...[
+              if (i > 0) const SizedBox(width: 10),
+              Builder(builder: (_) {
+                final label = chips[i].$1;
+                final filter = chips[i].$2;
+                final sel = _mobileFilter == filter;
+                return GestureDetector(
+                  key: _chipKeys[filter],
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    setState(() {
+                      _mobileFilter = filter;
+                      _deletedTab = filter == _MobileTaskFilter.deleted;
+                    });
+                    _scrollSelectedChipIntoView();
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    alignment: Alignment.center,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: sel ? _green : Colors.white,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: sel ? _green : const Color(0xFFE0E0E0),
+                        width: 1.2,
+                      ),
+                      boxShadow: sel
+                          ? [
+                              BoxShadow(
+                                color: _green.withValues(alpha: 0.25),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontFamily: 'Montserrat',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: sel ? Colors.white : const Color(0xFF1F1F1F),
+                          ),
                         ),
-                      ]
-                    : null,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    chips[i].key,
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: sel ? Colors.white : const Color(0xFF1F1F1F),
+                        if (counts[label] != null) ...[
+                          const SizedBox(width: 6),
+                          CountBadge(
+                            counts[label]!,
+                            key: Key('taskStatusCount-$label'),
+                            onDark: sel,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  if (counts[chips[i].key] != null) ...[
-                    const SizedBox(width: 6),
-                    CountBadge(
-                      counts[chips[i].key]!,
-                      key: Key('taskStatusCount-${chips[i].key}'),
-                      onDark: sel,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          );
-        },
+                );
+              }),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -790,7 +1123,7 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
         widget.isRootTab ? ScaffoldWithBottomNav.bottomInset(context) : 24.0;
     final padding = EdgeInsets.fromLTRB(17, 8, 17, bottomPad);
 
-    if (_statusFilter != TaskStatus.open) {
+    if (_mobileFilter != _MobileTaskFilter.open) {
       return ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: padding,
@@ -861,26 +1194,55 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   }
 
   Widget _taskCard(TaskItem t, UserRole role) {
+    final user = ref.watch(currentUserProvider);
     return TaskBoardCard(
       task: t,
       onTap: () => context.push('${Routes.taskDetails}/${t.id}'),
       onReport: () => _handler.serviceReport(t),
+      onAccept: canAcceptFromCard(t, user)
+          ? () => _handler.run(t, TaskAction.accept)
+          : null,
       onAssign: canAssignFromCard(t, role)
           ? () => _handler.assign(t, reassign: t.hasAssignee)
-          : null,
-      onToggleStar: canToggleTaskPriority(t, role)
-          ? () => _handler.togglePriority(t)
           : null,
     );
   }
 
   static const String _deletedLabel = 'Deleted';
 
+  List<Company> _clientCompaniesFor(UserRole role, User? user) {
+    if (role != UserRole.client ||
+        (user?.companies.isNotEmpty ?? false) ||
+        !ref.exists(myCompaniesProvider)) {
+      return const [];
+    }
+    return ref.watch(myCompaniesProvider).valueOrNull ?? const <Company>[];
+  }
+
   Widget _deletedList() {
-    final async = ref.watch(deletedTasksProvider);
-    final tasks = (async.valueOrNull ?? const [])
-        .map(TaskItem.fromService)
-        .where((t) => t.matchesQuery(_query))
+    final role = ref.watch(currentUserRoleProvider);
+    final async = ref.watch(deletedTaskBoardProvider);
+    final user = ref.watch(currentUserProvider);
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    final clientCompanies = _clientCompaniesFor(role, user);
+    final tasks = scopeTasksForUserBoard(
+      (async.valueOrNull ?? const [])
+          .map(TaskItem.fromService)
+          .where((t) => t.matchesQuery(_query) && _matchesDateRange(t))
+          .toList(),
+      user: user,
+      role: role,
+      isWeb: kIsWeb,
+      includeDeleted: true,
+      knownBranches: knownBranches,
+      clientCompanies: clientCompanies,
+    )
         .toList()
       ..sort((a, b) {
         final ad = a.source?.deletedAt ?? a.createdAt;
@@ -905,7 +1267,15 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: EdgeInsets.fromLTRB(17, 8, 17, bottomPad),
                       itemCount: tasks.length,
-                      itemBuilder: (_, i) => DeletedTaskCard(task: tasks[i]),
+                      // Same card layout as the website's Deleted view: the
+                      // regular task card with Report only (no assign).
+                      itemBuilder: (_, i) => TaskBoardCard(
+                        task: tasks[i],
+                        onTap: () => context.push(
+                          '${Routes.taskDetails}/${tasks[i].id}',
+                        ),
+                        onReport: () => _handler.serviceReport(tasks[i]),
+                      ),
                     ),
     );
   }
@@ -946,16 +1316,19 @@ class _TaskBoardScreenState extends ConsumerState<TaskBoardScreen> {
   }
 
   Widget _empty() {
+    final message = _dateRange != null && _query.trim().isEmpty
+        ? 'No tasks in this date range'
+        : 'No tasks found';
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SizedBox(height: 120),
         Icon(Icons.inbox_outlined, size: 56, color: Colors.grey.shade400),
         const SizedBox(height: 12),
-        const Center(
+        Center(
           child: Text(
-            'No tasks found',
-            style: TextStyle(
+            message,
+            style: const TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 16,
               fontWeight: FontWeight.w600,
@@ -1161,6 +1534,7 @@ class _WebTaskCard extends StatefulWidget {
     required this.task,
     required this.onTap,
     required this.onReport,
+    this.onAccept,
     this.onAssign,
     this.onToggleStar,
   });
@@ -1168,6 +1542,7 @@ class _WebTaskCard extends StatefulWidget {
   final TaskItem task;
   final VoidCallback onTap;
   final VoidCallback onReport;
+  final VoidCallback? onAccept;
   final VoidCallback? onAssign;
   final VoidCallback? onToggleStar;
 
@@ -1178,7 +1553,7 @@ class _WebTaskCard extends StatefulWidget {
 class _WebTaskCardState extends State<_WebTaskCard> {
   static const Color _green = Color(0xFF106220);
   static const Color _red = Color(0xFFD32F2F);
-  static const String _fallbackImage = 'assets/images/task_img_1.png';
+  static const String _fallbackImage = 'assets/images/task_img_1.webp';
 
   bool _hover = false;
 
@@ -1257,6 +1632,23 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                           _pill(t.lifecycleLabel, statusColor, dot: true),
                           if (t.isIndividual)
                             _pill('Individual', const Color(0xFF125420)),
+                          if (t.hasTechnicianScreenshots)
+                            GestureDetector(
+                              key: ValueKey(
+                                'mobile-web-card-screenshot-pill-${t.id}',
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => showTaskImageViewer(
+                                context,
+                                t.technicianScreenshots,
+                              ),
+                              child: _pill(
+                                t.technicianScreenshots.length == 1
+                                    ? 'Completed Image'
+                                    : 'Completed Images (${t.technicianScreenshots.length})',
+                                const Color(0xFF1565C0),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -1315,6 +1707,12 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                             if (t.isIndividual) ...[
                               _infoRow(Icons.place_outlined, 'Address', t.address),
                               _infoRow(Icons.person_outline, 'Contact', t.contactName),
+                              if (t.companyName.isNotEmpty)
+                                _infoRow(
+                                  Icons.apartment_outlined,
+                                  'Company',
+                                  t.companyName,
+                                ),
                             ] else ...[
                               _infoRow(
                                 Icons.precision_manufacturing_outlined,
@@ -1323,7 +1721,7 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                               ),
                               _infoRow(Icons.apartment_outlined, 'Company', t.companyName),
                             ],
-                            _infoRow(Icons.tag, 'S.No', t.ticketNo),
+                            _infoRow(Icons.tag, 'S.No', t.displayTicketNo),
                           ],
                         ),
                       ),
@@ -1363,6 +1761,44 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.update_outlined,
+                            size: 14,
+                            color: Colors.black.withValues(alpha: 0.4),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: RichText(
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              text: TextSpan(
+                                style: const TextStyle(
+                                  fontFamily: 'Montserrat',
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: 'Updated At : ',
+                                    style: TextStyle(
+                                      color: Colors.black.withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: TaskBoardCard.formatDateTime(
+                                      t.lastUpdated,
+                                    ),
+                                    style: const TextStyle(color: WebTokens.ink),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       if (t.isOverdue()) ...[
                         const SizedBox(height: 8),
                         Container(
@@ -1394,8 +1830,22 @@ class _WebTaskCardState extends State<_WebTaskCard> {
                       Row(
                         children: [
                           Expanded(
-                            child: _button('Report', filled: true, onTap: widget.onReport),
+                            child: _button(
+                              'Report',
+                              filled: widget.onAccept == null,
+                              onTap: widget.onReport,
+                            ),
                           ),
+                          if (widget.onAccept != null) ...[
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _button(
+                                'Accept',
+                                filled: true,
+                                onTap: widget.onAccept!,
+                              ),
+                            ),
+                          ],
                           if (widget.onAssign != null) ...[
                             const SizedBox(width: 12),
                             Expanded(
@@ -1428,9 +1878,56 @@ class _WebTaskCardState extends State<_WebTaskCard> {
         child: Icon(Icons.build, size: 40, color: Colors.grey.shade400),
       ),
     );
+    final allMedia = t.allMediaImages;
     final url = t.imageUrl;
     final isPhoto = url.startsWith('http://') || url.startsWith('https://');
-    return isPhoto ? taskImage(url, fallback: fallback) : fallback;
+    final displayUrl =
+        isPhoto ? url : (allMedia.isNotEmpty ? allMedia.first : url);
+    final showPhoto =
+        displayUrl.startsWith('http://') || displayUrl.startsWith('https://');
+    final img = showPhoto ? taskImage(displayUrl, fallback: fallback) : fallback;
+    if (allMedia.isEmpty) return img;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showTaskImageViewer(context, allMedia),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          img,
+          Positioned(
+            right: 10,
+            bottom: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.photo_library_outlined,
+                    size: 12,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${allMedia.length}',
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _star(bool filled) {
@@ -1635,7 +2132,7 @@ class DeletedTaskCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          row('Ticket ID', t.ticketNo),
+          row('Ticket ID', t.displayTicketNo),
           row(t.isIndividual ? 'For' : 'Company', t.partyName),
           if (!t.isIndividual) row('Equipment', t.equipment),
           row('Issue type', s?.issueTypeLabel ?? ''),

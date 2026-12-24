@@ -42,11 +42,12 @@ class WebTable extends StatelessWidget {
           ),
           child: Row(
             children: [
-              for (final c in columns)
-                Expanded(
-                  flex: c.flex,
+              for (var j = 0; j < columns.length; j++)
+                _webTableColCell(
+                  columns[j],
+                  isLast: j == columns.length - 1,
                   child: Text(
-                    c.label.toUpperCase(),
+                    columns[j].label.toUpperCase(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -72,11 +73,12 @@ class WebTable extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  for (final c in columns)
-                    Expanded(
-                      flex: c.flex,
+                  for (var j = 0; j < columns.length; j++)
+                    _webTableColCell(
+                      columns[j],
+                      isLast: j == columns.length - 1,
                       child: Padding(
-                        padding: const EdgeInsets.only(right: 24),
+                        padding: const EdgeInsets.only(right: 12),
                         child: Container(
                           height: 12,
                           decoration: BoxDecoration(
@@ -151,12 +153,10 @@ class _WebTableRowState extends State<_WebTableRow> {
           child: Row(
             children: [
               for (var j = 0; j < widget.columns.length; j++)
-                Expanded(
-                  flex: widget.columns[j].flex,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: widget.cells[j],
-                  ),
+                _webTableColCell(
+                  widget.columns[j],
+                  isLast: j == widget.columns.length - 1,
+                  child: widget.cells[j],
                 ),
             ],
           ),
@@ -166,10 +166,28 @@ class _WebTableRowState extends State<_WebTableRow> {
   }
 }
 
+Widget _webTableColCell(
+  WebColumn col, {
+  required bool isLast,
+  required Widget child,
+}) {
+  final padded = isLast
+      ? child
+      : Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: child,
+        );
+  if (col.width != null) {
+    return SizedBox(width: col.width, child: padded);
+  }
+  return Expanded(flex: col.flex, child: padded);
+}
+
 class WebColumn {
-  const WebColumn(this.label, {this.flex = 1});
+  const WebColumn(this.label, {this.flex = 1, this.width});
   final String label;
   final int flex;
+  final double? width;
 }
 
 /// Convenience cell: plain text with the dashboard's body style.

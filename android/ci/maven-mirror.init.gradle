@@ -1,0 +1,36 @@
+// CI init script: rewrite Maven Central hosts to Google's public GCS mirror
+// to avoid HTTP 429s from repo.maven.apache.org.
+//
+// Do NOT rewrite plugins.gradle.org — portal-only plugins such as
+// org.gradle.kotlin.kotlin-dsl are not on Maven Central, and mapping the
+// portal URL to GCS breaks `flutter build apk`.
+def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2"
+
+def shouldMirror = { String url ->
+    url.startsWith("https://repo.maven.apache.org/maven2") ||
+        url.startsWith("https://repo1.maven.org/maven2")
+}
+
+def rewriteRepo = { ArtifactRepository repo ->
+    if (repo instanceof MavenArtifactRepository) {
+        def url = repo.url.toString()
+        if (shouldMirror(url)) {
+            repo.setUrl(mirrorUrl)
+        }
+    }
+}
+
+def rewriteRepos = { RepositoryHandler repos ->
+    repos.all { ArtifactRepository repo -> rewriteRepo(repo) }
+    repos.whenObjectAdded { ArtifactRepository repo -> rewriteRepo(repo) }
+}
+
+gradle.settingsEvaluated { settings ->
+    rewriteRepos(settings.pluginManagement.repositories)
+    rewriteRepos(settings.dependencyResolutionManagement.repositories)
+}
+
+gradle.beforeProject { project ->
+    rewriteRepos(project.buildscript.repositories)
+    rewriteRepos(project.repositories)
+}

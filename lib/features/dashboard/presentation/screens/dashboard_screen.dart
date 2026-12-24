@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../../shared/widgets/app_card.dart';
@@ -24,6 +25,7 @@ class DashboardScreen extends ConsumerWidget {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
+          ref.invalidate(tasksProvider);
           ref.invalidate(taskCountsProvider);
           ref.invalidate(dashboardDataProvider);
           try {
