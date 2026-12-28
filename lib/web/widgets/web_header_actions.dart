@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 /// Model for a single header action button.
 class WebHeaderAction {
@@ -23,14 +24,30 @@ class WebHeaderAction {
 class WebHeaderActionsNotifier extends ChangeNotifier {
   List<WebHeaderAction> _actions = const [];
   String? _pageKey;
+  String? _pageTitle;
 
   List<WebHeaderAction> get actions => _actions;
   String? get pageKey => _pageKey;
 
+  /// Pages that need an edit-specific heading (e.g. "Update Equipment") set
+  /// this; null keeps the frame's route-based title.
+  String? get pageTitle => _pageTitle;
+
   void setActions(List<WebHeaderAction> actions, {String? pageKey}) {
-    _actions = actions;
+    // Avoid notifyListeners on every page build — Create Task / form screens
+    // register header actions from build(), and a no-op notify caused a
+    // rebuild loop that made the module feel slow to open.
+    if (pageKey == _pageKey && _sameActions(_actions, actions)) return;
+    _actions = List<WebHeaderAction>.unmodifiable(actions);
     _pageKey = pageKey;
     notifyListeners();
+  }
+
+  void setTitle(String? title, {String? pageKey}) {
+    final changed = _pageTitle != title || (pageKey != null && pageKey != _pageKey);
+    _pageTitle = title;
+    if (pageKey != null) _pageKey = pageKey;
+    if (changed) notifyListeners();
   }
 
   /// Clears header actions. When called from route changes (no pageKey),
@@ -42,9 +59,27 @@ class WebHeaderActionsNotifier extends ChangeNotifier {
     if (pageKey != null && _pageKey != pageKey) {
       return;
     }
+    if (_actions.isEmpty && _pageTitle == null && _pageKey == null) return;
     _actions = const [];
+    _pageTitle = null;
     _pageKey = null;
     notifyListeners();
+  }
+
+  static bool _sameActions(
+    List<WebHeaderAction> a,
+    List<WebHeaderAction> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].label != b[i].label ||
+          a[i].icon != b[i].icon ||
+          a[i].isPrimary != b[i].isPrimary) {
+        return false;
+      }
+    }
+    return true;
   }
 }
 
@@ -71,11 +106,46 @@ mixin WebHeaderActionsMixin<T extends ConsumerStatefulWidget>
   void setHeaderActions(List<WebHeaderAction> actions) {
     // Schedule the action update for after the current build
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        final notifier = ref.read(webHeaderActionsProvider);
-        _cachedNotifier = notifier;
-        notifier.setActions(actions, pageKey: _pageKey);
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+      // A page kept alive under a pushed route (Company's List under Create
+      // Company) is still "current" on the shell navigator. It must not
+      // replace the visible page's header buttons.
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        final config = router.routerDelegate.currentConfiguration;
+        if (config.isNotEmpty) {
+          final top = config.last.matchedLocation;
+          final here = GoRouterState.of(context).matchedLocation;
+          if (here != top && !top.startsWith('$here/')) return;
+        }
       }
+      final notifier = ref.read(webHeaderActionsProvider);
+      _cachedNotifier = notifier;
+      notifier.setActions(actions, pageKey: _pageKey);
+    });
+  }
+
+  /// Overrides the module-frame heading while this page is current, e.g.
+  /// "Update Equipment" when editing. Pass null to keep the route title.
+  void setPageTitle(String? title) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        final config = router.routerDelegate.currentConfiguration;
+        if (config.isNotEmpty) {
+          final top = config.last.matchedLocation;
+          final here = GoRouterState.of(context).matchedLocation;
+          if (here != top && !top.startsWith('$here/')) return;
+        }
+      }
+      final notifier = ref.read(webHeaderActionsProvider);
+      _cachedNotifier = notifier;
+      notifier.setTitle(title, pageKey: _pageKey);
     });
   }
 
@@ -86,11 +156,7 @@ mixin WebHeaderActionsMixin<T extends ConsumerStatefulWidget>
     // `ref` cannot be read after the widget is disposed.
     final notifier = _cachedNotifier;
     final key = _pageKey;
-    if (notifier != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        notifier.clearActions(pageKey: key);
-      });
-    }
+    notifier?.clearActions(pageKey: key);
     super.dispose();
   }
 }
@@ -159,7 +225,8 @@ class _PrimaryActionButtonState extends State<_PrimaryActionButton> {
             borderRadius: BorderRadius.circular(10),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF106220).withValues(alpha: _hover ? 0.25 : 0.18),
+                color: const Color(0xFF106220)
+                    .withValues(alpha: _hover ? 0.25 : 0.18),
                 blurRadius: _hover ? 14 : 10,
                 offset: const Offset(0, 4),
               ),

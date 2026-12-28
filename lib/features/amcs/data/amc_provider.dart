@@ -1,9 +1,11 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
+import '../../upload/data/xlsx_template.dart';
 import '../../users/data/users_repository.dart';
 import '../domain/models/amc_contract.dart';
 
@@ -43,7 +45,7 @@ class CompanyInput {
   final String email;
   final String gstNumber;
   final String address;
-  final CompanyServiceType serviceType;
+  final CompanyServiceType? serviceType;
   final AmcType? amcType;
   final DateTime? startDate;
   final DateTime? endDate;
@@ -62,7 +64,7 @@ class CompanyInput {
   const CompanyInput({
     required this.name,
     required this.branchName,
-    required this.serviceType,
+    this.serviceType,
     this.email = '',
     this.gstNumber = '',
     this.address = '',
@@ -79,15 +81,16 @@ class CompanyInput {
 
   bool get isAmc => serviceType == CompanyServiceType.amc;
 
-  Map<String, dynamic> toBody() {
+  Map<String, dynamic> toBody({bool omitEmptyOptionals = false}) {
     String? opt(String v) => v.trim().isEmpty ? null : v.trim();
+    final branch = branchName.trim();
     return {
       'company_name': name.trim(),
-      'branch_name': branchName.trim(),
+      if (!omitEmptyOptionals || branch.isNotEmpty) 'branch_name': branch,
       if (opt(email) != null) 'company_email': opt(email),
       if (opt(gstNumber) != null) 'gst_number': gstNumber.trim().toUpperCase(),
       if (opt(address) != null) 'company_location': opt(address),
-      'service_type': serviceType.key,
+      if (serviceType != null) 'service_type': serviceType!.key,
       if (isAmc && amcType != null) 'amc_type': amcType!.key,
       if (isAmc && startDate != null) 'start_date': apiDate(startDate!),
       if (isAmc && endDate != null) 'end_date': apiDate(endDate!),
@@ -156,10 +159,14 @@ class AmcRepository {
   /// `emailSent` is whether the backend emailed a new client admin their
   /// login details.
   Future<({Company? company, bool emailSent})> createCompany(
-    CompanyInput input,
-  ) async {
+    CompanyInput input, {
+    bool omitEmptyOptionals = false,
+  }) async {
     final body = unwrap(
-      await _repo.api.post<dynamic>('user/createCompany', data: input.toBody()),
+      await _repo.api.post<dynamic>(
+        'user/createCompany',
+        data: input.toBody(omitEmptyOptionals: omitEmptyOptionals),
+      ),
     );
     return (
       company: _company(body),
@@ -230,9 +237,21 @@ class AmcRepository {
     List<int>? bytes,
     required String fileName,
   }) async {
-    final file = path != null
-        ? await MultipartFile.fromFile(path, filename: fileName)
-        : MultipartFile.fromBytes(bytes ?? const [], filename: fileName);
+    List<int>? rawBytes = bytes;
+    if (rawBytes == null && path != null) {
+      try {
+        rawBytes = await XFile(path).readAsBytes();
+      } catch (_) {}
+    }
+    final MultipartFile file;
+    if (rawBytes != null) {
+      final normalized = normalizeCompanyUploadWorkbook(
+        Uint8List.fromList(rawBytes),
+      );
+      file = MultipartFile.fromBytes(normalized, filename: fileName);
+    } else {
+      file = await MultipartFile.fromFile(path!, filename: fileName);
+    }
     final body = unwrap(
       await _repo.api.post<dynamic>(
         'user/uploadCompanyData',

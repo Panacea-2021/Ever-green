@@ -1,8 +1,8 @@
-import '../../amcs/domain/models/amc_contract.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
+import '../../amcs/domain/models/amc_contract.dart';
 import '../../auth/domain/models/user_model.dart';
 import 'dashboard_repository.dart';
 
@@ -90,10 +90,13 @@ class Trend {
 const int analyticsYearsBack = 2;
 
 DateTime? _createdAt(Map<String, dynamic> raw) =>
-    DateTime.tryParse('${raw['created_at'] ?? ''}')?.toLocal();
+    DateTime.tryParse('${raw['created_at'] ?? raw['createdAt'] ?? ''}')
+        ?.toLocal();
 
-bool _sameMonth(DateTime? d, DateTime month) =>
-    d != null && d.year == month.year && d.month == month.month;
+bool _sameMonth(DateTime? d, DateTime month) {
+  final local = d?.toLocal();
+  return local != null && local.year == month.year && local.month == month.month;
+}
 
 /// Builds monthly snapshots from January [analyticsYearsBack] years ago up to
 /// the current month. Every source is optional: one that the role can't read
@@ -107,16 +110,31 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
   List<Equipment>? equipment,
 }) {
   final out = <AnalyticsSnapshot>[];
-  final amcCompanies =
-      (companies ?? const <Company>[]).where((c) => c.isAmc).toList();
+  final activeAmcs = activeAmcCompanies(companies ?? const <Company>[]);
+  final seenTaskIds = <int>{};
+  final distinctTasks = tasks == null
+      ? null
+      : <ServiceTask>[
+          for (final t in tasks)
+            if (t.deletedAt == null && (t.id <= 0 || seenTaskIds.add(t.id))) t,
+        ];
 
   for (var m = DateTime(now.year - analyticsYearsBack);
       !m.isAfter(DateTime(now.year, now.month));
       m = DateTime(m.year, m.month + 1)) {
     final end = DateTime(m.year, m.month + 1);
-    bool existed(DateTime? created) => created == null || created.isBefore(end);
+    final isCurrent = m.year == now.year && m.month == now.month;
+    bool existed(DateTime? created) =>
+        created == null || created.toLocal().isBefore(end);
+    // The current month is the live user list, same numbers as the access-level
+    // cards. Earlier months count who already existed by that month.
+    bool countedThen(User user) {
+      if (isCurrent) return true;
+      final created = user.createdAt;
+      return created == null || created.toLocal().isBefore(end);
+    }
 
-    final alive = (users ?? const <User>[]).where((u) => existed(u.createdAt));
+    final alive = (users ?? const <User>[]).where(countedThen);
     int roles(bool Function(UserRole) test) =>
         alive.where((u) => test(u.role)).length;
 
@@ -124,35 +142,50 @@ List<AnalyticsSnapshot> buildAnalyticsHistory({
     var closed = 0;
     final stats = monthlyStats?.of(m);
     if (stats != null) {
+      // Database monthly stats are the chart source. Open and Closed are running
+      // totals, and the current month matches the Open and Confirmed cards.
       opened = stats.tasksCreated;
       closed = stats.tasksClosed;
-    } else if (tasks != null) {
-      for (final t in tasks) {
-        if (_sameMonth(t.createdAt, m)) opened++;
-        final closedAt = t.closedAt ??
-            t.resolvedAt ??
-            (t.status == TaskStatus.closed || t.status == TaskStatus.completed
-                ? t.updatedAt
-                : null);
-        if (_sameMonth(closedAt, m)) closed++;
+    } else if (distinctTasks != null) {
+      // Fallback when the stats API is unavailable: Open = tasks created in
+      // this month that are currently Open; Closed = tasks currently Closed
+      // whose closing timestamp falls in this month.
+      for (final t in distinctTasks) {
+        if (t.status == TaskStatus.open && _sameMonth(t.createdAt, m)) {
+          opened++;
+        }
+        if (t.status == TaskStatus.closed) {
+          final closedAt =
+              t.closedAt ?? t.resolvedAt ?? t.updatedAt ?? t.createdAt;
+          if (_sameMonth(closedAt, m)) closed++;
+        }
       }
     }
+
+    final clientEquipment = (equipment ?? const <Equipment>[])
+        .where((e) => existed(_createdAt(e.raw)))
+        .length;
+    // Same companies as the AMCs card. The current month is that live total.
+    final amcCount = companies == null
+        ? stats?.amcTotal ?? 0
+        : activeAmcs.where((c) {
+            if (isCurrent) return true;
+            return existed(_createdAt(c.raw) ?? c.startDate);
+          }).length;
 
     out.add(
       AnalyticsSnapshot(
         date: m,
         poc: roles((r) => r == UserRole.client),
-        companyManagers: roles((r) => r == UserRole.clientAdmin),
+        companyManagers:
+            stats?.companyManagers ?? roles((r) => r == UserRole.clientAdmin),
         managers: roles((r) => r == UserRole.manager),
-        technicians: roles((r) => r.isTechnicianLevel),
+        technicians:
+            stats?.serviceEngineers ?? roles((r) => r.isTechnicianLevel),
         openTasks: opened,
         closedTasks: closed,
-        amcs: amcCompanies
-            .where((c) => existed(_createdAt(c.raw) ?? c.startDate))
-            .length,
-        equipment: (equipment ?? const <Equipment>[])
-            .where((e) => existed(_createdAt(e.raw)))
-            .length,
+        amcs: amcCount,
+        equipment: stats?.equipmentTotal ?? clientEquipment,
       ),
     );
   }
@@ -169,27 +202,47 @@ Future<T?> _orNull<T>(Future<T> future) async {
 
 final analyticsHistoryProvider =
     FutureProvider.autoDispose<List<AnalyticsSnapshot>>((ref) async {
-  final monthly = await ref.watch(monthlyStatsProvider.future);
-  final usersF = _orNull(ref.watch(dashboardUsersProvider.future));
-  final tasksF = monthly == null
-      ? _orNull(ref.watch(tasksProvider.future))
-      : Future<List<ServiceTask>?>.value();
-  final companiesF = _orNull(ref.watch(companiesProvider.future));
-  final equipmentF = _orNull(ref.watch(equipmentsProvider(null).future));
+  cacheFor(ref, listCacheDuration);
+  final fast = await Future.wait<dynamic>([
+    ref.watch(monthlyStatsProvider.future),
+    _orNull(ref.watch(dashboardUsersProvider.future)),
+    _orNull(ref.watch(companiesProvider.future)),
+  ]);
+  final monthly = fast[0] as MonthlyStats?;
+  final users = fast[1] as List<User>?;
+  final companies = fast[2] as List<Company>?;
+  // Monthly stats already include tasks and equipment totals; only fall back
+  // to the full lists when monthly stats are unavailable or incomplete.
+  final tasks = monthly == null
+      ? await _orNull(ref.watch(tasksProvider.future))
+      : (ref.exists(tasksProvider) ? ref.read(tasksProvider).valueOrNull : null);
+  final hasMonthlyEquipment = monthly != null &&
+      (monthly.current?.equipmentTotal != null ||
+          monthly.months.any((m) => m.equipmentTotal != null));
+  final equipment = hasMonthlyEquipment
+      ? (ref.exists(equipmentsProvider(null))
+          ? ref.read(equipmentsProvider(null)).valueOrNull
+          : null)
+      : await _orNull(ref.watch(equipmentsProvider(null).future));
   return buildAnalyticsHistory(
     now: DateTime.now(),
-    users: await usersF,
+    users: users,
     monthlyStats: monthly,
-    tasks: await tasksF,
-    companies: await companiesF,
-    equipment: await equipmentF,
-  );
+    tasks: tasks,
+    companies: companies,
+    equipment: equipment,
+  )..sort((a, b) => a.date.compareTo(b.date));
 });
 
-List<AnalyticsSnapshot> _sorted(Ref ref) {
+final _sortedAnalyticsHistoryProvider =
+    Provider.autoDispose<List<AnalyticsSnapshot>>((ref) {
   final history = ref.watch(analyticsHistoryProvider).valueOrNull ?? const [];
+  if (history.length <= 1) return history;
   return [...history]..sort((a, b) => a.date.compareTo(b.date));
-}
+});
+
+List<AnalyticsSnapshot> _sorted(Ref ref) =>
+    ref.watch(_sortedAnalyticsHistoryProvider);
 
 /// Trend for a metric: this month's snapshot vs the previous month's.
 final trendProvider =
@@ -232,7 +285,8 @@ final metricMonthsProvider = Provider.autoDispose<List<String>>((ref) {
 /// Years offered by the Reports year dropdown, oldest-first.
 final analyticsYearsProvider = Provider.autoDispose<List<int>>((ref) {
   final year = DateTime.now().year;
-  return [for (var y = year - analyticsYearsBack; y <= year; y++) y];
+  // Include one future year so empty/future years can be viewed as zero charts.
+  return [for (var y = year - analyticsYearsBack; y <= year + 1; y++) y];
 });
 
 /// Snapshots of one calendar year (up to the current month), oldest-first.

@@ -1,11 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../branches/data/branch_provider.dart';
 import '../../notifications/data/notifications_provider.dart';
+import '../../profile/data/my_companies_provider.dart';
+import '../../tasks/data/task_provider.dart';
+import '../../tasks/domain/models/task_item.dart' as ti;
+import '../../users/data/user_provider.dart';
 import '../domain/models/dashboard_data.dart';
+import 'dashboard_snapshot.dart';
 
 /// Task counts by status from `getAllTasksCount` (scoped to the caller like
 /// `getAllTasks`: technicians see their own, clients their companies').
@@ -26,8 +34,29 @@ class TaskCounts {
 
   factory TaskCounts.fromJson(dynamic data) {
     final map = data is Map ? data : const {};
+    // Backend counts by ServiceStatus (open/hold/in_progress/completed/closed);
+    // the design collapses completed+closed into the Closed bucket. Accept both
+    // camelCase and snake_case keys so a mismatched envelope never zeroes out
+    // a bucket.
+    int read(List<String> keys) {
+      for (final k in keys) {
+        final v = map[k];
+        if (v != null) return _toInt(v);
+      }
+      return 0;
+    }
+
     return TaskCounts({
-      for (final s in TaskStatus.values) s: _toInt(map[s.key]),
+      TaskStatus.open: read(['open', 'Open']),
+      TaskStatus.hold: read(['hold', 'Hold', 'on_hold', 'onHold']),
+      TaskStatus.inProgress: read([
+        'in_progress',
+        'inProgress',
+        'in-progress',
+        'InProgress',
+      ]),
+      TaskStatus.completed: read(['completed', 'Completed']),
+      TaskStatus.closed: read(['closed', 'Closed']),
     });
   }
 }
@@ -69,13 +98,27 @@ class MonthStats {
   final int companies;
   final int users;
 
+  /// Cumulative totals from `getMonthlyStats`. Null when the API did not
+  /// send that series, so the chart can fall back to the loaded lists.
+  final int? serviceEngineers;
+  final int? companyManagers;
+  final int? equipmentTotal;
+  final int? amcTotal;
+
   const MonthStats({
     required this.month,
     this.tasksCreated = 0,
     this.tasksClosed = 0,
     this.companies = 0,
     this.users = 0,
+    this.serviceEngineers,
+    this.companyManagers,
+    this.equipmentTotal,
+    this.amcTotal,
   });
+
+  static int? _optional(Map json, String key) =>
+      json.containsKey(key) ? _toInt(json[key]) : null;
 
   static MonthStats? fromJson(dynamic json, {DateTime? month}) {
     if (json is! Map) return null;
@@ -87,6 +130,10 @@ class MonthStats {
       tasksClosed: _toInt(json['tasks_closed']),
       companies: _toInt(json['companies']),
       users: _toInt(json['users']),
+      serviceEngineers: _optional(json, 'service_engineers'),
+      companyManagers: _optional(json, 'company_managers'),
+      equipmentTotal: _optional(json, 'equipment'),
+      amcTotal: _optional(json, 'amcs'),
     );
   }
 }
@@ -177,18 +224,66 @@ final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
   return DashboardRepository(ref.watch(evergreenRepositoryProvider));
 });
 
-final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) {
-  return ref.watch(dashboardRepositoryProvider).getTaskCounts();
+/// Task counts by status derived from `tasksProvider` (`user/getAllTasks`)
+/// using the exact same [scopeTasksForRoleBoard] and status-counting rules as
+/// My Tasks / Task Board, so Dashboard counts always match My Tasks for every
+/// role.
+final taskCountsProvider = FutureProvider.autoDispose<TaskCounts>((ref) async {
+  cacheFor(ref, listCacheDuration);
+  final role = ref.watch(currentUserRoleProvider);
+  final user = ref.watch(currentUserProvider);
+  try {
+    final serviceTasks = await ref.watch(tasksProvider.future);
+    final knownBranches = ref.exists(branchesProvider)
+        ? [
+            for (final b
+                in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+              b.name,
+          ]
+        : const <String>[];
+    var clientCompanies = const <Company>[];
+    if (role == UserRole.client &&
+        (user?.companies.isEmpty ?? true) &&
+        ref.exists(myCompaniesProvider)) {
+      try {
+        clientCompanies = await ref.watch(myCompaniesProvider.future);
+      } catch (_) {}
+    }
+    final scoped = scopeTasksForUserBoard(
+      serviceTasks.map(ti.TaskItem.fromService),
+      user: user,
+      role: role,
+      knownBranches: knownBranches,
+      clientCompanies: clientCompanies,
+    );
+    final counts = TaskCounts(countByServiceStatus(scoped));
+    unawaited(saveDashboardSnapshot(ref, taskCounts: counts.byStatus));
+    return counts;
+  } catch (_) {
+    // Fall back to the lightweight aggregate endpoint if the full task list
+    // temporarily fails (e.g. 500/502/503 on a heavy payload), except for
+    // seniorTechnician where getAllTasksCount is global rather than role-scoped.
+    if (role != UserRole.seniorTechnician) {
+      try {
+        return await ref.read(dashboardRepositoryProvider).getTaskCounts();
+      } catch (_) {
+        rethrow;
+      }
+    }
+    rethrow;
+  }
 });
 
 /// Admin-only: watch it only for Super Admin / Manager.
 final userStatsProvider = FutureProvider.autoDispose<UserStats>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(dashboardRepositoryProvider).getUserStats();
 });
 
 /// Admin-only: watch it only for Super Admin / Manager.
 final companiesStatsProvider =
     FutureProvider.autoDispose<List<MonthlyCount>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(dashboardRepositoryProvider).getCompaniesStats();
 });
 
@@ -196,6 +291,7 @@ final companiesStatsProvider =
 /// endpoint fails, so callers fall back to the scoped task list.
 final monthlyStatsProvider =
     FutureProvider.autoDispose<MonthlyStats?>((ref) async {
+  cacheFor(ref, listCacheDuration);
   final role = ref.watch(currentUserRoleProvider);
   if (role != UserRole.superAdmin &&
       role != UserRole.manager &&
@@ -214,12 +310,15 @@ final monthlyStatsProvider =
 /// staff. Null when the role can't list users (clients) or the call fails.
 final dashboardUsersProvider =
     FutureProvider.autoDispose<List<User>?>((ref) async {
+  cacheFor(ref, listCacheDuration);
   final role = ref.watch(currentUserRoleProvider);
   final repo = ref.watch(evergreenRepositoryProvider);
   try {
     switch (role) {
       case UserRole.superAdmin:
       case UserRole.manager:
+        // Reuse usersListProvider so Dashboard and Users/Tasks share one fetch.
+        return await ref.watch(usersListProvider.future);
       case UserRole.clientAdmin:
         return await repo.getUsers();
       case UserRole.seniorTechnician:
@@ -238,10 +337,11 @@ final dashboardUsersProvider =
 /// as recent activity.
 final dashboardDataProvider =
     FutureProvider.autoDispose<DashboardData>((ref) async {
+  cacheFor(ref, listCacheDuration);
   final counts = await ref.watch(taskCountsProvider.future);
   var recent = const <DashboardActivity>[];
   try {
-    final (items, _) =
+    final (items, _, _) =
         await ref.watch(notificationsRepositoryProvider).getPage(1);
     recent = [
       for (final e in items.take(3))

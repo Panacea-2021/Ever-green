@@ -17,6 +17,48 @@ class WebForm {
         side: kIsWeb ? const BorderSide(color: fieldBorder) : BorderSide.none,
       );
 
+  /// Places [label] directly above [field] so the field name stays visible
+  /// while typing and when pre-filled in edit mode.
+  static Widget labeledField(
+    String label,
+    Widget field, {
+    double spacing = 6,
+  }) {
+    final hasStar = label.endsWith(' *');
+    final base = hasStar ? label.substring(0, label.length - 2) : label;
+    const baseStyle = TextStyle(
+      fontFamily: 'Montserrat',
+      fontSize: 12.5,
+      fontWeight: FontWeight.w600,
+      color: Color(0xFF3F4D44),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: hasStar
+              ? Text.rich(
+                  TextSpan(
+                    style: baseStyle,
+                    children: [
+                      TextSpan(text: base),
+                      const TextSpan(
+                        text: ' *',
+                        style: TextStyle(color: Color(0xFFD32F2F)),
+                      ),
+                    ],
+                  ),
+                )
+              : Text(label, style: baseStyle),
+        ),
+        SizedBox(height: spacing),
+        field,
+      ],
+    );
+  }
+
   /// Corner radius for a field: 12 on web, [mobile] otherwise.
   static double radius(double mobile) => kIsWeb ? 12 : mobile;
 

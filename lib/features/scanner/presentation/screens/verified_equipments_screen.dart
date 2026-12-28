@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../shared/providers/auth_state_provider.dart';
 import '../../../amcs/data/equipment_provider.dart';
 import '../../../../core/utils/fuzzy_search.dart';
 
@@ -83,7 +84,9 @@ class _VerifiedEquipmentsScreenState
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(verifiedEquipmentsProvider);
+    final currentUser = ref.watch(currentUserProvider);
     _verifiedEquipments = (async.valueOrNull ?? const <Equipment>[])
+        .where((e) => currentUser == null || userCanViewEquipment(currentUser, e))
         .map(VerifiedEquipment.fromEquipment)
         .toList();
     return Scaffold(

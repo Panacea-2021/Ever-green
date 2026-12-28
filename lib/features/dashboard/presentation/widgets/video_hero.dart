@@ -41,6 +41,11 @@ class VideoHero extends StatefulWidget {
 }
 
 class _VideoHeroState extends State<VideoHero> with WidgetsBindingObserver {
+  /// One player per asset, kept after the home page is left so coming back
+  /// can resume the video instead of showing the banner while it reloads.
+  static final Map<String, VideoPlayerController> _shared = {};
+  static final Map<String, Future<void>> _loading = {};
+
   VideoPlayerController? _controller;
   bool _ready = false;
   // Set when playback errors (e.g. a device whose hardware decoder can't
@@ -51,30 +56,76 @@ class _VideoHeroState extends State<VideoHero> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final cached = _shared[widget.videoAsset];
+    if (cached != null &&
+        cached.value.isInitialized &&
+        !cached.value.hasError) {
+      _attach(cached);
+      cached.play();
+      return;
+    }
     // Defer init until we can read MediaQuery for the reduced-motion flag.
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeInit());
   }
 
+  void _attach(VideoPlayerController controller) {
+    _controller = controller;
+    _ready = true;
+    controller.addListener(_onControllerUpdate);
+  }
+
   Future<void> _maybeInit() async {
+    if (_ready || _failed) return;
     final reduceMotion =
         WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
     if (reduceMotion) {
       // Skip playback entirely; the poster image (fallback) stays shown.
       return;
     }
-    final controller = VideoPlayerController.asset(widget.videoAsset);
-    _controller = controller;
-    // Some devices report the format as supported but then fail in the
-    // hardware decoder during playback. Watch for that and fall back.
-    controller.addListener(_onControllerUpdate);
+    final cached = _shared[widget.videoAsset];
+    if (cached != null &&
+        cached.value.isInitialized &&
+        !cached.value.hasError) {
+      if (!mounted) return;
+      setState(() => _attach(cached));
+      await cached.play();
+      return;
+    }
+
+    final pending = _loading[widget.videoAsset];
+    if (pending != null) {
+      await pending;
+      if (!mounted || _ready || _failed) return;
+      final ready = _shared[widget.videoAsset];
+      if (ready != null && ready.value.isInitialized && !ready.value.hasError) {
+        setState(() => _attach(ready));
+        await ready.play();
+      }
+      return;
+    }
+
+    final load = _start(widget.videoAsset);
+    _loading[widget.videoAsset] = load;
+    try {
+      await load;
+    } finally {
+      _loading.remove(widget.videoAsset);
+    }
+  }
+
+  Future<void> _start(String asset) async {
+    final controller = VideoPlayerController.asset(asset);
     try {
       await controller.initialize();
       await controller.setLooping(true);
       await controller.setVolume(0);
+      _shared[asset] = controller;
+      if (!mounted) return;
+      setState(() => _attach(controller));
       await controller.play();
-      if (mounted) setState(() => _ready = true);
     } catch (_) {
-      // Init failed outright — keep the fallback image.
+      await controller.dispose();
+      _shared.remove(asset);
       if (mounted) setState(() => _failed = true);
     }
   }
@@ -87,6 +138,7 @@ class _VideoHeroState extends State<VideoHero> with WidgetsBindingObserver {
       // controller, and show the poster image instead.
       c.removeListener(_onControllerUpdate);
       c.dispose();
+      _shared.remove(widget.videoAsset);
       _controller = null;
       if (mounted) {
         setState(() {
@@ -114,7 +166,9 @@ class _VideoHeroState extends State<VideoHero> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _controller?.removeListener(_onControllerUpdate);
-    _controller?.dispose();
+    // Pause only. The player stays cached so the next visit starts on the
+    // video, not the banner.
+    _controller?.pause();
     super.dispose();
   }
 

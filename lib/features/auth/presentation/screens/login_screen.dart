@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -40,6 +41,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _passwordFocusNode = FocusNode();
   bool _obscurePassword = true;
   bool _showSlowLoginNotice = false;
+  String? _loginError;
   Timer? _loginWaitTimer;
 
   @override
@@ -52,19 +54,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
+  void _clearLoginError() {
+    if (_loginError != null) {
+      setState(() => _loginError = null);
+    }
+  }
+
   Future<void> _handleLogin() async {
+    _clearLoginError();
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
     final phone = _mobileController.text.trim();
     if (widget.isDialog && !_websiteAllowedPhones.contains(phone)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This account is not authorized for website sign-in.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      setState(() {
+        _loginError = 'This account is not authorized for website sign-in.';
+      });
       return;
     }
 
@@ -110,15 +116,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         if (widget.isDialog) {
           Navigator.of(context, rootNavigator: true).pop();
         } else {
-          context.go(Routes.home);
+          context.go(kIsWeb ? Routes.webDashboard : Routes.home);
         }
-      } else if (next.errorMessage != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(next.errorMessage!),
-            backgroundColor: AppColors.error,
-          ),
-        );
+      } else if (!next.isLoading && next.errorMessage != null) {
+        setState(() => _loginError = next.errorMessage);
       }
     });
 
@@ -148,7 +149,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: Container(
                 decoration: const BoxDecoration(
                   image: DecorationImage(
-                    image: AssetImage('assets/images/login_bg.png'),
+                    image: AssetImage('assets/images/login_bg.webp'),
                     fit: BoxFit.cover,
                   ),
                 ),
@@ -234,6 +235,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           keyboardType: TextInputType.phone,
                           textInputAction: TextInputAction.next,
                           validator: Validators.phone,
+                          onChanged: (_) => _clearLoginError(),
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
                             LengthLimitingTextInputFormatter(10),
@@ -252,6 +254,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           obscureText: _obscurePassword,
                           textInputAction: TextInputAction.done,
                           validator: Validators.loginPassword,
+                          onChanged: (_) => _clearLoginError(),
                           onSubmitted: (_) => _handleLogin(),
                           suffixIcon: IconButton(
                             icon: Icon(
@@ -290,7 +293,46 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 16),
+                        if (_loginError != null) ...[
+                          Container(
+                            key: const ValueKey('login-error-banner'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.error.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.error.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  color: AppColors.error,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _loginError!,
+                                    style: const TextStyle(
+                                      fontFamily: 'Montserrat',
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.error,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                         // Sign In button
                         _buildPrimaryButton(
@@ -356,80 +398,74 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     TextInputAction? textInputAction,
     bool obscureText = false,
     String? Function(String?)? validator,
+    void Function(String)? onChanged,
     void Function(String)? onSubmitted,
     Widget? suffixIcon,
     List<TextInputFormatter>? inputFormatters,
   }) {
-    return Container(
-      height: 54,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(32),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
+    return TextFormField(
+      controller: controller,
+      focusNode: focusNode,
+      keyboardType: keyboardType,
+      textInputAction: textInputAction,
+      obscureText: obscureText,
+      validator: validator,
+      onChanged: onChanged,
+      inputFormatters: inputFormatters,
+      onFieldSubmitted: onSubmitted,
+      style: const TextStyle(
+        fontFamily: 'Montserrat',
+        fontSize: 16,
+        fontWeight: FontWeight.w500,
+        color: Colors.black,
       ),
-      child: TextFormField(
-        controller: controller,
-        focusNode: focusNode,
-        keyboardType: keyboardType,
-        textInputAction: textInputAction,
-        obscureText: obscureText,
-        validator: validator,
-        inputFormatters: inputFormatters,
-        onFieldSubmitted: onSubmitted,
-        style: const TextStyle(
+      decoration: InputDecoration(
+        hintText: hintText,
+        hintStyle: TextStyle(
           fontFamily: 'Montserrat',
           fontSize: 16,
           fontWeight: FontWeight.w500,
-          color: Colors.black,
+          color: Colors.black.withValues(alpha: 0.28),
         ),
-        decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-            color: Colors.black.withValues(alpha: 0.2),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 17,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(32),
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(32),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(32),
-            borderSide: const BorderSide(
-              color: Color(0xFF106220),
-              width: 2,
-            ),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(32),
-            borderSide: const BorderSide(color: AppColors.error),
-          ),
-          focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(32),
-            borderSide: const BorderSide(
-              color: AppColors.error,
-              width: 2,
-            ),
-          ),
-          suffixIcon: suffixIcon,
-          filled: true,
-          fillColor: Colors.white,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: 16,
         ),
+        errorStyle: const TextStyle(
+          fontFamily: 'Montserrat',
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+          color: AppColors.error,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(32),
+          borderSide: BorderSide(color: Colors.black.withValues(alpha: 0.1)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(32),
+          borderSide: BorderSide(color: Colors.black.withValues(alpha: 0.1)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(32),
+          borderSide: const BorderSide(
+            color: Color(0xFF106220),
+            width: 2,
+          ),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(32),
+          borderSide: const BorderSide(color: AppColors.error, width: 1.5),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(32),
+          borderSide: const BorderSide(
+            color: AppColors.error,
+            width: 2,
+          ),
+        ),
+        suffixIcon: suffixIcon,
+        filled: true,
+        fillColor: Colors.white,
       ),
     );
   }
@@ -472,25 +508,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
             // Button content
-            Center(
-              child: isLoading
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                      ),
-                    )
-                  : const Text(
-                      'Sign In',
-                      style: TextStyle(
-                        fontFamily: 'Montserrat',
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white,
-                      ),
-                    ),
+            const Center(
+              child: Text(
+                'Sign In',
+                style: TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white,
+                ),
+              ),
             ),
           ],
         ),

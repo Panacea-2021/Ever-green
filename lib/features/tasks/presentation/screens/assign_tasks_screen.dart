@@ -33,9 +33,7 @@ class _AssignTasksScreenState extends ConsumerState<AssignTasksScreen> {
       return t.matchesQuery(_query);
     }).toList()
       ..sort((a, b) {
-        if (a.priority.rank != b.priority.rank) {
-          return b.priority.rank - a.priority.rank;
-        }
+        // Latest created task always on top.
         return b.createdAt.compareTo(a.createdAt);
       });
 
@@ -49,7 +47,7 @@ class _AssignTasksScreenState extends ConsumerState<AssignTasksScreen> {
               child: Opacity(
                 opacity: 0.25,
                 child: Image.asset(
-                  'assets/images/home_bg.png',
+                  'assets/images/home_bg.webp',
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
@@ -319,6 +317,7 @@ class _AssignTasksScreenState extends ConsumerState<AssignTasksScreen> {
             ),
             const SizedBox(height: 14),
             TechnicianChoices(
+              task: t,
               builder: (techs, stats) => Column(
                 children: [
             for (final tech in techs)

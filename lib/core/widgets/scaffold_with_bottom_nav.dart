@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../l10n/app_localizations.dart';
+
 import '../../features/auth/domain/models/user_model.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../auth/permissions.dart';
@@ -243,11 +245,11 @@ class ScaffoldWithBottomNav extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 20),
-            const Padding(
-              padding: EdgeInsets.only(left: 4),
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
               child: Text(
-                'Quick Actions',
-                style: TextStyle(
+                AppLocalizations.of(context)?.quickActions ?? 'Quick Actions',
+                style: const TextStyle(
                   fontFamily: 'Montserrat',
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
@@ -387,10 +389,22 @@ class ScaffoldWithBottomNav extends ConsumerWidget {
     );
   }
 
+  String _localizedTabLabel(BuildContext context, BottomNavTab tab) {
+    final l10n = AppLocalizations.of(context);
+    return switch (tab.route) {
+      Routes.home => l10n?.home ?? tab.label,
+      Routes.amcs => l10n?.amcs ?? tab.label,
+      Routes.tasks => l10n?.tasks ?? tab.label,
+      Routes.profile => l10n?.profile ?? tab.label,
+      _ => tab.label,
+    };
+  }
+
   Widget _buildNavItem(BuildContext context, BottomNavTab tab) {
     final currentLocation = GoRouterState.of(context).matchedLocation;
     final isSelected = currentLocation == tab.route;
     final selectedBgColor = _green.withValues(alpha: 0.12);
+    final displayLabel = _localizedTabLabel(context, tab);
 
     return GestureDetector(
       onTap: () {
@@ -415,9 +429,9 @@ class ScaffoldWithBottomNav extends ConsumerWidget {
             ),
             const SizedBox(height: 3),
             Text(
-              tab.label,
+              displayLabel,
               maxLines: 1,
-              overflow: TextOverflow.visible,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: 'Montserrat',
                 fontSize: 11,

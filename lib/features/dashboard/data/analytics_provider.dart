@@ -1,39 +1,35 @@
-import '../../amcs/domain/models/amc_contract.dart';
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/models/backend_models.dart';
+import '../../amcs/domain/models/amc_contract.dart';
 import '../../auth/domain/models/user_model.dart';
 import 'dashboard_repository.dart';
+import 'dashboard_snapshot.dart';
 
-/// AMC contract health derived from each AMC company's end date.
+/// Company status on Analytics. The company list is what the rest of the app
+/// calls AMCs, and each row's status is Active or Inactive.
 enum AmcHealth {
   active('Active'),
-  expiringSoon('Expiring Soon'),
-  expired('Expired');
+  inactive('Inactive');
 
   const AmcHealth(this.label);
   final String label;
 
-  static AmcHealth? of(Company c, DateTime now) {
-    if (!c.isAmc) return null;
-    final end = c.endDate;
-    if (end == null) return AmcHealth.active;
-    if (end.isBefore(now)) return AmcHealth.expired;
-    if (end.isBefore(now.add(const Duration(days: 30)))) {
-      return AmcHealth.expiringSoon;
-    }
-    return AmcHealth.active;
-  }
+  static AmcHealth of(Company c) =>
+      c.hasActiveStatus ? AmcHealth.active : AmcHealth.inactive;
 }
 
-/// Task status buckets shown on the dashboard and analytics screen. The
-/// backend's `completed` (awaiting client confirmation) counts as closed.
+/// Task status buckets shown on the dashboard and analytics screen.
+/// Shows all 5 statuses: Open, Hold, In Progress, Completed, and Closed.
 Map<String, int> tasksByStatusOf(TaskCounts c) => {
       'Open': c.of(TaskStatus.open),
       'Hold': c.of(TaskStatus.hold),
       'In Progress': c.of(TaskStatus.inProgress),
-      'Closed': c.done,
+      'Completed': c.of(TaskStatus.completed),
+      'Closed': c.of(TaskStatus.closed),
     };
 
 /// User counts per role. A full user list gives the exact split (senior vs
@@ -100,35 +96,72 @@ class DashboardAnalytics {
 }
 
 /// Admin-only (uses global stats endpoints).
+/// Reads only the providers rendered by Dashboard / Analytics cards (`users`,
+/// `taskCounts`, `companies`) so the heavy global equipment list never blocks
+/// initial dashboard rendering.
 final dashboardAnalyticsProvider =
     FutureProvider.autoDispose<DashboardAnalytics>((ref) async {
-  final results = await Future.wait([
-    ref.watch(dashboardUsersProvider.future),
-    ref.watch(taskCountsProvider.future),
-    ref.watch(companiesProvider.future),
-    ref.watch(equipmentsProvider(null).future),
-  ]);
-  final users = results[0] as List<User>?;
-  final companies = results[2] as List<Company>;
-  final equipment = results[3] as List<Equipment>;
+  cacheFor(ref, listCacheDuration);
 
-  final now = DateTime.now();
+  Object? firstError;
+  StackTrace? firstTrace;
+  Future<T?> capture<T>(Future<T> future) async {
+    try {
+      return await future;
+    } catch (e, st) {
+      firstError ??= e;
+      firstTrace ??= st;
+      return null;
+    }
+  }
+
+  final usersFuture = capture(ref.watch(dashboardUsersProvider.future));
+  final countsFuture = capture(ref.watch(taskCountsProvider.future));
+  final companiesFuture = capture(ref.watch(companiesProvider.future));
+
+  final users = await usersFuture;
+  final counts = await countsFuture;
+  final companies = await companiesFuture;
+  UserStats? stats;
+  if (users == null) {
+    stats = await capture(ref.watch(userStatsProvider.future));
+  }
+
+  if (users == null && stats == null && counts == null && companies == null) {
+    Error.throwWithStackTrace(
+      firstError ?? StateError('Organization analytics unavailable'),
+      firstTrace ?? StackTrace.current,
+    );
+  }
+
+  final equipment = ref.exists(equipmentsProvider(null))
+      ? (ref.read(equipmentsProvider(null)).valueOrNull ?? const <Equipment>[])
+      : const <Equipment>[];
+
   final amcs = {for (final h in AmcHealth.values) h: 0};
-  for (final c in companies) {
-    final h = AmcHealth.of(c, now);
-    if (h != null) amcs[h] = amcs[h]! + 1;
+  final seenCompanyIds = <int>{};
+  for (final c in companies ?? const <Company>[]) {
+    if ((c.id > 0 && !seenCompanyIds.add(c.id)) || !c.isAmc) continue;
+    final h = AmcHealth.of(c);
+    amcs[h] = amcs[h]! + 1;
   }
   final byCondition = {for (final c in EquipmentCondition.values) c: 0};
   for (final e in equipment) {
     byCondition[e.status] = byCondition[e.status]! + 1;
   }
 
-  return DashboardAnalytics(
-    usersByRole: usersByRoleOf(
-      users: users,
-      stats: users == null ? await ref.watch(userStatsProvider.future) : null,
+  final usersByRole = usersByRoleOf(users: users, stats: stats);
+  unawaited(
+    saveDashboardSnapshot(
+      ref,
+      usersByRole: users != null || stats != null ? usersByRole : null,
+      companyCount: companies?.length,
     ),
-    tasksByStatus: tasksByStatusOf(results[1] as TaskCounts),
+  );
+
+  return DashboardAnalytics(
+    usersByRole: usersByRole,
+    tasksByStatus: tasksByStatusOf(counts ?? const TaskCounts({})),
     amcsByStatus: amcs,
     equipmentByStatus: byCondition,
   );

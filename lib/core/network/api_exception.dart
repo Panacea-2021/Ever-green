@@ -4,8 +4,9 @@
 class ApiException implements Exception {
   final int statusCode;
   final String message;
+  final Map<String, dynamic>? errors;
 
-  const ApiException(this.statusCode, this.message);
+  const ApiException(this.statusCode, this.message, {this.errors});
 
   /// Returns the body code when the payload is an EverGreen envelope with a
   /// non-success code, otherwise null.
@@ -15,9 +16,17 @@ class ApiException implements Exception {
     final code = raw is int ? raw : int.tryParse('$raw');
     if (code == null || code == 200 || code == 201) return null;
     final message = body['message']?.toString().trim();
+    Map<String, dynamic>? errors;
+    final rawErrors = body['errors'];
+    if (rawErrors is Map) {
+      errors = Map<String, dynamic>.from(rawErrors);
+    } else if (body['data'] is Map) {
+      errors = Map<String, dynamic>.from(body['data'] as Map);
+    }
     return ApiException(
       code,
       (message == null || message.isEmpty) ? 'Request failed ($code)' : message,
+      errors: errors,
     );
   }
 

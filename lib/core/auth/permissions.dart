@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
-
 import '../../features/auth/domain/models/user_model.dart';
 import '../router/routes.dart';
 
@@ -48,47 +46,44 @@ class Permissions {
       Routes.uploadEquipments,
       Routes.uploadTechnicians,
       Routes.uploadAmc,
-      Routes.issueTypes,
-      Routes.serviceTypes,
       Routes.reports,
+      Routes.enquiries,
       Routes.usersList,
       Routes.addUser,
+      Routes.messages,
     ],
     // Senior Technician: a field lead — their own tasks plus the ability to
-    // assign/reassign to junior technicians and see technician performance.
+    // assign/reassign to junior technicians. Ticket Queue stays admin-only.
     UserRole.seniorTechnician: [
       Routes.tasks,
       Routes.technicianTasks,
       Routes.techniciansList,
       Routes.assignTasks,
-      Routes.ticketQueue,
-      Routes.technicianPerformance,
-      Routes.amcRenewals,
     ],
     UserRole.technician: [
       Routes.tasks,
       Routes.technicianTasks,
-      Routes.amcRenewals,
     ],
     UserRole.coldRoomTechnician: [
       Routes.tasks,
       Routes.technicianTasks,
-      Routes.amcRenewals,
     ],
     // Client Admin: a client-side administrator — same read scope as a client
-    // plus renewals and managing their own company's POCs/users.
+    // plus managing their own company's POCs/users.
     UserRole.clientAdmin: [
-      Routes.amcs,
+      // Company List (amcs) intentionally hidden for Company Manager.
+      Routes.equipmentList,
       Routes.tasks,
-      Routes.amcRenewals,
       Routes.usersList,
       Routes.addUser,
       Routes.addTask,
+      Routes.messages,
     ],
     UserRole.client: [
-      Routes.amcs,
+      // Company's List hidden for POC — they use My Service Tasks / Create Task.
       Routes.tasks,
       Routes.addTask,
+      Routes.messages,
     ],
   };
 
@@ -97,8 +92,20 @@ class Permissions {
 
   /// Whether [role] is allowed to open [path]. Super Admin always can.
   static bool canAccessRoute(UserRole role, String path) {
-    // The announcements inbox is a web-only module.
-    if (path.startsWith(Routes.announcements)) return kIsWeb;
+    // Admin Management and Issue Types page are hidden on the website and the phone.
+    if (path == Routes.admin ||
+        path.startsWith('${Routes.admin}/') ||
+        path == '/issue-types' ||
+        path.startsWith('/issue-types/')) {
+      return false;
+    }
+    // The announcements inbox is accessible to all authenticated roles.
+    if (path.startsWith(Routes.announcements)) return true;
+    // EG Manager My Tasks. Website already allows this; mobile uses the
+    // same route and the existing task board.
+    if (role == UserRole.manager && path.startsWith(Routes.myTasks)) {
+      return true;
+    }
     if (role == UserRole.superAdmin) return true;
     if (_common.any((r) => path.startsWith(r))) return true;
     final allowed = _roleRoutes[role] ?? const [];
@@ -118,8 +125,22 @@ class Permissions {
   static bool canManageAmcs(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
 
+  static bool canManageBranches(UserRole role) => role == UserRole.superAdmin;
+
   static bool canManageTasks(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
+
+  /// Deleted tickets appear in the Deleted Tasks list for every role;
+  /// each role only sees the deleted tasks its own data visibility allows.
+  static bool canViewDeletedTasks(UserRole role) => true;
+
+  /// Deleted Task Details are restricted to Super Admin, EG Manager and
+  /// (company-scoped) Company Manager. Technicians and POCs must not open
+  /// or view a deleted task's details.
+  static bool canViewDeletedTaskDetails(UserRole role) =>
+      role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin;
 
   /// Raising a ticket: admins, plus clients and Client Admins for their own
   /// company's equipment.
@@ -134,12 +155,24 @@ class Permissions {
   static bool canCreateAnnouncements(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
 
+  /// Direct text-only messaging between Super Admin, EG Manager,
+  /// Company Manager, and Client (POC). Technicians are excluded.
+  static bool canUseMessaging(UserRole role) =>
+      role == UserRole.superAdmin ||
+      role == UserRole.manager ||
+      role == UserRole.clientAdmin ||
+      role == UserRole.client;
+
   /// Super Admin and Manager assign freely; a Senior Technician can assign or
   /// reassign work to junior technicians.
   static bool canAssignTasks(UserRole role) =>
       role == UserRole.superAdmin ||
       role == UserRole.manager ||
       role == UserRole.seniorTechnician;
+
+  /// Ticket Queue triage board — Super Admin and Manager only.
+  static bool canViewTicketQueue(UserRole role) =>
+      role == UserRole.superAdmin || role == UserRole.manager;
 
   static bool canBulkUpload(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
@@ -153,15 +186,10 @@ class Permissions {
   /// entries with search and date filters.
   static bool canFilterAuditByEntity(UserRole role) => _isAdmin(role);
 
-  /// Renewals are readable by admins, client admins and field technicians —
-  /// each technician only ever sees the companies (and therefore renewals)
-  /// linked to them by the backend. Renewing stays admin-only
-  /// ([canManageAmcs]).
+  /// Renewals are only visible to EG Super Admin and Manager (EG Admin).
+  /// POC, Company Manager, and Technicians do not see renewals.
   static bool canViewRenewals(UserRole role) =>
-      role == UserRole.superAdmin ||
-      role == UserRole.manager ||
-      role == UserRole.clientAdmin ||
-      role.isTechnicianLevel;
+      role == UserRole.superAdmin || role == UserRole.manager;
 
   // ---- Bottom navigation / home layout ----
 
@@ -182,7 +210,9 @@ class Permissions {
   static bool canManagePmSchedule(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
 
-  static bool canManageIssueTypes(UserRole role) => _isAdmin(role);
+  /// Equipment List (aggregated) is exclusive to Company Manager.
+  static bool canAccessEquipmentList(UserRole role) =>
+      role == UserRole.clientAdmin;
 
   static bool canViewAnalytics(UserRole role) =>
       role == UserRole.superAdmin || role == UserRole.manager;
@@ -192,8 +222,7 @@ class Permissions {
 
   static bool canViewTechnicianPerformance(UserRole role) =>
       role == UserRole.superAdmin ||
-      role == UserRole.manager ||
-      role == UserRole.seniorTechnician;
+      role == UserRole.manager;
 
   /// Client-side roles get a read-only experience on service operations: they
   /// can view and confirm/rate, but not run the maintenance workflow.

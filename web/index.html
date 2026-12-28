@@ -2,6 +2,15 @@
 <html>
 <head>
   <base href="$FLUTTER_BASE_HREF">
+  <script>
+    // Old bookmarks used hash URLs such as /#/login. Path URLs need /login.
+    (function () {
+      var hash = window.location.hash;
+      if (hash.indexOf('#/') === 0) {
+        window.location.replace(hash.substring(1));
+      }
+    })();
+  </script>
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

@@ -20,7 +20,7 @@ class GetStartedScreen extends StatelessWidget {
               child: Container(
                 decoration: const BoxDecoration(
                   image: DecorationImage(
-                    image: AssetImage('assets/images/get_started_bg.png'),
+                    image: AssetImage('assets/images/get_started_bg.webp'),
                     fit: BoxFit.cover,
                   ),
                 ),

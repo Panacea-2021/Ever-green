@@ -14,7 +14,11 @@ class ErrorHandler {
       if (error.statusCode == 401) {
         return Failure.authentication(message: error.message);
       }
-      return Failure.server(message: error.message, statusCode: error.statusCode);
+      return Failure.server(
+        message: error.message,
+        statusCode: error.statusCode,
+        errors: error.errors,
+      );
     }
 
     if (error is DioException) {
@@ -79,12 +83,17 @@ class ErrorHandler {
     String message = 'Server error';
     Map<String, dynamic>? errors;
 
-    if (data is Map<String, dynamic>) {
-      message = data['message']?.toString() ??
-          data['error']?.toString() ??
-          'Server error';
-      final rawErrors = data['errors'];
-      errors = rawErrors is Map<String, dynamic> ? rawErrors : null;
+    if (data is Map) {
+      final rawMsg = (data['message'] ?? data['msg'] ?? data['error'])
+          ?.toString()
+          .trim();
+      if (rawMsg != null && rawMsg.isNotEmpty) {
+        message = rawMsg;
+      }
+      final rawErrors = data['errors'] ?? data['data'];
+      if (rawErrors is Map) {
+        errors = Map<String, dynamic>.from(rawErrors);
+      }
     }
 
     switch (statusCode) {
@@ -110,8 +119,15 @@ class ErrorHandler {
 
       case 404:
         return Failure.server(
-          message: 'Resource not found',
+          message: message == 'Server error' ? 'Resource not found' : message,
           statusCode: statusCode,
+        );
+
+      case 409:
+        return Failure.server(
+          message: message,
+          statusCode: statusCode,
+          errors: errors,
         );
 
       case 422:

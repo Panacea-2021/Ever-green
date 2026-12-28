@@ -6,12 +6,18 @@ import '../../core/auth/permissions.dart';
 import '../../core/data/evergreen_repository.dart';
 import '../../core/models/backend_models.dart';
 import '../../core/router/routes.dart';
-import '../../features/amcs/data/amc_provider.dart';
 import '../../features/amcs/domain/models/amc_contract.dart';
+import '../../features/branches/data/branch_provider.dart';
+import '../../features/branches/domain/branch.dart';
+import '../../features/branches/presentation/widgets/branch_picker.dart';
 import '../../features/amcs/presentation/widgets/amc_async_states.dart';
+import '../../features/amcs/presentation/widgets/company_status_dialogs.dart';
 import '../../shared/providers/auth_state_provider.dart';
 import '../theme/web_tokens.dart';
 import '../widgets/web_filter_tiles.dart';
+import '../widgets/web_header_actions.dart';
+import '../widgets/web_search_bar.dart';
+import '../widgets/web_side_nav.dart' show WebSideNav;
 import '../widgets/web_table.dart';
 
 enum _TypeFilter {
@@ -19,7 +25,8 @@ enum _TypeFilter {
   cAmc('C-AMC'),
   ncAmc('NC-AMC'),
   nonAmc('Non AMC'),
-  regular('Regular');
+  regular('Regular'),
+  inactive('Inactive');
 
   const _TypeFilter(this.label);
   final String label;
@@ -30,6 +37,7 @@ enum _TypeFilter {
         _TypeFilter.ncAmc => Icons.handshake_outlined,
         _TypeFilter.nonAmc => Icons.build_circle_outlined,
         _TypeFilter.regular => Icons.storefront_outlined,
+        _TypeFilter.inactive => Icons.block_outlined,
       };
 
   Color get color => switch (this) {
@@ -38,6 +46,7 @@ enum _TypeFilter {
         _TypeFilter.ncAmc => const Color(0xFF0F766E),
         _TypeFilter.nonAmc => const Color(0xFFB7791F),
         _TypeFilter.regular => const Color(0xFF7B4FB0),
+        _TypeFilter.inactive => const Color(0xFF8A8A8A),
       };
 
   bool matches(Company c) => switch (this) {
@@ -46,6 +55,7 @@ enum _TypeFilter {
         _TypeFilter.ncAmc => c.isAmc && c.amcType == AmcType.ncAmc,
         _TypeFilter.nonAmc => c.serviceType == CompanyServiceType.nonAmc,
         _TypeFilter.regular => c.serviceType == CompanyServiceType.regular,
+        _TypeFilter.inactive => !c.hasActiveStatus,
       };
 }
 
@@ -59,26 +69,68 @@ class WebCompaniesScreen extends ConsumerStatefulWidget {
   ConsumerState<WebCompaniesScreen> createState() => _WebCompaniesScreenState();
 }
 
-class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
+class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen>
+    with WebHeaderActionsMixin {
   static const Color _green = Color(0xFF106220);
   static const Color _danger = Color(0xFFD32F2F);
 
   _TypeFilter _typeFilter = _TypeFilter.all;
+  String? _branchFilter;
+  final ScrollController _filterScrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
-  void initState() {
-    super.initState();
-    ref.invalidate(companiesProvider);
+  void dispose() {
+    _filterScrollController.dispose();
+    _searchController.dispose();
+    super.dispose();
   }
 
-  List<Company> _visible(List<Company> companies) =>
-      companies.where(_typeFilter.matches).toList();
+  bool _matchesBranch(Company c) {
+    final bf = _branchFilter?.trim().toLowerCase();
+    if (bf == null || bf.isEmpty) return true;
+    return c.branchName.trim().toLowerCase() == bf;
+  }
+
+  List<Company> _visible(List<Company> companies) {
+    final seen = <int>{};
+    final q = _searchQuery.trim().toLowerCase();
+    return companies.where((c) {
+      if (!seen.add(c.id) || !_typeFilter.matches(c) || !_matchesBranch(c)) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      return c.name.toLowerCase().contains(q) ||
+          c.branchName.toLowerCase().contains(q) ||
+          c.displayName.toLowerCase().contains(q);
+    }).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
     final companiesAsync = ref.watch(companiesProvider);
     final canManage =
         Permissions.canManageAmcs(ref.watch(currentUserRoleProvider));
+
+    if (canManage) {
+      setHeaderActions([
+        WebHeaderAction(
+          label: 'Add',
+          icon: Icons.add,
+          isPrimary: true,
+          onPressed: () async {
+            // Create Company shows its own success confirmation from the root
+            // overlay, so just refresh the list when it returns.
+            await context.push<String>(Routes.createAmc);
+            if (!context.mounted) return;
+            ref.invalidate(companiesProvider);
+          },
+        ),
+      ]);
+    } else {
+      setHeaderActions([]);
+    }
 
     final Widget body = companiesAsync.when(
       skipLoadingOnRefresh: true,
@@ -97,9 +149,9 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
             child: AmcEmptyState(
               message: companies.isEmpty
                   ? canManage
-                      ? 'No companies yet'
-                      : 'No companies are linked to your account. Ask your administrator to link your user to the company.'
-                  : 'No companies found',
+                      ? 'No AMCs yet'
+                      : 'No AMCs are linked to your account. Ask your administrator to link your user to the company.'
+                  : 'No AMCs found',
             ),
           );
         }
@@ -111,6 +163,12 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
       },
     );
     final all = companiesAsync.valueOrNull ?? const <Company>[];
+    final managedBranches =
+        ref.watch(branchesProvider).valueOrNull ?? const <Branch>[];
+    final branchOptions = collectBranchFilterOptions(
+      managedBranches: managedBranches,
+      itemBranches: all.map((c) => c.branchName),
+    );
 
     return Scaffold(
       backgroundColor: WebTokens.cream,
@@ -126,6 +184,35 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: WebSearchBar(
+                          controller: _searchController,
+                          query: _searchQuery,
+                          hintText: 'Search by company name or branch...',
+                          onChanged: (value) =>
+                              setState(() => _searchQuery = value),
+                          onClear: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        ),
+                      ),
+                      if (branchOptions.isNotEmpty) ...[
+                        const SizedBox(width: 12),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 220),
+                          child: WebBranchFilterDropdown(
+                            branches: branchOptions,
+                            selectedBranch: _branchFilter,
+                            onChanged: (v) => setState(() => _branchFilter = v),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 16),
                   _toolbar(all),
                   const SizedBox(height: 18),
                   body,
@@ -140,13 +227,24 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
 
   Widget _toolbar(List<Company> all) {
     return WebFilterTiles(
+      unselectedColor: const Color(0xFFE8F5E9),
+      selectedColor: _green,
+      compact: true,
+      minTileWidth: 150,
+      scrollController: _filterScrollController,
       options: [
         for (final type in _TypeFilter.values)
           WebFilterOption(
             label: type.label,
             icon: type.icon,
             color: type.color,
-            count: all.isEmpty ? null : all.where(type.matches).length,
+            count: all.isEmpty
+                ? null
+                : all
+                    .where((c) => type.matches(c) && _matchesBranch(c))
+                    .map((c) => c.id)
+                    .toSet()
+                    .length,
             selected: _typeFilter == type,
             onTap: () => setState(() => _typeFilter = type),
           ),
@@ -168,7 +266,7 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
           const WebColumn('Company', flex: 5),
           const WebColumn('GST', flex: 3),
           const WebColumn('Service', flex: 3),
-          const WebColumn('POC', flex: 3),
+          const WebColumn('Company Manager', flex: 5),
           const WebColumn('Company Email', flex: 4),
           const WebColumn('Contract', flex: 3),
           const WebColumn('Status', flex: 2),
@@ -179,29 +277,34 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
           for (final c in companies)
             [
               _CompanyCell(company: c),
-              WebCellText(c.gstNumber ?? ''),
+              Tooltip(
+                message: (c.gstNumber ?? '').isEmpty ? '-' : c.gstNumber!,
+                waitDuration: const Duration(milliseconds: 200),
+                child: WebCellText(c.gstNumber ?? ''),
+              ),
               _ServiceCell(label: c.serviceLabel),
               WebCellText(
-                c.poc?.name ?? '',
-                subtitle: [
-                  c.poc?.phone,
-                  c.pocEmail,
-                ]
-                    .whereType<String>()
-                    .where((value) => value.isNotEmpty)
-                    .join(' · '),
+                (c.managerName.isNotEmpty)
+                    ? c.managerName
+                    : (c.poc != null && c.poc!.name.isNotEmpty ? c.poc!.name : ''),
+                subtitle: (c.managerPhone.isNotEmpty
+                        ? c.managerPhone
+                        : (c.poc?.phone ?? '')),
               ),
               WebCellText(c.email),
               _contractCell(c),
               WebCellPill(
-                c.isActive ? 'Active' : 'Inactive',
-                c.isActive ? const Color(0xFF125420) : const Color(0xFF8A8A8A),
+                c.hasActiveStatus ? 'Active' : 'Inactive',
+                c.hasActiveStatus
+                    ? const Color(0xFF125420)
+                    : const Color(0xFFC62828),
               ),
               if (canManage)
                 Align(
                   alignment: Alignment.centerRight,
                   child: _RowMenuButton(
-                    onTap: (at) => _showCompanyMenu(c, at),
+                    onOpen: (buttonContext) =>
+                        _showCompanyMenu(c, buttonContext),
                   ),
                 ),
             ],
@@ -226,12 +329,18 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
     return LayoutBuilder(
       builder: (context, c) {
         const gap = 18.0;
-        final cols = c.maxWidth >= 1150
+        final viewportWidth = MediaQuery.sizeOf(context).width;
+        final width = c.hasBoundedWidth
+            ? c.maxWidth
+            : (viewportWidth - WebSideNav.widthFor(viewportWidth) - 56)
+                .clamp(0.0, viewportWidth)
+                .toDouble();
+        final cols = width >= 1150
             ? 3
-            : c.maxWidth >= 720
+            : width >= 720
                 ? 2
                 : 1;
-        final w = (c.maxWidth - gap * (cols - 1)) / cols;
+        final w = (width - gap * (cols - 1)) / cols;
         return Wrap(
           spacing: gap,
           runSpacing: gap,
@@ -242,8 +351,10 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
                 child: _WebCompanyCard(
                   company: company,
                   onTap: () => _openCompany(company),
-                  onMenu:
-                      canManage ? (at) => _showCompanyMenu(company, at) : null,
+                  onMenu: canManage
+                      ? (buttonContext) =>
+                          _showCompanyMenu(company, buttonContext)
+                      : null,
                 ),
               ),
           ],
@@ -266,29 +377,43 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
     );
   }
 
-  Future<void> _showCompanyMenu(Company company, Offset at) async {
-    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-    final size = overlay.size;
-    final position = RelativeRect.fromLTRB(
-      (at.dx - 200).clamp(8.0, size.width - 8),
-      at.dy + 8,
-      size.width - at.dx,
-      size.height - at.dy,
+  Future<void> _showCompanyMenu(Company company, BuildContext buttonContext) async {
+    final button = buttonContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(buttonContext).context.findRenderObject() as RenderBox?;
+    if (button == null ||
+        !button.attached ||
+        !button.hasSize ||
+        overlay == null ||
+        !overlay.attached ||
+        !overlay.hasSize) {
+      return;
+    }
+    const menuWidth = 200.0;
+    // Two rows (44) plus the menu's vertical padding.
+    const menuHeight = 104.0;
+    final buttonRect =
+        button.localToGlobal(Offset.zero, ancestor: overlay) & button.size;
+    final position = _companyMenuPosition(
+      button: buttonRect,
+      overlay: overlay.size,
+      menuWidth: menuWidth,
+      menuHeight: menuHeight,
     );
 
     final choice = await showMenu<String>(
-      context: context,
+      context: buttonContext,
       position: position,
       color: Colors.white,
       elevation: 10,
-      constraints: const BoxConstraints(minWidth: 200, maxWidth: 240),
+      constraints: const BoxConstraints(minWidth: 210, maxWidth: 260),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       items: [
         _menuItem('edit', Icons.edit_outlined, 'Edit Company'),
-        if (company.isActive)
+        if (company.hasActiveStatus)
           _menuItem('inactive', Icons.block, 'Mark Inactive', danger: true)
         else
-          _menuItem('active', Icons.check_circle_outline, 'Mark Active'),
+          _menuItem('active', Icons.check_circle_outline, 'Mark as Active'),
       ],
     );
 
@@ -296,13 +421,17 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
     switch (choice) {
       case 'edit':
         await context.push<Object?>(
-          Routes.createAmc,
+          '${Routes.createAmc}?companyId=${company.id}',
           extra: <String, dynamic>{'companyId': company.id, 'company': company},
         );
+        if (mounted) {
+          ref.invalidate(companiesProvider);
+          setState(() {});
+        }
       case 'inactive':
-        _confirmStatusChange(company, activate: false);
+        handleCompanyStatusChange(context, ref, company, activate: false);
       case 'active':
-        _confirmStatusChange(company, activate: true);
+        handleCompanyStatusChange(context, ref, company, activate: true);
     }
   }
 
@@ -319,58 +448,21 @@ class _WebCompaniesScreenState extends ConsumerState<WebCompaniesScreen> {
         children: [
           Icon(icon, size: 18, color: danger ? _danger : _green),
           const SizedBox(width: 12),
-          Text(
-            label,
-            style: WebTokens.bodyText(
-              14,
-              color: danger ? _danger : WebTokens.ink,
-              weight: FontWeight.w600,
-              h: 1.2,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: WebTokens.bodyText(
+                14,
+                color: danger ? _danger : WebTokens.ink,
+                weight: FontWeight.w600,
+                h: 1.2,
+              ),
             ),
           ),
         ],
       ),
     );
-  }
-
-  Future<void> _confirmStatusChange(
-    Company company, {
-    required bool activate,
-  }) async {
-    final accent = activate ? _green : _danger;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (dialogCtx) => _StatusDialog(
-        activate: activate,
-        accent: accent,
-        companyName: company.displayName,
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref
-          .read(amcRepositoryProvider)
-          .setCompanyActive(company.id, isActive: activate);
-      ref.invalidate(companiesProvider);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            activate
-                ? '${company.name} marked active'
-                : '${company.name} marked inactive',
-          ),
-          backgroundColor: accent,
-        ),
-      );
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('$e'), backgroundColor: _danger),
-      );
-    }
   }
 }
 
@@ -439,19 +531,49 @@ class _ServiceCell extends StatelessWidget {
   }
 }
 
+/// Places the company-row menu on the clicked three-dots button.
+/// [showMenu] uses [RelativeRect.top] as the menu's y, so that value is the
+/// top of the popup: just under the button, or just above it when the
+/// viewport has more room above than below.
+RelativeRect _companyMenuPosition({
+  required Rect button,
+  required Size overlay,
+  required double menuWidth,
+  required double menuHeight,
+}) {
+  const pad = 8.0;
+  final spaceBelow = overlay.height - button.bottom - pad;
+  final spaceAbove = button.top - pad;
+  final showAbove = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+  var top = showAbove ? button.top - menuHeight : button.bottom;
+  final maxTop = overlay.height - menuHeight - pad;
+  if (maxTop >= pad) {
+    top = top.clamp(pad, maxTop);
+  }
+  var left = button.right - menuWidth;
+  final maxLeft = overlay.width - menuWidth - pad;
+  if (maxLeft >= pad) {
+    left = left.clamp(pad, maxLeft);
+  }
+  return RelativeRect.fromLTRB(
+    left,
+    top,
+    overlay.width - left - menuWidth,
+    overlay.height - top - menuHeight,
+  );
+}
+
 class _RowMenuButton extends StatelessWidget {
-  const _RowMenuButton({required this.onTap});
-  final void Function(Offset at) onTap;
+  const _RowMenuButton({required this.onOpen});
+  final void Function(BuildContext buttonContext) onOpen;
 
   @override
   Widget build(BuildContext context) {
-    Offset tapPos = Offset.zero;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => tapPos = d.globalPosition,
-        onTap: () => onTap(tapPos),
+        onTap: () => onOpen(context),
         child: const Padding(
           padding: EdgeInsets.all(6),
           child: Icon(Icons.more_vert, color: Colors.black54, size: 20),
@@ -490,7 +612,7 @@ class _WebCompanyCard extends StatefulWidget {
 
   final Company company;
   final VoidCallback onTap;
-  final void Function(Offset at)? onMenu;
+  final void Function(BuildContext buttonContext)? onMenu;
 
   @override
   State<_WebCompanyCard> createState() => _WebCompanyCardState();
@@ -499,7 +621,7 @@ class _WebCompanyCard extends StatefulWidget {
 class _WebCompanyCardState extends State<_WebCompanyCard> {
   static const Color _green = Color(0xFF106220);
   static const Color _darkGreen = Color(0xFF125420);
-  static const Color _inactive = Color(0xFF8A8A8A);
+  static const Color _inactive = Color(0xFFC62828);
 
   bool _hover = false;
 
@@ -588,7 +710,7 @@ class _WebCompanyCardState extends State<_WebCompanyCard> {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          _statusPill(c.isActive),
+                          _statusPill(c.hasActiveStatus),
                         ],
                       ),
                     ),
@@ -668,14 +790,14 @@ class _WebCompanyCardState extends State<_WebCompanyCard> {
   }
 
   Widget _menuButton() {
-    Offset tapPos = Offset.zero;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (d) => tapPos = d.globalPosition,
-      onTap: () => widget.onMenu!(tapPos),
-      child: const Padding(
-        padding: EdgeInsets.all(8),
-        child: Icon(Icons.more_vert, color: Colors.black54, size: 20),
+    return Builder(
+      builder: (buttonContext) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => widget.onMenu!(buttonContext),
+        child: const Padding(
+          padding: EdgeInsets.all(8),
+          child: Icon(Icons.more_vert, color: Colors.black54, size: 20),
+        ),
       ),
     );
   }
@@ -686,7 +808,7 @@ class _WebCompanyCardState extends State<_WebCompanyCard> {
       height: 24,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: active ? const Color(0xFFEBF0EA) : const Color(0xFFF0F0F0),
+        color: active ? const Color(0xFFEBF0EA) : const Color(0xFFFDECEC),
         borderRadius: BorderRadius.circular(48),
       ),
       child: Row(
@@ -764,97 +886,6 @@ class _WebCompanyCardState extends State<_WebCompanyCard> {
             style: const TextStyle(color: Colors.black),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _StatusDialog extends StatelessWidget {
-  const _StatusDialog({
-    required this.activate,
-    required this.accent,
-    required this.companyName,
-  });
-
-  final bool activate;
-  final Color accent;
-  final String companyName;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = activate ? 'Activate company?' : 'Mark company inactive?';
-    final body = activate
-        ? 'Set "$companyName" back to Active?'
-        : 'Set "$companyName" to Inactive? It will be marked as not currently serviced.';
-
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(26, 26, 26, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  activate ? Icons.check_circle_outline : Icons.block,
-                  color: accent,
-                  size: 26,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(title, style: WebTokens.heading(18)),
-              const SizedBox(height: 8),
-              Text(body, style: WebTokens.bodyText(14)),
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: Text(
-                      'Cancel',
-                      style: WebTokens.bodyText(
-                        14,
-                        color: WebTokens.body,
-                        weight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: accent,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      minimumSize: const Size(0, 42),
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      textStyle: const TextStyle(
-                        fontFamily: WebTokens.fontFamily,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    child: Text(activate ? 'Activate' : 'Mark Inactive'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

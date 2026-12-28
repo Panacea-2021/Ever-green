@@ -36,23 +36,50 @@ class TaskTimelineCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.timeline_rounded, color: _blueTitle),
-              SizedBox(width: 8),
-              Text(
-                'Timeline',
-                style: TextStyle(
-                  fontFamily: 'Montserrat',
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: _blueTitle,
+              const Icon(Icons.timeline_rounded, color: _blueTitle),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Timeline',
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: _blueTitle,
+                  ),
                 ),
               ),
+              if (async.isRefreshing)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: _green,
+                    ),
+                  ),
+                )
+              else
+                IconButton(
+                  key: const Key('timelineRefreshButton'),
+                  tooltip: 'Refresh timeline',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => ref.invalidate(taskTimelineProvider(taskId)),
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    size: 20,
+                    color: _blueTitle,
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 14),
           async.when(
+            skipLoadingOnRefresh: true,
             loading: () => const Padding(
               padding: EdgeInsets.symmetric(vertical: 20),
               child: Center(child: CircularProgressIndicator(color: _green)),
@@ -71,12 +98,15 @@ class TaskTimelineCard extends ConsumerWidget {
                 ),
               ],
             ),
-            data: (events) => events.isEmpty
-                ? const Text(
-                    'No history recorded yet.',
-                    style: TextStyle(fontSize: 13, color: _muted),
-                  )
-                : TaskTimelineView(events: events),
+            data: (events) {
+              final visible = visibleTimelineEvents(events);
+              return visible.isEmpty
+                  ? const Text(
+                      'No history recorded yet.',
+                      style: TextStyle(fontSize: 13, color: _muted),
+                    )
+                  : TaskTimelineView(events: visible);
+            },
           ),
         ],
       ),
@@ -118,6 +148,23 @@ class TaskTimelineView extends StatelessWidget {
               summary.onHold,
               const Color(0xFFE08A00),
             ),
+            if (summary.escalationCount > 0)
+              _chip(
+                Icons.trending_up_rounded,
+                summary.escalationCount > 1
+                    ? 'Escalated (${summary.escalationCount})'
+                    : 'Escalated',
+                summary.escalated,
+                const Color(0xFFD32F2F),
+              ),
+            if (summary.deescalationCount > 0)
+              _labelChip(
+                Icons.trending_down_rounded,
+                summary.deescalationCount > 1
+                    ? 'De-escalated (${summary.deescalationCount})'
+                    : 'De-escalated',
+                const Color(0xFF0F766E),
+              ),
           ],
         ),
         const SizedBox(height: 16),
@@ -132,8 +179,17 @@ class TaskTimelineView extends StatelessWidget {
   }
 
   Widget _chip(IconData icon, String label, Duration value, Color color) {
-    return Container(
+    return _labelChip(
+      icon,
+      '$label ${formatTaskDuration(value)}',
+      color,
       key: Key('timelineSummary-$label'),
+    );
+  }
+
+  Widget _labelChip(IconData icon, String text, Color color, {Key? key}) {
+    return Container(
+      key: key ?? Key('timelineSummary-$text'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.08),
@@ -145,7 +201,7 @@ class TaskTimelineView extends StatelessWidget {
           Icon(icon, size: 15, color: color),
           const SizedBox(width: 5),
           Text(
-            '$label ${formatTaskDuration(value)}',
+            text,
             style: TextStyle(
               fontFamily: 'Montserrat',
               fontSize: 12,
@@ -274,6 +330,7 @@ class _TimelineStep extends StatelessWidget {
         TaskEventType.hold ||
         TaskEventType.rejected ||
         TaskEventType.escalated ||
+        TaskEventType.deescalated ||
         TaskEventType.deleted =>
           'Reason: ',
         _ => 'Note: ',
@@ -304,7 +361,10 @@ class _TimelineStep extends StatelessWidget {
             Icons.trending_up_rounded,
             const Color(0xFFD32F2F)
           ),
-        TaskEventType.deescalated => (Icons.trending_down_rounded, _muted),
+        TaskEventType.deescalated => (
+            Icons.trending_down_rounded,
+            const Color(0xFF0F766E)
+          ),
         TaskEventType.rejected || TaskEventType.deleted => (
             Icons.cancel_rounded,
             const Color(0xFFD32F2F)
@@ -313,6 +373,7 @@ class _TimelineStep extends StatelessWidget {
       };
 
   static String _fmt(DateTime d) {
+    final local = d.toLocal();
     const months = [
       'Jan',
       'Feb',
@@ -327,9 +388,9 @@ class _TimelineStep extends StatelessWidget {
       'Nov',
       'Dec',
     ];
-    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
-    final ampm = d.hour < 12 ? 'AM' : 'PM';
-    return '${d.day.toString().padLeft(2, '0')} ${months[d.month - 1]} ${d.year}, '
-        '${h.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')} $ampm';
+    final h = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final ampm = local.hour < 12 ? 'AM' : 'PM';
+    return '${local.day.toString().padLeft(2, '0')} ${months[local.month - 1]} ${local.year}, '
+        '${h.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')} $ampm';
   }
 }

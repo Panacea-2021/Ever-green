@@ -1,4 +1,5 @@
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -13,11 +14,13 @@ import '../../../../shared/widgets/app_drawer.dart';
 import '../../../../shared/widgets/custom_menu_icon.dart';
 import '../../../../core/data/evergreen_repository.dart';
 import '../../../../core/models/backend_models.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../amcs/data/amc_provider.dart';
-import '../../../amcs/domain/models/amc_contract.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../branches/data/branch_provider.dart';
 import '../../../notifications/data/notifications_provider.dart';
 import '../../../tasks/data/task_provider.dart';
+import '../../../tasks/domain/models/task_item.dart' as ti;
 import '../../data/analytics_history_provider.dart';
 import '../../data/analytics_provider.dart';
 import '../../data/dashboard_repository.dart';
@@ -47,7 +50,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  String _selectedYear = '${DateTime.now().year}';
   _ReportMetric _reportMetric = _ReportMetric.users;
 
   @override
@@ -78,7 +80,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             child: Opacity(
               opacity: 0.25,
               child: Image.asset(
-                'assets/images/home_bg.png',
+                'assets/images/home_bg.webp',
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),
@@ -108,7 +110,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     _buildRoleCta(),
 
                     if (showOrgOverview) ...[
-                      _sectionHeader('Overview', caption: 'This month'),
+                      _sectionHeader('Overview'),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: _buildOverviewGrid(),
@@ -119,7 +121,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ],
 
                     _sectionHeader(
-                        showOrgOverview ? 'Task Status' : 'My Task Status',),
+                      showOrgOverview ? 'Task Status' : 'My Task Status',
+                    ),
                     const SizedBox(height: 4),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -200,7 +203,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     try {
       await Future.wait([
         ref.read(taskCountsProvider.future),
-        ref.read(analyticsHistoryProvider.future),
+        if (!kIsWeb &&
+            (ref.read(currentUserRoleProvider) == UserRole.seniorTechnician ||
+                ref.read(currentUserRoleProvider) == UserRole.technician))
+          ref.read(tasksProvider.future),
+        if (ref.read(currentUserRoleProvider) == UserRole.superAdmin ||
+            ref.read(currentUserRoleProvider) == UserRole.manager ||
+            ref.read(currentUserRoleProvider) == UserRole.seniorTechnician)
+          ref.read(analyticsHistoryProvider.future),
       ]);
     } catch (_) {
       // Shown by the load-error row.
@@ -213,8 +223,84 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   /// Task counts by status for the caller (`getAllTasksCount`), or null while
-  /// loading / on error.
-  TaskCounts? get _counts => ref.watch(taskCountsProvider).valueOrNull;
+  /// loading / on error. On mobile for Jr. Service Engineer
+  /// (`UserRole.seniorTechnician`), `getAllTasksCount` returns global counts
+  /// instead of the technician's own tasks, so derive the exact counts from
+  /// the scoped `taskItemsProvider` (same visibility rule as Task Board / My
+  /// Tasks, deduplicated per task).
+  TaskCounts? get _counts {
+    final role = ref.watch(currentUserRoleProvider);
+    if (!kIsWeb && role == UserRole.seniorTechnician) {
+      final user = ref.watch(currentUserProvider);
+      final items = ref.watch(taskItemsProvider).valueOrNull;
+      if (items == null) return null;
+      final uid = user?.backendId ?? 0;
+      final knownBranches = ref.exists(branchesProvider)
+          ? [
+              for (final b
+                  in ref.watch(branchesProvider).valueOrNull ?? const <Never>[])
+                b.name,
+            ]
+          : const <String>[];
+      final techCompanyBranches = [
+        for (final c in user?.companies ?? const <UserCompany>[]) c.branchName,
+      ];
+      final seen = <String>{};
+      final byStatus = <TaskStatus, int>{
+        TaskStatus.open: 0,
+        TaskStatus.hold: 0,
+        TaskStatus.inProgress: 0,
+        TaskStatus.completed: 0,
+        TaskStatus.closed: 0,
+      };
+      for (final t in items) {
+        if (!t.visibleToTechnician(
+          uid,
+          technicianBranch: user?.branchName,
+          technicianLocation: user?.location,
+          technicianCompanyBranches: techCompanyBranches,
+          knownBranches: knownBranches,
+        )) {
+          continue;
+        }
+        final key = t.id.isNotEmpty ? t.id : '${t.taskId}';
+        if (!seen.add(key)) continue;
+        final status = switch (t.serviceStatus) {
+          ti.ServiceStatus.open => TaskStatus.open,
+          ti.ServiceStatus.hold => TaskStatus.hold,
+          ti.ServiceStatus.inProgress => TaskStatus.inProgress,
+          ti.ServiceStatus.completed => TaskStatus.completed,
+          ti.ServiceStatus.closed => TaskStatus.closed,
+        };
+        byStatus[status] = (byStatus[status] ?? 0) + 1;
+      }
+      return TaskCounts(byStatus);
+    }
+    // POC counts come from taskCountsProvider (all active/completed/confirmed
+    // tasks of the POC's companies plus any tickets raised by the POC).
+    if (!kIsWeb && role == UserRole.client) {
+      return ref.watch(taskCountsProvider).valueOrNull;
+    }
+    return ref.watch(taskCountsProvider).valueOrNull;
+  }
+
+  /// Open rows on Technician My Tasks. [ti.TaskStatus.open] is only a task
+  /// whose service status is open. Hold, in progress, completed and confirmed
+  /// stay out. Same list `getAllTasks` already returns for this role.
+  /// Null until that list has loaded.
+  int? _technicianOpenCount() {
+    if (kIsWeb || ref.watch(currentUserRoleProvider) != UserRole.technician) {
+      return null;
+    }
+    final items = ref.watch(taskItemsProvider).valueOrNull;
+    if (items == null) return null;
+    var count = 0;
+    for (final task in items) {
+      // task_item.TaskStatus, not the backend enum. My Tasks uses this one.
+      if (task.status == ti.TaskStatus.open) count++;
+    }
+    return count;
+  }
 
   /// Users visible to the caller; null when the role can't list users.
   List<User>? get _users => ref.watch(dashboardUsersProvider).valueOrNull;
@@ -247,7 +333,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   VoidCallback? _openTasks([TaskStatus? status]) {
     final role = ref.watch(currentUserRoleProvider);
     if (!Permissions.canAccessRoute(role, Routes.tasks)) return null;
-    return () => context.go(Routes.tasks, extra: status);
+    ti.TaskStatus? designStatus;
+    if (status != null) {
+      switch (status) {
+        case TaskStatus.open:
+          designStatus = ti.TaskStatus.open;
+        case TaskStatus.hold:
+          designStatus = ti.TaskStatus.hold;
+        case TaskStatus.inProgress:
+          designStatus = ti.TaskStatus.inProgress;
+        case TaskStatus.completed:
+          // Completed has its own board filter, so it is passed as a marker.
+          return () => context.go(Routes.tasks, extra: 'completed');
+        case TaskStatus.closed:
+          designStatus = ti.TaskStatus.closed;
+      }
+    }
+    return () => context.go(Routes.tasks, extra: designStatus);
   }
 
   /// A rounded card whose ripple stays inside its corners. Not tappable (and
@@ -296,9 +398,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
       out.add(
         section
-            .animate(delay: (visibleIndex * 70).ms)
-            .fadeIn(duration: 380.ms, curve: Curves.easeOut)
-            .slideY(begin: 0.12, end: 0, curve: Curves.easeOutCubic),
+            .animate(delay: (visibleIndex * 30).ms)
+            .fadeIn(duration: 200.ms, curve: Curves.easeOut)
+            .slideY(begin: 0.08, end: 0, curve: Curves.easeOutCubic),
       );
       visibleIndex++;
     }
@@ -317,13 +419,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final dateStr = _todayLabel();
 
     return VideoHero(
-      videoAsset: 'assets/videos/home_hero.mp4',
+      videoAsset: 'assets/videos/landing_hero.mp4',
       // ~15% taller than the previous default (230 -> 265).
       contentHeight: 265,
-      fallbackImageAssets: const [
-        'assets/images/home_banner.png',
-        'assets/images/login_bg.png',
-      ],
       overlay: SafeArea(
         bottom: false,
         child: Column(
@@ -541,9 +639,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _buildSummaryBar() {
     final role = ref.watch(currentUserRoleProvider);
     if (!Permissions.canViewOrgOverview(role)) return _buildMyTasksSummaryBar();
-    final users = _userStats?.total ?? _users?.length;
-    final amcs =
-        ref.watch(companiesProvider).valueOrNull?.where((c) => c.isAmc).length;
+    final users = _users?.length ?? _userStats?.total;
+    final companies = ref.watch(companiesProvider).valueOrNull;
+    final companyCount = companies?.length;
     final tasks = _counts?.total;
 
     return _summaryCard([
@@ -556,9 +654,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       _summaryDivider(),
       _summaryCell(
-        Icons.verified_outlined,
+        Icons.apartment_outlined,
         'AMCs',
-        amcs,
+        companyCount,
         _Palette.amber,
         onTap: _open(Routes.amcs),
       ),
@@ -573,15 +671,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ]);
   }
 
-  /// `getAllTasksCount` is already scoped to the caller's own tickets (service
-  /// engineers) or their companies' tickets (client roles).
+  /// Counts derived from the caller's scoped task list (matching My Tasks).
   Widget _buildMyTasksSummaryBar() {
     final counts = _counts;
+    final role = ref.watch(currentUserRoleProvider);
+    final technicianOpen = _technicianOpenCount();
+    final open = !kIsWeb && role == UserRole.technician
+        ? technicianOpen
+        : counts?.of(TaskStatus.open);
     return _summaryCard([
       _summaryCell(
         Icons.pending_actions_outlined,
         'Open',
-        counts?.of(TaskStatus.open),
+        open,
         _Palette.amber,
         onTap: _openTasks(TaskStatus.open),
       ),
@@ -794,7 +896,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildUnassignedAlert() {
     final role = ref.watch(currentUserRoleProvider);
-    if (!Permissions.canAssignTasks(role)) return const SizedBox.shrink();
+    if (!Permissions.canViewTicketQueue(role)) return const SizedBox.shrink();
     final unassigned = ref.watch(unassignedTasksProvider);
     if (unassigned.isEmpty) return const SizedBox.shrink();
     final overdue = unassigned.where((t) => t.isOverdue()).length;
@@ -819,9 +921,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (!role.isTechnicianLevel && !role.isClientSide) {
       return const SizedBox.shrink();
     }
-    // `getAllTasksCount` is already scoped to the technician's own tickets or
-    // the client's companies.
-    final openCount = _counts?.active ?? 0;
+    final openCount = !kIsWeb && role == UserRole.technician
+        ? (_technicianOpenCount() ?? 0)
+        : (_counts?.of(TaskStatus.open) ?? 0);
     final label = role.isTechnicianLevel ? 'My Tasks' : 'My Service Tasks';
 
     return Padding(
@@ -888,14 +990,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _buildOverviewGrid() {
+    final l10n = AppLocalizations.of(context);
+    // Same live user list as the website overview. getUserStats is only a
+    // fallback while that list is still loading or unavailable.
+    final listed = _users != null;
     final stats = _userStats;
-    final pocCount = stats?.clients ?? _roleCount((r) => r == UserRole.client);
-    final companyManagerCount =
-        stats?.clientAdmins ?? _roleCount((r) => r == UserRole.clientAdmin);
+    final pocCount =
+        listed ? _roleCount((r) => r == UserRole.client) : stats?.clients;
+    final companyManagerCount = listed
+        ? _roleCount((r) => r == UserRole.clientAdmin)
+        : stats?.clientAdmins;
     final managerCount =
-        stats?.managers ?? _roleCount((r) => r == UserRole.manager);
-    final techCount =
-        stats?.technicians ?? _roleCount((r) => r.isTechnicianLevel);
+        listed ? _roleCount((r) => r == UserRole.manager) : stats?.managers;
+    final techCount = listed
+        ? _roleCount((r) => r.isTechnicianLevel)
+        : stats?.technicians;
 
     final pocTrend = ref.watch(trendProvider(TrendMetric.poc));
     final companyManagerTrend =
@@ -916,11 +1025,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: _statCard(
                 icon: Icons.person_outline,
                 tint: const Color(0xFF2E8B45),
-                title: 'POC',
+                title: l10n?.poc ?? 'POC',
                 value: pocCount,
                 trend: pocTrend,
                 series: pocSeries,
-                onTap: _open(Routes.usersList, extra: {'tab': 1}),
+                onTap: _open(Routes.usersList, extra: {'tab': 4}),
               ),
             ),
             const SizedBox(width: 14),
@@ -928,11 +1037,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: _statCard(
                 icon: Icons.groups_outlined,
                 tint: const Color(0xFF775DAC),
-                title: 'Company Managers',
+                title: l10n?.companyManagers ?? 'Company Managers',
                 value: companyManagerCount,
                 trend: companyManagerTrend,
                 series: companyManagerSeries,
-                onTap: _open(Routes.usersList, extra: {'tab': 0}),
+                onTap: _open(Routes.usersList, extra: {'tab': 3}),
               ),
             ),
           ],
@@ -944,11 +1053,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: _statCard(
                 icon: Icons.admin_panel_settings_outlined,
                 tint: const Color(0xFF9E663B),
-                title: 'Managers',
+                title: l10n?.egManagers ?? 'EG Managers',
                 value: managerCount,
                 trend: mgrTrend,
                 series: mgrSeries,
-                onTap: _open(Routes.usersList, extra: {'tab': 3}),
+                onTap: _open(Routes.usersList, extra: {'tab': 2}),
               ),
             ),
             const SizedBox(width: 14),
@@ -956,12 +1065,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: _statCard(
                 icon: Icons.build_outlined,
                 tint: const Color(0xFF5B899E),
-                title: 'Service Engineers',
+                title: l10n?.serviceEngineers ?? 'Service Engineers',
                 value: techCount,
                 trend: techTrend,
                 series: techSeries,
-                onTap: _open(Routes.techniciansList) ??
-                    _open(Routes.usersList, extra: {'tab': 2}),
+                onTap: _open(Routes.usersList, extra: {'tab': 5}),
               ),
             ),
           ],
@@ -1198,7 +1306,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildKpiGrid() {
-    final openTasks = _counts?.active ?? 0;
+    final openTasks = _counts?.of(TaskStatus.open) ?? 0;
+    final closedTasks = _counts?.of(TaskStatus.closed) ?? 0;
 
     final openTrend = ref.watch(trendProvider(TrendMetric.openTasks));
     final closedTrend = ref.watch(trendProvider(TrendMetric.closedTasks));
@@ -1226,8 +1335,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: _kpiCard(
                   icon: Icons.task_alt,
                   tint: const Color(0xFF5B899E),
-                  label: 'Closed (mo)',
-                  value: '${closedTrend.current}',
+                  label: 'Confirmed Tasks',
+                  value: '$closedTasks',
                   trend: closedTrend,
                   series: _series(TrendMetric.closedTasks),
                   onTap: _openTasks(TaskStatus.closed),
@@ -1319,16 +1428,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 const SizedBox(width: 2),
                 Flexible(
-                  child: _fitLeft(Text(
-                    '${trend!.percent}% vs last mo',
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontFamily: 'Montserrat',
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: deltaColor,
+                  child: _fitLeft(
+                    Text(
+                      '${trend!.percent}% vs last mo',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontFamily: 'Montserrat',
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: deltaColor,
+                      ),
                     ),
-                  ),),
+                  ),
                 ),
               ],
             )
@@ -1354,13 +1465,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: _inkCard(
-        onTap: _open(Routes.analytics),
         pressScale: false,
-        radius: 24,
-        padding: const EdgeInsets.all(16),
+        radius: 20,
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.07),
@@ -1380,32 +1490,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     _reportTitle(),
                     style: const TextStyle(
                       fontFamily: 'Montserrat',
-                      fontSize: 16,
+                      fontSize: 15.5,
                       fontWeight: FontWeight.w700,
                       color: _Palette.ink,
                       letterSpacing: -0.48,
                     ),
                   ),
                 ),
-                _yearDropdown(),
+                Text(
+                  '${DateTime.now().year}',
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black,
+                    letterSpacing: -0.42,
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             // Inline legend.
             Wrap(
-              spacing: 16,
-              runSpacing: 6,
+              spacing: 14,
+              runSpacing: 4,
               children: [
                 _legendDot(_Palette.green, barLabel),
                 _legendDot(_Palette.accentBlue, lineLabel),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             _metricToggle(),
-            const SizedBox(height: 18),
+            const SizedBox(height: 12),
             SizedBox(
-              height: 210,
-              child: _buildFlCombinedChart(bars, line, labels),
+              height: 176,
+              child: _buildFlCombinedChart(
+                bars,
+                line,
+                labels,
+                barLabel,
+                lineLabel,
+                independentScales: _reportMetric == _ReportMetric.equipment,
+              ),
             ),
           ],
         ),
@@ -1440,7 +1566,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   (List<double>, List<double>, List<String>, double) _reportSeries() {
-    final year = int.tryParse(_selectedYear) ?? DateTime.now().year;
+    final year = DateTime.now().year;
     final snapshots = ref.watch(yearSnapshotsProvider(year));
     final months = snapshots.map(snapshotMonthLabel).toList();
     final (barMetric, lineMetric) = switch (_reportMetric) {
@@ -1480,7 +1606,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case _ReportMetric.users:
         return ('Service Engineers', 'Company Managers');
       case _ReportMetric.tasks:
-        return ('Open', 'Closed');
+        return ('Open', 'Confirmed');
       case _ReportMetric.equipment:
         return ('Equipment', 'AMCs');
     }
@@ -1525,43 +1651,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _yearDropdown() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEBF0EA),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: _selectedYear,
-          isDense: true,
-          icon: const Icon(Icons.keyboard_arrow_down, size: 20),
-          style: const TextStyle(
-            fontFamily: 'Montserrat',
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: Colors.black,
-            letterSpacing: -0.42,
-          ),
-          items: ref.watch(analyticsYearsProvider).map((y) {
-            final year = '$y';
-            return DropdownMenuItem(value: year, child: Text(year));
-          }).toList(),
-          onChanged: (value) {
-            if (value != null) setState(() => _selectedYear = value);
-          },
-        ),
-      ),
-    );
-  }
-
-  /// fl_chart combined view: bars + an overlaid smooth, area-filled line.
+  /// Both series share one bar chart so the green and blue values use the
+  /// same axis. Users: service engineers / company managers. Tasks: open /
+  /// closed. Equipment: equipment / AMCs.
   Widget _buildFlCombinedChart(
     List<double> bars,
     List<double> line,
     List<String> labels,
-  ) {
+    String barLabel,
+    String lineLabel, {
+    bool independentScales = false,
+  }) {
     final reduceMotion = MediaQuery.of(context).disableAnimations;
     final n = labels.length;
     if (n == 0) {
@@ -1577,174 +1677,174 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     }
 
-    final maxVal = [...bars, ...line, 1.0].reduce((a, b) => a > b ? a : b);
-    final maxY = (maxVal * 1.25).ceilToDouble();
+    final barMax = [...bars, 1.0].reduce((a, b) => a > b ? a : b);
+    final lineMax = [...line, 1.0].reduce((a, b) => a > b ? a : b);
+    final maxY = ((independentScales ? barMax : [barMax, lineMax].reduce((a, b) => a > b ? a : b)) * 1.25)
+        .ceilToDouble();
     final interval = (maxY / 4).ceilToDouble().clamp(1, double.infinity);
+    final lineMaxY = independentScales ? (lineMax * 1.25).ceilToDouble() : maxY;
+    final lineInterval =
+        (lineMaxY / 4).ceilToDouble().clamp(1, double.infinity);
+    double lineHeight(int i) {
+      final value = i < line.length ? line[i] : 0;
+      if (!independentScales || lineMaxY == 0) return value.toDouble();
+      return value / lineMaxY * maxY;
+    }
 
-    return Stack(
-      children: [
-        BarChart(
-          BarChartData(
-            alignment: BarChartAlignment.spaceAround,
-            maxY: maxY,
-            minY: 0,
-            barTouchData: BarTouchData(
-              touchTooltipData: BarTouchTooltipData(
-                getTooltipColor: (_) => _Palette.ink,
-                tooltipBorderRadius: BorderRadius.circular(10),
-                tooltipPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                getTooltipItem: (group, _, rod, __) => BarTooltipItem(
-                  '${labels[group.x]}\n',
-                  const TextStyle(
-                    color: Colors.white70,
-                    fontFamily: 'Montserrat',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 11,
-                  ),
-                  children: [
-                    TextSpan(
-                      text: '${rod.toY.round()}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontFamily: 'Montserrat',
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                      ),
+    return BarChart(
+      BarChartData(
+        alignment: BarChartAlignment.spaceAround,
+        groupsSpace: 12,
+        maxY: maxY,
+        minY: 0,
+        barTouchData: BarTouchData(
+          touchTooltipData: BarTouchTooltipData(
+            getTooltipColor: (_) => _Palette.ink,
+            tooltipBorderRadius: BorderRadius.circular(6),
+            tooltipPadding:
+                const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            tooltipMargin: 4,
+            fitInsideHorizontally: true,
+            fitInsideVertically: true,
+            getTooltipItem: (group, _, rod, rodIndex) {
+              final i = group.x;
+              if (i < 0 || i >= labels.length) return null;
+              final isGreen = rodIndex == 0;
+              final label = isGreen ? barLabel : lineLabel;
+              final value = isGreen
+                  ? (i < bars.length ? bars[i].round() : 0)
+                  : (i < line.length ? line[i].round() : 0);
+              return BarTooltipItem(
+                '${labels[i]}\n',
+                const TextStyle(
+                  color: Colors.white70,
+                  fontFamily: 'Montserrat',
+                  fontWeight: FontWeight.w500,
+                  fontSize: 11,
+                ),
+                children: [
+                  TextSpan(
+                    text: '$label: $value',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontFamily: 'Montserrat',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
                     ),
-                  ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        titlesData: FlTitlesData(
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 32,
+              interval: interval.toDouble(),
+              getTitlesWidget: (v, _) => Text(
+                v.toInt().toString(),
+                style: const TextStyle(
+                  fontFamily: 'Montserrat',
+                  fontSize: 10,
+                  color: Colors.black38,
                 ),
               ),
             ),
-            titlesData: FlTitlesData(
-              leftTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 28,
-                  interval: interval.toDouble(),
-                  getTitlesWidget: (v, _) => Text(
-                    v.toInt().toString(),
-                    style: const TextStyle(
+          ),
+          rightTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: independentScales,
+              reservedSize: independentScales ? 28 : 0,
+              interval: interval.toDouble(),
+              getTitlesWidget: (v, _) {
+                if (!independentScales || maxY == 0) {
+                  return const SizedBox.shrink();
+                }
+                final amc = v / maxY * lineMaxY;
+                final nearest = (amc / lineInterval).round() * lineInterval;
+                if ((amc - nearest).abs() > lineInterval * 0.15) {
+                  return const SizedBox.shrink();
+                }
+                return Text(
+                  nearest.toInt().toString(),
+                  style: const TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 10,
+                    color: _Palette.accentBlue,
+                  ),
+                );
+              },
+            ),
+          ),
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 24,
+              getTitlesWidget: (v, _) {
+                final i = v.toInt();
+                if (i < 0 || i >= n || (v - i).abs() > 0.01) {
+                  return const SizedBox.shrink();
+                }
+                final highlight = i >= n - 2;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    labels[i],
+                    style: TextStyle(
                       fontFamily: 'Montserrat',
                       fontSize: 10,
-                      color: Colors.black38,
+                      fontWeight: highlight ? FontWeight.w700 : FontWeight.w400,
+                      color: highlight ? _Palette.green : Colors.black45,
                     ),
                   ),
-                ),
-              ),
-              rightTitles:
-                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-              topTitles:
-                  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-              bottomTitles: AxisTitles(
-                sideTitles: SideTitles(
-                  showTitles: true,
-                  reservedSize: 24,
-                  getTitlesWidget: (v, _) {
-                    final i = v.toInt();
-                    if (i < 0 || i >= n) return const SizedBox.shrink();
-                    final highlight = i >= n - 2;
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        labels[i],
-                        style: TextStyle(
-                          fontFamily: 'Montserrat',
-                          fontSize: 10,
-                          fontWeight:
-                              highlight ? FontWeight.w700 : FontWeight.w400,
-                          color: highlight ? _Palette.green : Colors.black45,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
+                );
+              },
             ),
-            gridData: FlGridData(
-              show: true,
-              drawVerticalLine: false,
-              horizontalInterval: interval.toDouble(),
-              getDrawingHorizontalLine: (_) => FlLine(
-                color: Colors.black.withValues(alpha: 0.06),
-                strokeWidth: 1,
-              ),
-            ),
-            borderData: FlBorderData(show: false),
-            barGroups: [
-              for (int i = 0; i < n; i++)
-                BarChartGroupData(
-                  x: i,
-                  barRods: [
-                    BarChartRodData(
-                      toY: i < bars.length ? bars[i] : 0,
-                      width: 16,
-                      borderRadius:
-                          const BorderRadius.vertical(top: Radius.circular(6)),
-                      gradient: const LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [Color(0xFF3AA05A), _Palette.green],
-                      ),
-                    ),
-                  ],
-                ),
-            ],
           ),
-          duration:
-              reduceMotion ? Duration.zero : const Duration(milliseconds: 650),
         ),
-        IgnorePointer(
-          child: LineChart(
-            LineChartData(
-              maxY: maxY,
-              minY: 0,
-              minX: 0,
-              maxX: (n - 1).toDouble(),
-              titlesData: const FlTitlesData(show: false),
-              gridData: const FlGridData(show: false),
-              borderData: FlBorderData(show: false),
-              lineTouchData: const LineTouchData(enabled: false),
-              lineBarsData: [
-                LineChartBarData(
-                  isCurved: true,
-                  curveSmoothness: 0.35,
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          horizontalInterval: interval.toDouble(),
+          getDrawingHorizontalLine: (_) => FlLine(
+            color: Colors.black.withValues(alpha: 0.06),
+            strokeWidth: 1,
+          ),
+        ),
+        borderData: FlBorderData(show: false),
+        barGroups: [
+          for (int i = 0; i < n; i++)
+            BarChartGroupData(
+              x: i,
+              barsSpace: 3,
+              barRods: [
+                BarChartRodData(
+                  toY: i < bars.length ? bars[i] : 0,
+                  width: 9,
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(4)),
+                  gradient: const LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [Color(0xFF3AA05A), _Palette.green],
+                  ),
+                ),
+                BarChartRodData(
+                  toY: lineHeight(i),
+                  width: 9,
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(4)),
                   color: _Palette.accentBlue,
-                  barWidth: 3,
-                  isStrokeCapRound: true,
-                  dotData: FlDotData(
-                    show: true,
-                    getDotPainter: (spot, _, __, ___) => FlDotCirclePainter(
-                      radius: spot.x == (n - 1) ? 4.5 : 0,
-                      color: _Palette.accentBlue,
-                      strokeWidth: 2,
-                      strokeColor: Colors.white,
-                    ),
-                  ),
-                  belowBarData: BarAreaData(
-                    show: true,
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        _Palette.accentBlue.withValues(alpha: 0.22),
-                        _Palette.accentBlue.withValues(alpha: 0.0),
-                      ],
-                    ),
-                  ),
-                  spots: [
-                    for (int i = 0; i < n; i++)
-                      FlSpot(i.toDouble(), i < line.length ? line[i] : 0),
-                  ],
                 ),
               ],
             ),
-            duration: reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 650),
-          ),
-        ),
-      ],
+        ],
+      ),
+      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 650),
     );
   }
 
@@ -1753,11 +1853,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _buildTaskStatusGrid() {
-    final byStatus = tasksByStatusOf(_counts ?? const TaskCounts({}));
-    final open = byStatus['Open']!;
+    final counts = _counts ?? const TaskCounts({});
+    final byStatus = tasksByStatusOf(counts);
+    final role = ref.watch(currentUserRoleProvider);
+    final open = !kIsWeb && role == UserRole.technician
+        ? (_technicianOpenCount() ?? 0)
+        : byStatus['Open']!;
     final hold = byStatus['Hold']!;
     final inProgress = byStatus['In Progress']!;
-    final closed = byStatus['Closed']!;
+    final completed = byStatus['Completed']!;
+    final confirmed = byStatus['Closed']!;
+    final l10n = AppLocalizations.of(context);
 
     return Column(
       children: [
@@ -1766,85 +1872,116 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Expanded(
               child: _taskCard(
                 Icons.check_box_outlined,
-                'Open',
+                l10n?.open ?? 'Open',
                 open,
                 const Color(0xFF2E8B45),
+                TaskStatus.open,
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: _taskCard(
                 Icons.pause_circle_outline,
-                'Hold',
+                l10n?.hold ?? 'Hold',
                 hold,
                 const Color(0xFF775DAC),
+                TaskStatus.hold,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
               child: _taskCard(
                 Icons.timelapse,
-                'In Progress',
+                l10n?.inProgress ?? 'In Progress',
                 inProgress,
                 const Color(0xFF9E663B),
+                TaskStatus.inProgress,
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: _taskCard(
-                Icons.check_circle_outline,
-                'Closed',
-                closed,
-                const Color(0xFF5B899E),
+                Icons.done_rounded,
+                'Completed',
+                completed,
+                const Color(0xFF0288D1),
+                TaskStatus.completed,
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: _taskCard(
+            Icons.verified_outlined,
+            l10n?.confirmed ?? 'Confirmed',
+            confirmed,
+            _Palette.green,
+            TaskStatus.closed,
+          ),
         ),
       ],
     );
   }
 
-  Widget _taskCard(IconData icon, String title, int value, Color tint) {
-    const statusByTitle = {
-      'Open': TaskStatus.open,
-      'Hold': TaskStatus.hold,
-      'In Progress': TaskStatus.inProgress,
-      'Closed': TaskStatus.closed,
-    };
+  Widget _taskCard(
+    IconData icon,
+    String title,
+    int value,
+    Color tint,
+    TaskStatus status,
+  ) {
     return _inkCard(
-      onTap: _openTasks(statusByTitle[title]),
+      onTap: _openTasks(status),
       splash: tint,
-      radius: 24,
-      padding: const EdgeInsets.all(16),
+      radius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
             color: tint.withValues(alpha: 0.16),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _cardHeading(
-            icon: icon,
-            tint: tint,
-            title: title,
-            style: TextStyle(
-              fontFamily: 'Montserrat',
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: Colors.black.withValues(alpha: 0.6),
-              letterSpacing: -0.4,
-            ),
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: tint, size: 16),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Montserrat',
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black.withValues(alpha: 0.65),
+                    letterSpacing: -0.35,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           TweenAnimationBuilder<int>(
@@ -1857,10 +1994,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 maxLines: 1,
                 style: TextStyle(
                   fontFamily: 'Montserrat',
-                  fontSize: 30,
+                  fontSize: 26,
                   fontWeight: FontWeight.w700,
                   color: tint,
-                  letterSpacing: -0.9,
+                  letterSpacing: -0.8,
                 ),
               ),
             ),

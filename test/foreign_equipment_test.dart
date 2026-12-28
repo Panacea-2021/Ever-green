@@ -1,14 +1,19 @@
 import 'package:dio/dio.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:fpdart/fpdart.dart';
-
 import 'package:evergreen/core/data/evergreen_repository.dart';
 import 'package:evergreen/core/errors/error_handler.dart';
 import 'package:evergreen/core/errors/failures.dart';
+import 'package:evergreen/core/models/backend_models.dart';
 import 'package:evergreen/core/network/api_client.dart';
 import 'package:evergreen/core/network/api_exception.dart';
 import 'package:evergreen/features/amcs/data/equipment_provider.dart';
+import 'package:evergreen/features/amcs/presentation/screens/equipment_details_screen.dart';
 import 'package:evergreen/features/auth/domain/models/user_model.dart';
+import 'package:evergreen/features/scanner/presentation/screens/scanner_screen.dart';
+import 'package:evergreen/shared/providers/auth_state_provider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fpdart/fpdart.dart';
 
 /// Answers every `post` with [response] and records the paths called.
 class _FakeApi implements ApiClient {
@@ -154,6 +159,140 @@ void main() {
         throwsA(isA<ForeignEquipmentException>()),
       );
       expect(fake.calls, ['user/getEquipmentInfo']);
+    });
+
+    test('getInfo unwraps nested equipment envelope and still blocks clientAdmin',
+        () async {
+      final nestedBody = {
+        'success': 200,
+        'data': {
+          'equipment': {
+            'id': 11,
+            'name': 'Chiller',
+            'company_link': 3,
+            'company': {'id': 3, 'name': 'Other Co'},
+          },
+          'tasks': const [],
+        },
+      };
+      final api = EquipmentApi(_FakeApi(Right(nestedBody)));
+      await expectLater(
+        api.getInfo('11', user: user(UserRole.clientAdmin, [2])),
+        throwsA(isA<ForeignEquipmentException>()),
+      );
+    });
+
+    test('verify throws ForeignEquipmentException for foreign equipment',
+        () async {
+      final fake = _FakeApi(const Right({'success': 200}));
+      const foreignEq = Equipment(
+        id: 11,
+        name: 'Chiller',
+        egSerialNumber: 'EG-11',
+        companyId: 3,
+      );
+      await expectLater(
+        EquipmentApi(fake).verify(
+          11,
+          user: user(UserRole.clientAdmin, [2]),
+          equipment: foreignEq,
+        ),
+        throwsA(isA<ForeignEquipmentException>()),
+      );
+      expect(fake.calls, isEmpty);
+    });
+
+    testWidgets(
+        'ScannerScreen blocks other company QR code for Company Manager',
+        (tester) async {
+      final fakeApi = _FakeApi(Right(equipmentBody(3)));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              user(UserRole.clientAdmin, [2]),
+            ),
+            equipmentApiProvider.overrideWithValue(EquipmentApi(fakeApi)),
+          ],
+          child: const MaterialApp(home: ScannerScreen()),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Having Trouble Scanning ?'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(find.byType(TextField), '11');
+      await tester.tap(find.text('Search'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Access Restricted'), findsOneWidget);
+      expect(find.text(foreignEquipmentMessage), findsOneWidget);
+      expect(find.text('QR Code Scanned!'), findsNothing);
+      expect(fakeApi.calls, ['user/getEquipmentInfo']);
+    });
+
+    testWidgets(
+        'ScannerScreen allows own company QR code for Company Manager',
+        (tester) async {
+      final fakeApi = _FakeApi(Right(equipmentBody(2)));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              user(UserRole.clientAdmin, [2]),
+            ),
+            equipmentApiProvider.overrideWithValue(EquipmentApi(fakeApi)),
+          ],
+          child: const MaterialApp(home: ScannerScreen()),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Having Trouble Scanning ?'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(find.byType(TextField), '11');
+      await tester.tap(find.text('Search'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('QR Code Scanned!'), findsOneWidget);
+      expect(find.text('Access Restricted'), findsNothing);
+      expect(fakeApi.calls, ['user/getEquipmentInfo', 'user/verifyEquipment']);
+    });
+
+    testWidgets(
+        'EquipmentDetailsScreen shows ForeignEquipmentNotice for cached foreign equipment',
+        (tester) async {
+      const foreignInfo = EquipmentInfo(
+        equipment: Equipment(
+          id: 11,
+          name: 'Other Chiller',
+          egSerialNumber: 'EG-11',
+          companyId: 3,
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              user(UserRole.clientAdmin, [2]),
+            ),
+            companiesProvider.overrideWith((ref) async => const []),
+            equipmentInfoProvider('11').overrideWith((ref) async => foreignInfo),
+          ],
+          child: const MaterialApp(
+            home: EquipmentDetailsScreen(equipmentId: '11'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Access Restricted'), findsOneWidget);
+      expect(find.text(foreignEquipmentMessage), findsOneWidget);
+      expect(find.text('Other Chiller'), findsNothing);
     });
   });
 }

@@ -5,17 +5,20 @@ class AnnouncementRecipient {
     required this.id,
     required this.name,
     required this.role,
+    this.isActive = true,
   });
 
   final String id;
   final String name;
   final UserRole role;
+  final bool isActive;
 
   factory AnnouncementRecipient.fromJson(Map<String, dynamic> json) =>
       AnnouncementRecipient(
         id: json['id'] as String,
         name: json['name'] as String,
         role: UserRoleX.fromKey(json['role'] as String?),
+        isActive: parseUserIsActive(json),
       );
 
   factory AnnouncementRecipient.fromBackend(Map<String, dynamic> json) =>
@@ -23,12 +26,14 @@ class AnnouncementRecipient {
         id: '${json['id']}',
         name: json['name']?.toString() ?? '',
         role: UserRoleX.fromKey(json['role']?.toString()),
+        isActive: parseUserIsActive(json),
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'role': role.key,
+        'is_active': isActive,
       };
 }
 
@@ -330,21 +335,26 @@ class AnnouncementRecipientFilter {
 
   static List<AnnouncementRecipientFilter> forUsers(Iterable<User> users) {
     final userList = users.toList();
-    return [
-      const AnnouncementRecipientFilter._(
-        key: coldRoomFilterKey,
-        label: 'Cold Room Service Engineer',
-        matchesRole: null,
-        coldRoomServiceEngineer: true,
-      ),
-      for (final role in AnnouncementPolicy.visibleRecipientGroups(
-        userList.map((user) => user.role),
-      ))
-        AnnouncementRecipientFilter._(
-          key: role.name,
-          label: role.label,
-          matchesRole: role,
-        ),
-    ];
+    final seen = <String>{};
+    final out = <AnnouncementRecipientFilter>[];
+    void add(AnnouncementRecipientFilter f) {
+      if (seen.add(f.key)) out.add(f);
+    }
+    add(const AnnouncementRecipientFilter._(
+      key: coldRoomFilterKey,
+      label: 'Cold Room Service Engineer',
+      matchesRole: null,
+      coldRoomServiceEngineer: true,
+    ));
+    for (final role in AnnouncementPolicy.visibleRecipientGroups(
+      userList.map((user) => user.role),
+    ).where((r) => r != UserRole.coldRoomTechnician)) {
+      add(AnnouncementRecipientFilter._(
+        key: role.name,
+        label: role.label,
+        matchesRole: role,
+      ));
+    }
+    return out;
   }
 }

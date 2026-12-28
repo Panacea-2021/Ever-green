@@ -17,7 +17,7 @@ class WebTaskStepsSection extends StatelessWidget {
     return AspectRatio(
       aspectRatio: _ratio,
       child: Image.asset(
-        'assets/images/web_tasksteps_full.png',
+        'assets/images/web_tasksteps_full.webp',
         fit: BoxFit.cover,
         alignment: Alignment.center,
         errorBuilder: (_, __, ___) => const ColoredBox(

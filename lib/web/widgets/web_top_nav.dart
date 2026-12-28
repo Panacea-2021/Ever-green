@@ -53,7 +53,9 @@ class _WebTopNavState extends ConsumerState<WebTopNav> {
         : null;
     final entries = WebSideNav.entriesFor(
       role,
-      companiesCount: ref.watch(drawerCompaniesCountProvider),
+      companiesCount: Permissions.canAccessRoute(role, Routes.amcs)
+          ? ref.watch(drawerCompaniesCountProvider)
+          : null,
       usersCount: usersCount,
     );
 

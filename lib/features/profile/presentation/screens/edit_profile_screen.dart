@@ -7,14 +7,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/data/evergreen_repository.dart';
+import '../../../../core/models/backend_models.dart' show Company;
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/auth_state_provider.dart';
+import '../../../../shared/widgets/uploaded_image_preview.dart';
 import '../../../auth/data/repositories/auth_repository_impl.dart';
 import '../../../auth/domain/models/user_model.dart';
+import '../../../users/data/user_provider.dart';
 import '../../../users/data/users_repository.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
-  const EditProfileScreen({super.key});
+  const EditProfileScreen({
+    super.key,
+    this.imagePickerOverride,
+    this.isWebOverride,
+  });
+
+  /// Optional test hook overriding camera/gallery selection.
+  final Future<XFile?> Function(ImageSource source)? imagePickerOverride;
+
+  /// Optional test hook overriding [kIsWeb].
+  final bool? isWebOverride;
 
   @override
   ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -33,6 +47,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   bool _isLoading = false;
   DateTime? _dateOfBirth;
+
+  bool get _isWeb => widget.isWebOverride ?? kIsWeb;
 
   /// Photo picked in this session; uploaded when the profile is saved.
   XFile? _pickedPhoto;
@@ -96,45 +112,103 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   Future<void> _pickPhoto() async {
     if (_isLoading) return;
-    final source = await showModalBottomSheet<ImageSource>(
+    final user = ref.read(currentUserProvider);
+    final hasPhoto = _pickedPhoto != null ||
+        (user != null && mediaUrl(user.profilePictureUrl).isNotEmpty);
+
+    final choice = await showDialog<String>(
       context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Change Photo'),
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
               leading: const Icon(Icons.camera_alt, color: AppColors.primary),
               title: const Text('Take Photo'),
-              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              onTap: () => Navigator.pop(ctx, 'camera'),
             ),
             ListTile(
               leading:
                   const Icon(Icons.photo_library, color: AppColors.primary),
               title: const Text('Choose from Gallery'),
-              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
             ),
+            if (hasPhoto)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: AppColors.error),
+                title: const Text('Remove Profile Photo'),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
           ],
         ),
       ),
     );
-    if (source == null) return;
+    if (choice == null) return;
+    if (choice == 'remove') {
+      await _removePhoto();
+      return;
+    }
+    final source = choice == 'camera'
+        ? ImageSource.camera
+        : ImageSource.gallery;
     final XFile? file;
     try {
-      file = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 800,
-        imageQuality: 80,
+      file = await pickValidatedUploadImage(
+        source,
+        context: context,
+        imagePickerOverride: widget.imagePickerOverride,
       );
+    } on RepositoryException catch (e) {
+      if (mounted) _snack(e.message, error: true);
+      return;
     } catch (e) {
       if (mounted) _snack('Could not open ${source.name}: $e', error: true);
       return;
     }
     if (file == null || !mounted) return;
+    if (!mounted) return;
     setState(() => _pickedPhoto = file);
+  }
+
+  Future<void> _removePhoto() async {
+    if (_isLoading) return;
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    // If a photo was only picked locally (not yet uploaded), just clear it.
+    if (_pickedPhoto != null && mediaUrl(user.profilePictureUrl).isEmpty) {
+      setState(() => _pickedPhoto = null);
+      _snack('Profile photo removed');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    final result = await ref.read(usersRepositoryProvider).updateUser(
+          user.backendId,
+          avatarUrl: '',
+        );
+    if (!mounted) return;
+    await result.fold(
+      (failure) async {
+        setState(() => _isLoading = false);
+        _snack(failure.displayMessage, error: true);
+      },
+      (message) async {
+        final notifier = ref.read(authStateProvider.notifier);
+        notifier.updateUser(user.copyWith(profilePictureUrl: ''));
+        final fresh = await ref.read(authRepositoryProvider).getCurrentUser();
+        fresh.fold((_) {}, notifier.updateUser);
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _pickedPhoto = null;
+        });
+        _snack(message.isEmpty ? 'Profile photo removed' : message);
+      },
+    );
   }
 
   Future<void> _pickDateOfBirth() async {
@@ -167,6 +241,29 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    final phone = _phoneController.text.trim();
+    final role = ref.read(currentUserRoleProvider);
+    final usersAsync = ref.read(usersListProvider);
+    var existingUsers = usersAsync.valueOrNull;
+    if (existingUsers == null && canListUsers(role)) {
+      try {
+        existingUsers = await ref.read(usersListProvider.future);
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    final duplicatePhone = duplicateMobileConflictMessage(
+      phone: phone,
+      users: existingUsers ?? const <User>[],
+      companies: ref.read(companiesProvider).valueOrNull ?? const <Company>[],
+      excludeUserId: user.id,
+      excludePhone: user.phone,
+    );
+    if (duplicatePhone != null) {
+      _formKey.currentState?.validate();
+      _snack(duplicatePhone, error: true);
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     String? avatarUrl;
@@ -184,11 +281,14 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     }
 
     final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
     final location = _locationController.text.trim();
     final bio = _bioController.text.trim();
     final result = await ref.read(usersRepositoryProvider).updateUser(
           user.backendId,
           name: name,
+          email: email,
+          phone: phone,
           location: location,
           bio: bio,
           dateOfBirth: _dateOfBirth,
@@ -206,6 +306,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         notifier.updateUser(
           user.copyWith(
             name: name,
+            email: email,
+            phone: phone,
             location: location,
             bio: bio,
             dateOfBirth: _dateOfBirth,
@@ -251,7 +353,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               child: Opacity(
                 opacity: 0.3,
                 child: Image.asset(
-                  'assets/images/home_bg.png',
+                  'assets/images/home_bg.webp',
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => Container(color: Colors.white),
                 ),
@@ -261,7 +363,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               child: SingleChildScrollView(
                 child: Column(
                   children: [
-                    _buildHeader(context),
+                    if (!_isWeb)
+                      _buildHeader(context)
+                    else
+                      const SizedBox(height: 24),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Container(
@@ -306,7 +411,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   label: 'Email Address',
                                   controller: _emailController,
                                   icon: Icons.email_outlined,
-                                  enabled: false,
+                                  keyboardType: TextInputType.emailAddress,
+                                  enabled: true,
+                                  validator: (value) =>
+                                      Validators.email(value),
                                 ),
                                 const SizedBox(height: 16),
                                 _buildFormField(
@@ -314,7 +422,35 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                   controller: _phoneController,
                                   icon: Icons.phone_outlined,
                                   keyboardType: TextInputType.phone,
-                                  enabled: false,
+                                  enabled: true,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(10),
+                                  ],
+                                  validator: (value) {
+                                    final v = value?.trim() ?? '';
+                                    if (v.isEmpty) {
+                                      return 'Phone number is required';
+                                    }
+                                    if (!RegExp(r'^\d{10}$').hasMatch(v)) {
+                                      return 'Mobile number must be 10 digits';
+                                    }
+                                    final currentUser =
+                                        ref.read(currentUserProvider);
+                                    return duplicateMobileConflictMessage(
+                                      phone: v,
+                                      users: ref
+                                              .read(usersListProvider)
+                                              .valueOrNull ??
+                                          const <User>[],
+                                      companies: ref
+                                              .read(companiesProvider)
+                                              .valueOrNull ??
+                                          const <Company>[],
+                                      excludeUserId: currentUser?.id,
+                                      excludePhone: currentUser?.phone,
+                                    );
+                                  },
                                 ),
                                 const SizedBox(height: 16),
                                 _buildFormField(
@@ -505,6 +641,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     FormFieldValidator<String>? validator,
     bool readOnly = false,
     VoidCallback? onTap,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     const fieldRadius = 14.0;
     final fillColor = enabled ? Colors.white : const Color(0xFFF0F3F1);
@@ -536,6 +673,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           keyboardType: keyboardType,
           readOnly: readOnly,
           onTap: onTap,
+          inputFormatters: inputFormatters,
           style: TextStyle(
             fontFamily: 'Montserrat',
             fontSize: 15,

@@ -45,22 +45,31 @@ class ReportsDashboard {
 class TasksSummary {
   final int total;
   final int open;
+  final int hold;
+  final int inProgress;
   final int completed;
-  final int overdue;
+  final int confirmed;
+  final int deleted;
 
   const TasksSummary({
     required this.total,
     required this.open,
+    this.hold = 0,
+    this.inProgress = 0,
     required this.completed,
-    required this.overdue,
+    this.confirmed = 0,
+    this.deleted = 0,
   });
 
   factory TasksSummary.fromJson(Map<String, dynamic> json) {
     return TasksSummary(
       total: json['total'] ?? 0,
       open: json['open'] ?? 0,
+      hold: json['hold'] ?? 0,
+      inProgress: json['inProgress'] ?? json['in_progress'] ?? 0,
       completed: json['completed'] ?? 0,
-      overdue: json['overdue'] ?? 0,
+      confirmed: json['confirmed'] ?? 0,
+      deleted: json['deleted'] ?? 0,
     );
   }
 }
@@ -88,18 +97,23 @@ class TechniciansSummary {
 class AmcsSummary {
   final int total;
   final int active;
+  final int inactive;
   final int expiringSoon;
 
   const AmcsSummary({
     required this.total,
     required this.active,
+    this.inactive = 0,
     required this.expiringSoon,
   });
 
   factory AmcsSummary.fromJson(Map<String, dynamic> json) {
+    final total = json['total'] ?? 0;
+    final active = json['active'] ?? 0;
     return AmcsSummary(
-      total: json['total'] ?? 0,
-      active: json['active'] ?? 0,
+      total: total,
+      active: active,
+      inactive: json['inactive'] ?? (total - active),
       expiringSoon: json['expiringSoon'] ?? 0,
     );
   }
@@ -108,18 +122,31 @@ class AmcsSummary {
 class EquipmentSummary {
   final int total;
   final int operational;
+  final int active;
+  final int deactive;
   final int needsAttention;
 
   const EquipmentSummary({
     required this.total,
-    required this.operational,
-    required this.needsAttention,
+    this.operational = 0,
+    this.active = 0,
+    this.deactive = 0,
+    this.needsAttention = 0,
   });
 
   factory EquipmentSummary.fromJson(Map<String, dynamic> json) {
+    final total = json['total'] ?? 0;
+    final operational = json['operational'] ?? 0;
+    final active = json['active'] ?? json['activeEquipment'] ?? operational;
+    final deactive = json['deactive'] ??
+        json['inactive'] ??
+        json['deactiveEquipment'] ??
+        (total - active).clamp(0, total);
     return EquipmentSummary(
-      total: json['total'] ?? 0,
-      operational: json['operational'] ?? 0,
+      total: total,
+      operational: operational,
+      active: active,
+      deactive: deactive is num ? deactive.toInt() : 0,
       needsAttention: json['needsAttention'] ?? 0,
     );
   }
@@ -153,6 +180,7 @@ class TaskSummaryReport {
   final int completedTasks;
   final int closedTasks;
   final int holdTasks;
+  final int deletedTasks;
   final int overdueCount;
   final int escalatedCount;
   final int avgResolutionHours;
@@ -168,6 +196,7 @@ class TaskSummaryReport {
     required this.completedTasks,
     required this.closedTasks,
     required this.holdTasks,
+    this.deletedTasks = 0,
     required this.overdueCount,
     required this.escalatedCount,
     required this.avgResolutionHours,
@@ -185,6 +214,7 @@ class TaskSummaryReport {
       completedTasks: json['completedTasks'] ?? 0,
       closedTasks: json['closedTasks'] ?? 0,
       holdTasks: json['holdTasks'] ?? 0,
+      deletedTasks: json['deletedTasks'] ?? 0,
       overdueCount: json['overdueCount'] ?? 0,
       escalatedCount: json['escalatedCount'] ?? 0,
       avgResolutionHours: json['avgResolutionHours'] ?? 0,
@@ -222,7 +252,7 @@ class TechnicianPerformanceReport {
   final List<TechnicianPerformance> technicians;
   final List<TopPerformer> topPerformers;
   final int averageResolutionTime;
-  final int overallSlaCompliance;
+  final int? overallSlaCompliance;
 
   const TechnicianPerformanceReport({
     required this.technicians,
@@ -242,7 +272,9 @@ class TechnicianPerformanceReport {
               .toList() ??
           [],
       averageResolutionTime: json['averageResolutionTime'] ?? 0,
-      overallSlaCompliance: json['overallSlaCompliance'] ?? 0,
+      overallSlaCompliance: json['overallSlaCompliance'] == null
+          ? null
+          : (json['overallSlaCompliance'] as num).toInt(),
     );
   }
 }
@@ -255,7 +287,7 @@ class TechnicianPerformance {
   final int inProgress;
   final int avgResolutionHours;
   final double? avgRating;
-  final int slaCompliance;
+  final int? slaCompliance;
   final int escalations;
 
   const TechnicianPerformance({
@@ -279,7 +311,9 @@ class TechnicianPerformance {
       inProgress: json['inProgress'] ?? 0,
       avgResolutionHours: json['avgResolutionHours'] ?? 0,
       avgRating: (json['avgRating'] as num?)?.toDouble(),
-      slaCompliance: json['slaCompliance'] ?? 0,
+      slaCompliance: json['slaCompliance'] == null
+          ? null
+          : (json['slaCompliance'] as num).toInt(),
       escalations: json['escalations'] ?? 0,
     );
   }
@@ -309,6 +343,7 @@ class TopPerformer {
 class AmcStatusReport {
   final int totalAmcs;
   final int activeAmcs;
+  final int inactiveAmcs;
   final int expiringSoon;
   final int expired;
   final int renewalsDue;
@@ -320,6 +355,7 @@ class AmcStatusReport {
   const AmcStatusReport({
     required this.totalAmcs,
     required this.activeAmcs,
+    this.inactiveAmcs = 0,
     required this.expiringSoon,
     required this.expired,
     required this.renewalsDue,
@@ -333,6 +369,8 @@ class AmcStatusReport {
     return AmcStatusReport(
       totalAmcs: json['totalAmcs'] ?? 0,
       activeAmcs: json['activeAmcs'] ?? 0,
+      inactiveAmcs: json['inactiveAmcs'] ??
+          ((json['totalAmcs'] ?? 0) - (json['activeAmcs'] ?? 0)),
       expiringSoon: json['expiringSoon'] ?? 0,
       expired: json['expired'] ?? 0,
       renewalsDue: json['renewalsDue'] ?? 0,
@@ -503,7 +541,7 @@ class SlaComplianceReport {
   final int totalTickets;
   final int withinSla;
   final int slaBreached;
-  final int complianceRate;
+  final int? complianceRate;
   final int avgResponseTime;
   final int avgResolutionTime;
   final List<PriorityCompliance> complianceByPriority;
@@ -525,11 +563,16 @@ class SlaComplianceReport {
   });
 
   factory SlaComplianceReport.fromJson(Map<String, dynamic> json) {
+    final withinSla = (json['withinSla'] as num?)?.toInt() ?? 0;
+    final slaBreached = (json['slaBreached'] as num?)?.toInt() ?? 0;
+    final measured = withinSla + slaBreached;
     return SlaComplianceReport(
       totalTickets: json['totalTickets'] ?? 0,
-      withinSla: json['withinSla'] ?? 0,
-      slaBreached: json['slaBreached'] ?? 0,
-      complianceRate: json['complianceRate'] ?? 0,
+      withinSla: withinSla,
+      slaBreached: slaBreached,
+      complianceRate: json['complianceRate'] == null
+          ? (measured > 0 ? ((withinSla / measured) * 100).round() : null)
+          : (json['complianceRate'] as num).toInt(),
       avgResponseTime: json['avgResponseTime'] ?? 0,
       avgResolutionTime: json['avgResolutionTime'] ?? 0,
       complianceByPriority: (json['complianceByPriority'] as List<dynamic>?)
@@ -560,7 +603,7 @@ class PriorityCompliance {
   final String priority;
   final int total;
   final int compliant;
-  final int rate;
+  final int? rate;
 
   const PriorityCompliance({
     required this.priority,
@@ -570,11 +613,16 @@ class PriorityCompliance {
   });
 
   factory PriorityCompliance.fromJson(Map<String, dynamic> json) {
+    final total = (json['total'] as num?)?.toInt() ?? 0;
+    final compliant = (json['compliant'] as num?)?.toInt() ?? 0;
+    final rate = json['rate'] == null
+        ? (total > 0 ? ((compliant / total) * 100).round() : null)
+        : (json['rate'] as num).toInt();
     return PriorityCompliance(
       priority: json['priority'] ?? '',
-      total: json['total'] ?? 0,
-      compliant: json['compliant'] ?? 0,
-      rate: json['rate'] ?? 0,
+      total: total,
+      compliant: compliant,
+      rate: rate,
     );
   }
 }
@@ -584,7 +632,7 @@ class TechnicianCompliance {
   final String technicianName;
   final int total;
   final int compliant;
-  final int rate;
+  final int? rate;
 
   const TechnicianCompliance({
     required this.technicianId,
@@ -600,21 +648,21 @@ class TechnicianCompliance {
       technicianName: json['technicianName'] ?? '',
       total: json['total'] ?? 0,
       compliant: json['compliant'] ?? 0,
-      rate: json['rate'] ?? 0,
+      rate: json['rate'] == null ? null : (json['rate'] as num).toInt(),
     );
   }
 }
 
 class MonthlyTrend {
   final String month;
-  final int rate;
+  final int? rate;
 
   const MonthlyTrend({required this.month, required this.rate});
 
   factory MonthlyTrend.fromJson(Map<String, dynamic> json) {
     return MonthlyTrend(
       month: json['month'] ?? '',
-      rate: json['rate'] ?? 0,
+      rate: json['rate'] == null ? null : (json['rate'] as num).toInt(),
     );
   }
 }

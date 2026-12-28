@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/models/task_item.dart';
-import 'task_workflow.dart' show taskImage;
+import 'task_workflow.dart' show showTaskImageViewer, taskImage;
 
 /// Reusable task card matching the Figma "Tasks" design: a square equipment
 /// thumbnail on the left, title + category (wrench) + status pill, icon rows
@@ -185,7 +185,7 @@ class _TaskListCardState extends State<TaskListCard> {
                   child: Opacity(
                     opacity: 0.9,
                     child: Image.asset(
-                      'assets/images/closed_stamp.png',
+                      'assets/images/closed_stamp.webp',
                       width: 136,
                       colorBlendMode: BlendMode.multiply,
                       color: Colors.white,
@@ -228,18 +228,67 @@ class _TaskListCardState extends State<TaskListCard> {
   }
 
   Widget _thumbnail(TaskItem t) {
+    final allMedia = t.allMediaImages;
     final hasPhoto = t.imageUrl.isNotEmpty &&
-        !t.imageUrl.endsWith('login_bg.png') &&
-        !t.imageUrl.endsWith('home_bg.png');
-    return ClipRRect(
+        !t.imageUrl.endsWith('login_bg.webp') &&
+        !t.imageUrl.endsWith('home_bg.webp');
+    final displayUrl =
+        hasPhoto ? t.imageUrl : (allMedia.isNotEmpty ? allMedia.first : '');
+    final showPhoto = displayUrl.startsWith('http://') ||
+        displayUrl.startsWith('https://');
+    final thumb = ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: SizedBox(
         width: 78,
         height: 78,
-        child: hasPhoto
-            ? taskImage(t.imageUrl, fallback: _thumbPlaceholder(t))
-            : _thumbPlaceholder(t),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            showPhoto
+                ? taskImage(displayUrl, fallback: _thumbPlaceholder(t))
+                : _thumbPlaceholder(t),
+            if (allMedia.isNotEmpty)
+              Positioned(
+                right: 4,
+                bottom: 4,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.photo_library_outlined,
+                        size: 10,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        '${allMedia.length}',
+                        style: const TextStyle(
+                          fontFamily: 'Montserrat',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
+    );
+    if (allMedia.isEmpty) return thumb;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showTaskImageViewer(context, allMedia),
+      child: thumb,
     );
   }
 
@@ -338,7 +387,44 @@ class _TaskListCardState extends State<TaskListCard> {
               t.companyName.isEmpty ? '-' : t.companyName,),
         const SizedBox(height: 4),
         _infoRow(Icons.confirmation_number_outlined, 'Ticket ID',
-            t.ticketNo.isEmpty ? '-' : t.ticketNo,),
+            t.displayTicketNo.isEmpty ? '-' : t.displayTicketNo,),
+        if (t.hasTechnicianScreenshots) ...[
+          const SizedBox(height: 6),
+          GestureDetector(
+            key: ValueKey('list-card-screenshot-pill-${t.id}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => showTaskImageViewer(context, t.technicianScreenshots),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAF3FB),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.image_outlined,
+                    size: 13,
+                    color: Color(0xFF1565C0),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    t.technicianScreenshots.length == 1
+                        ? 'Completed Image'
+                        : 'Completed Images (${t.technicianScreenshots.length})',
+                    style: const TextStyle(
+                      fontFamily: 'Montserrat',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1565C0),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         if (overdueLine(t) != null) ...[
           const SizedBox(height: 8),
           Row(

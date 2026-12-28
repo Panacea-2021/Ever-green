@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/data/evergreen_repository.dart';
 import '../../../core/errors/failures.dart';
@@ -10,6 +11,7 @@ import '../../../core/models/backend_models.dart';
 import '../../../core/network/api_client.dart';
 import '../../../shared/providers/auth_state_provider.dart';
 import '../../auth/domain/models/user_model.dart';
+import '../../upload/data/xlsx_template.dart';
 import '../domain/models/equipment_item.dart';
 
 /// Equipment row plus its service history (`getEquipmentInfo`).
@@ -82,6 +84,59 @@ class EquipmentApi {
     );
   }
 
+  // ---------------------------------------------------------------------
+  // Admin /equipment endpoints (authenticated). These mirror the backend's
+  // newer equipment management API. They are additive and do not replace the
+  // legacy `user/*` calls used by the existing screens.
+  // ---------------------------------------------------------------------
+
+  /// GET /equipment  (optional `status` filter: active | inactive)
+  Future<List<Equipment>> listEquipment({String? status}) async {
+    final body = unwrap(
+      await api.get<dynamic>(
+        'equipment',
+        queryParameters: status == null ? null : {'status': status},
+      ),
+    );
+    final data = body is Map ? (body['data'] ?? body['items'] ?? body) : body;
+    if (data is List) {
+      return data
+          .whereType<Map<String, dynamic>>()
+          .map(Equipment.fromJson)
+          .toList();
+    }
+    return const [];
+  }
+
+  /// POST /equipment
+  Future<Equipment> createEquipment(Map<String, dynamic> fields) async {
+    final body = unwrap(await api.post<dynamic>('equipment', data: fields));
+    final data = body is Map ? body['data'] : null;
+    return Equipment.fromJson(
+      data is Map<String, dynamic> ? data : const <String, dynamic>{},
+    );
+  }
+
+  /// PATCH /equipment/:id
+  Future<void> updateEquipment(int equipmentId, Map<String, dynamic> fields) async {
+    unwrap(await api.patch<dynamic>('equipment/$equipmentId', data: fields));
+  }
+
+  /// PATCH /equipment/:id/status
+  Future<void> updateEquipmentStatus(int equipmentId, String status) async {
+    unwrap(
+      await api.patch<dynamic>(
+        'equipment/$equipmentId/status',
+        data: {'status': status},
+      ),
+    );
+  }
+
+  /// DELETE /equipment/:id
+  Future<void> deleteEquipment(int equipmentId) async {
+    unwrap(await api.delete<dynamic>('equipment/$equipmentId'));
+  }
+
   /// [link] may be the equipment id, EG serial number or serial number.
   /// Client-side [user]s only get equipment of their own companies; anything
   /// else throws [ForeignEquipmentException].
@@ -101,9 +156,28 @@ class EquipmentApi {
       }
       rethrow;
     }
-    final data = body is Map ? body['data'] : null;
-    if (data is! Map<String, dynamic>) {
+    final rawData = body is Map ? body['data'] : null;
+    if (rawData is! Map) {
       throw const RepositoryException('Equipment not found');
+    }
+    var data = Map<String, dynamic>.from(rawData);
+    if (data['id'] == null && data['equipment'] is Map) {
+      final nested = Map<String, dynamic>.from(data['equipment'] as Map);
+      data = {
+        ...nested,
+        for (final key in const [
+          'tasks',
+          'company',
+          'company_link',
+          'company_id',
+          'companyId',
+          'floor',
+          'floor_name',
+          'floorName',
+          'location',
+        ])
+          if (data[key] != null && nested[key] == null) key: data[key],
+      };
     }
     final equipment = Equipment.fromJson(data);
     if (user != null && !userCanViewEquipment(user, equipment)) {
@@ -116,13 +190,31 @@ class EquipmentApi {
   }
 
   /// Marks the equipment as verified by the caller (after a QR scan).
-  Future<void> verify(int equipmentId) async {
-    unwrap(
-      await api.post<dynamic>(
-        'user/verifyEquipment',
-        data: {'equipment_link': equipmentId},
-      ),
-    );
+  /// Refuses verification for client-side users when [equipment] does not
+  /// belong to one of their linked companies.
+  Future<void> verify(
+    int equipmentId, {
+    User? user,
+    Equipment? equipment,
+  }) async {
+    if (user != null &&
+        user.role.isClientSide &&
+        (equipment == null || !userCanViewEquipment(user, equipment))) {
+      throw const ForeignEquipmentException();
+    }
+    try {
+      unwrap(
+        await api.post<dynamic>(
+          'user/verifyEquipment',
+          data: {'equipment_link': equipmentId},
+        ),
+      );
+    } on FailureException catch (e) {
+      if (user != null && isForeignEquipmentFailure(e.failure, user.role)) {
+        throw const ForeignEquipmentException();
+      }
+      rethrow;
+    }
   }
 
   /// Verified equipment (with `company` and `verifier`), newest first.
@@ -185,27 +277,52 @@ class EquipmentApi {
     required List<int>? fileBytes,
     required String fileName,
     required int companyId,
-  }) {
-    return _uploadExcel(
-      'user/uploadEquipmentData',
-      filePath: filePath,
-      fileBytes: fileBytes,
-      fileName: fileName,
-      fields: {'company_link': companyId},
-    );
-  }
+  }) =>
+      _uploadNormalizedExcel(
+        'user/uploadEquipmentData',
+        filePath: filePath,
+        fileBytes: fileBytes,
+        fileName: fileName,
+        fields: {'company_link': companyId},
+        normalize: normalizeEquipmentUploadWorkbook,
+      );
 
   Future<UploadResult> uploadTechnicianExcel({
     required String? filePath,
     required List<int>? fileBytes,
     required String fileName,
-  }) {
+  }) =>
+      _uploadNormalizedExcel(
+        'user/uploadTechnicianData',
+        filePath: filePath,
+        fileBytes: fileBytes,
+        fileName: fileName,
+        fields: const {},
+        normalize: normalizeTechnicianUploadWorkbook,
+      );
+
+  Future<UploadResult> _uploadNormalizedExcel(
+    String path, {
+    required String? filePath,
+    required List<int>? fileBytes,
+    required String fileName,
+    required Map<String, dynamic> fields,
+    required Uint8List Function(Uint8List) normalize,
+  }) async {
+    List<int>? rawBytes = fileBytes;
+    if (rawBytes == null && filePath != null) {
+      try {
+        rawBytes = await XFile(filePath).readAsBytes();
+      } catch (_) {}
+    }
+    final normalizedBytes =
+        rawBytes != null ? normalize(Uint8List.fromList(rawBytes)) : null;
     return _uploadExcel(
-      'user/uploadTechnicianData',
-      filePath: filePath,
-      fileBytes: fileBytes,
+      path,
+      filePath: normalizedBytes == null ? filePath : null,
+      fileBytes: normalizedBytes,
       fileName: fileName,
-      fields: const {},
+      fields: fields,
     );
   }
 
@@ -219,9 +336,39 @@ class EquipmentApi {
     if (filePath == null && fileBytes == null) {
       throw ArgumentError('An Excel file path or its bytes must be provided.');
     }
-    final file = filePath != null
-        ? await MultipartFile.fromFile(filePath, filename: fileName)
-        : MultipartFile.fromBytes(fileBytes!, filename: fileName);
+    final trimmedName = fileName.trim();
+    final lowerName = trimmedName.toLowerCase();
+    final safeName = trimmedName.isEmpty
+        ? 'upload.xlsx'
+        : ((lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls'))
+            ? trimmedName
+            : '$trimmedName.xlsx');
+    final contentType = DioMediaType.parse(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    MultipartFile file;
+    if (fileBytes != null) {
+      file = MultipartFile.fromBytes(
+        fileBytes,
+        filename: safeName,
+        contentType: contentType,
+      );
+    } else {
+      try {
+        file = await MultipartFile.fromFile(
+          filePath!,
+          filename: safeName,
+          contentType: contentType,
+        );
+      } catch (_) {
+        final fallbackBytes = await XFile(filePath!).readAsBytes();
+        file = MultipartFile.fromBytes(
+          fallbackBytes,
+          filename: safeName,
+          contentType: contentType,
+        );
+      }
+    }
     final form = FormData.fromMap({
       ...fields,
       'file': file,
@@ -242,6 +389,7 @@ class EquipmentApi {
 /// signed-in user's companies for client-side roles.
 final equipmentInfoProvider =
     FutureProvider.autoDispose.family<EquipmentInfo, String>((ref, link) {
+  cacheFor(ref, listCacheDuration);
   return ref
       .watch(equipmentApiProvider)
       .getInfo(link, user: ref.watch(currentUserProvider));
@@ -262,7 +410,13 @@ class ForeignEquipmentException implements Exception {
 /// to. Every other role sees everything.
 bool userCanViewEquipment(User user, Equipment equipment) {
   if (!user.role.isClientSide) return true;
-  final companyId = equipment.companyId ?? equipment.company?.id;
+  final rawCompanyId = equipment.companyId;
+  final nestedCompanyId = equipment.company?.id;
+  final companyId = (rawCompanyId != null && rawCompanyId > 0)
+      ? rawCompanyId
+      : (nestedCompanyId != null && nestedCompanyId > 0
+          ? nestedCompanyId
+          : null);
   return companyId != null && user.companies.any((c) => c.id == companyId);
 }
 
@@ -270,20 +424,31 @@ bool userCanViewEquipment(User user, Equipment equipment) {
 /// rejection (a 403 envelope, or a bare HTTP 403) for a client-side [role].
 bool isForeignEquipmentFailure(Failure failure, UserRole role) {
   if (!role.isClientSide) return false;
-  if (failure.message.toLowerCase().contains('does not belong')) return true;
+  final lower = failure.message.toLowerCase();
+  if (lower.contains('does not belong') ||
+      lower.contains('not belong') ||
+      lower.contains('other company')) {
+    return true;
+  }
   if (failure is ServerFailure) return failure.statusCode == 403;
-  return failure is AuthenticationFailure && failure.message == 'Access denied';
+  return failure is AuthenticationFailure &&
+      (lower == 'access denied' ||
+          lower.contains('forbidden') ||
+          lower.contains('not authorized') ||
+          lower.contains('unauthorized'));
 }
 
 /// Every equipment row the current user can see (admins: all; others: their
 /// companies').
 final allEquipmentsProvider = FutureProvider.autoDispose<List<Equipment>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(equipmentsProvider(null).future);
 });
 
 /// Equipment verified by QR scan (`getVerifiedEquipments`).
 final verifiedEquipmentsProvider =
     FutureProvider.autoDispose<List<Equipment>>((ref) {
+  cacheFor(ref, listCacheDuration);
   return ref.watch(equipmentApiProvider).getVerified();
 });
 

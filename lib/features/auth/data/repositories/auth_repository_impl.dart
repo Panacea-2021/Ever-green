@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:fpdart/fpdart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/errors/error_handler.dart';
 import '../../../../core/errors/failures.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/push/notification_permission.dart';
 import '../../../../core/push/push_service.dart';
 import '../../../../core/storage/token_storage.dart';
 import '../../domain/models/user_model.dart';
@@ -30,9 +33,22 @@ class AuthRepositoryImpl implements AuthRepository {
   }) async {
     final phone = email.replaceAll(RegExp(r'[\s\-\(\)]'), '');
     final deviceIdFuture = _tokenStorage.getDeviceId();
-    final fcmIdFuture = PushService.currentToken();
+    var pushOn = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      pushOn = prefs.getBool('push_notifications_enabled') != false;
+    } catch (_) {}
     final deviceId = await deviceIdFuture;
-    final fcmId = await fcmIdFuture;
+    String? fcmId;
+    if (pushOn &&
+        (!kIsWeb ||
+            (browserNotificationsSupported &&
+                browserNotificationPermission() == 'granted'))) {
+      try {
+        fcmId = await PushService.currentToken()
+            .timeout(const Duration(seconds: 2), onTimeout: () => null);
+      } catch (_) {}
+    }
 
     final result = await _apiClient.post<Map<String, dynamic>>(
       'auth/signIn',
@@ -49,13 +65,34 @@ class AuthRepositoryImpl implements AuthRepository {
         final token = body['access_token']?.toString();
         final data = body['data'];
         if (token == null || token.isEmpty || data is! Map<String, dynamic>) {
-          return const Left(
-            AuthenticationFailure(message: 'Unexpected sign-in response'),
+          final backendMsg =
+              (body['message'] ?? body['msg'] ?? body['error'])
+                  ?.toString()
+                  .trim();
+          return Left(
+            AuthenticationFailure(
+              message: (backendMsg != null && backendMsg.isNotEmpty)
+                  ? backendMsg
+                  : 'Invalid mobile number or password',
+            ),
           );
         }
         final user = User.fromBackend(data);
         await _tokenStorage.saveAccessToken(token);
         await _tokenStorage.saveSessionUser(user.toJson());
+        
+        // Save permissions if returned by backend
+        final permissions = body['permissions'] as List<dynamic>?;
+        final roles = body['roles'] as List<dynamic>?;
+        if (permissions != null) {
+          await _tokenStorage.savePermissions(
+            permissions.map((p) => p.toString()).toList(),
+          );
+        }
+        if (roles != null) {
+          await _tokenStorage.saveRoles(roles);
+        }
+        
         return Right(
           AuthResponse(
             user: user,
