@@ -668,7 +668,8 @@ class _WebRestoringSession extends StatelessWidget {
 ///
 /// The address bar is the source of truth. GoRouter's [RouteMatchList.uri]
 /// stays on the page underneath a `push`, so it has no query parameters while
-/// the browser URL has e.g. `/#/create-amc?companyId=46`.
+/// the browser URL has e.g. `/create-amc?companyId=46`. The fragment fallback
+/// below still reads query parameters from older `/#/...` bookmarks.
 String _queryParamOnPage(GoRouter router, String key) {
   final fromConfig = _queryParamInUri(
     router.routerDelegate.currentConfiguration.uri,

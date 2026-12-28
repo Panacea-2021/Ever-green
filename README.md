@@ -102,8 +102,9 @@ flutter build web --release --base-href /<repository-name>/
 
 For Vercel, use `/` as the base path (the repository name is not part of the
 Vercel site URL), publish `build/web`, and configure a single-page-app fallback
-to `index.html` for app routes. The build environment must have Flutter
-installed before running the build command.
+to `index.html` for app routes. The web app uses path URLs such as `/login`
+(no `/#/`). The build environment must have Flutter installed before running
+the build command.
 
 The static host must serve `index.html` for app routes such as `/services` and
 `/contact` (while serving existing asset files normally). Without that

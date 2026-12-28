@@ -1656,6 +1656,10 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: _green,
                 disabledBackgroundColor: Colors.grey.shade300,
+                // The app theme stretches buttons to full width. Inside this
+                // row that infinite width breaks the Schedules layout.
+                minimumSize: const Size(0, 40),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -1874,6 +1878,8 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
                 children: [
                   Text(
                     s.equipmentName,
+                    maxLines: kIsWeb ? null : 2,
+                    overflow: kIsWeb ? null : TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontFamily: 'Montserrat',
                       fontSize: 15,
@@ -1883,6 +1889,8 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
                   ),
                   Text(
                     s.companyName,
+                    maxLines: kIsWeb ? null : 1,
+                    overflow: kIsWeb ? null : TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontFamily: 'Montserrat',
                       fontSize: 12,
@@ -1890,21 +1898,43 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      _pill(
-                        s.frequency.label,
-                        const Color(0xFFEAF2FF),
-                        const Color(0xFF1565C0),
-                      ),
-                      const SizedBox(width: 6),
-                      _pill(
-                        due ? 'Due now' : 'Next ${_fmt(s.nextDue)}',
-                        due ? const Color(0xFFFDE8E8) : const Color(0xFFEBF0EA),
-                        due ? const Color(0xFFD32F2F) : _green,
-                      ),
-                    ],
-                  ),
+                  if (kIsWeb)
+                    Row(
+                      children: [
+                        _pill(
+                          s.frequency.label,
+                          const Color(0xFFEAF2FF),
+                          const Color(0xFF1565C0),
+                        ),
+                        const SizedBox(width: 6),
+                        _pill(
+                          due ? 'Due now' : 'Next ${_fmt(s.nextDue)}',
+                          due
+                              ? const Color(0xFFFDE8E8)
+                              : const Color(0xFFEBF0EA),
+                          due ? const Color(0xFFD32F2F) : _green,
+                        ),
+                      ],
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _pill(
+                          s.frequency.label,
+                          const Color(0xFFEAF2FF),
+                          const Color(0xFF1565C0),
+                        ),
+                        _pill(
+                          due ? 'Due now' : 'Next ${_fmt(s.nextDue)}',
+                          due
+                              ? const Color(0xFFFDE8E8)
+                              : const Color(0xFFEBF0EA),
+                          due ? const Color(0xFFD32F2F) : _green,
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -2045,6 +2075,8 @@ class _PmScheduleScreenState extends ConsumerState<PmScheduleScreen> {
               children: [
                 Text(
                   '${t.equipmentName} — ${t.companyName}',
+                  maxLines: kIsWeb ? null : 2,
+                  overflow: kIsWeb ? null : TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontFamily: 'Montserrat',
                     fontSize: 14,
