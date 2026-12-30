@@ -135,16 +135,14 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _pageHeading(),
-                    if (!kIsWeb &&
-                        canCreate &&
-                        data.managementError != null) ...[
+                    if (canCreate && data.managementError != null) ...[
                       const SizedBox(height: 18),
                       _managementLoadError(data.managementError!),
                     ],
                     const SizedBox(height: 18),
                     if (canCreate &&
                         (data.managementError == null ||
-                            (kIsWeb && recipients.isNotEmpty))) ...[
+                            recipients.isNotEmpty)) ...[
                       const SizedBox(height: 24),
                       const _SectionHeading(
                         title: 'Create announcement',
@@ -174,7 +172,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                     ],
                     if (canCreate &&
                         (data.managementError == null ||
-                            (kIsWeb && history.isNotEmpty))) ...[
+                            history.isNotEmpty)) ...[
                       const SizedBox(height: 28),
                       const _SectionHeading(
                         title: 'Announcement history',
@@ -184,7 +182,9 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                       _HistoryCard(
                         announcements: history,
                         onOpen: (announcement) =>
-                            context.push('/announcements/?history=1'),
+                            context.push(
+                              '/announcements/${announcement.id}?history=1',
+                            ),
                       ),
                       const SizedBox(height: 28),
                     ],
@@ -198,7 +198,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                       items: inbox,
                       onOpen: _openNotification,
                     ),
-                    if (canCreate && data.managementError == null) ...[
+                    if (canCreate) ...[
                       const SizedBox(height: 22),
                       _LocalTaskNotificationsLink(
                         onTap: () => context.go('/notifications'),
@@ -325,7 +325,7 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                '${message == 'Access denied' ? 'Access denied. Ask your Super Admin to verify your ${UserRole.manager.label} role and company assignment.' : 'Announcement management could not be loaded: $message.'} '
+                '${message == 'Access denied' ? 'Access denied. Ask your Super Admin to verify your ${UserRole.manager.label} role.' : 'Announcement management could not be loaded: $message.'} '
                 'Your notifications are still available below.',
                 style: WebTokens.bodyText(13, color: WebTokens.ink),
               ),
