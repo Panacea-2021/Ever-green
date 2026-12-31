@@ -42,7 +42,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.evergreen"
+        applicationId = "com.evergreen.serviceapp"
         minSdkVersion = 26
         targetSdk = 35
         versionCode = flutterVersionCode.toInteger()
